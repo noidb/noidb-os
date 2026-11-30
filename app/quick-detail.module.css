@@ -12,7 +12,7 @@
 .brandLockup span{font-size:11px;letter-spacing:.13em;color:#77716a}
 .header a{border-color:#cfbcae;background:#fff;color:#6f4b39;border-radius:10px;font-weight:700}
 .quickPanel{max-width:1268px;margin:0 auto;background:#f7f7f7;border:1px solid #dedbd6;border-radius:14px;padding:24px;box-shadow:0 4px 16px rgba(30,28,25,.045)}
-.quickIntro{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;border-bottom:1px solid #dedbd6;padding-bottom:20px;margin-bottom:20px}
+.quickIntro{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;padding-bottom:0;margin-bottom:8px}
 .quickIntro span{display:block;font-size:10px;letter-spacing:.16em;color:#8c6751;font-weight:750;margin-bottom:6px}
 .quickIntro h2{font-size:22px;letter-spacing:-.035em;margin:0 0 6px;font-weight:740}
 .quickIntro p{margin:0;color:#77716a;font-size:14px}

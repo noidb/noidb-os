@@ -876,7 +876,26 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
             </article>;
           })}
         </div>
-        <p className={styles.reviewCost}>선택 {pendingCount}장 · 예상 AI 편집 <strong>{pendingCount}회</strong> · 편집 완료 {completedEdits}장 · 원본 그대로 {originalSections.length - expectedEdits}장</p>
+        {/* 2026-11-30 사진을 고른 자리에서 바로 시작할 수 있게 요약줄에 "AI 편집 시작"을 둔다(위 3번 버튼과 같은 동작). 현재 분위기·컬러도 함께 보여 준다. */}
+        <p className={styles.reviewCost} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+          <span>선택 {pendingCount}장 · 예상 AI 편집 <strong>{pendingCount}회</strong> · 편집 완료 {completedEdits}장 · 원본 그대로 {originalSections.length - expectedEdits}장 · 분위기 {STYLE_OPTIONS.find(option => option.value === style)?.title} · 컬러 {COLOR_OPTIONS.find(option => option.value === color)?.title}</span>
+          <button type="button" className="softSageButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800 }} disabled={!originalSections.length || busy} onClick={() => void create()}>{busy ? "작업 중…" : "AI 편집 시작"}</button>
+        </p>
+      </div>
+    )}
+
+    {/* 2026-11-30 "이어서 작업" 목록을 사진별 확인 아래로 옮김: 위에서부터 1·2·3 칸 → 사진별 확인 → 이어서 작업 순서. */}
+    {drafts.length > 0 && (
+      <div style={{ marginTop: 16, display: "grid", gap: 8 }}>
+        <strong style={{ fontSize: 13 }}>이어서 작업 <span style={{ color: "#77716a", fontWeight: 600 }}>{drafts.length}/{MAX_QUICK_DRAFTS}</span></strong>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          {drafts.map(draft => (
+            <span key={draft.id} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #d8d3cc", borderRadius: 8, background: draft.id === draftId ? "#e3ede6" : "#f4f1ec", fontSize: 12 }}>
+              <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => restoreDraft(draft)}>{draft.modelName || "이름 없는 작업"} · {draft.originalSections.length}장 · AI {draft.editedSections.length}장{draft.result ? " · 완성" : ""}{draft.id === draftId ? " · 열려 있음" : ""}</button>
+              <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void removeDraft(draft.id)}>삭제</button>
+            </span>
+          ))}
+        </div>
       </div>
     )}
 
@@ -1065,19 +1084,5 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
     )}
 
     {reviewHost ? createPortal(reviewBlock, reviewHost) : reviewBlock}
-
-    {drafts.length > 0 && (
-      <div style={{ marginTop: 16, display: "grid", gap: 8 }}>
-        <strong style={{ fontSize: 13 }}>이어서 작업 <span style={{ color: "#77716a", fontWeight: 600 }}>{drafts.length}/{MAX_QUICK_DRAFTS}</span></strong>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {drafts.map(draft => (
-            <span key={draft.id} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #d8d3cc", borderRadius: 8, background: draft.id === draftId ? "#e3ede6" : "#f4f1ec", fontSize: 12 }}>
-              <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => restoreDraft(draft)}>{draft.modelName || "이름 없는 작업"} · {draft.originalSections.length}장 · AI {draft.editedSections.length}장{draft.result ? " · 완성" : ""}{draft.id === draftId ? " · 열려 있음" : ""}</button>
-              <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void removeDraft(draft.id)}>삭제</button>
-            </span>
-          ))}
-        </div>
-      </div>
-    )}
   </div>;
 }
