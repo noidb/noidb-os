@@ -81,3 +81,33 @@
 .colorPick button:disabled{opacity:.5;cursor:not-allowed}
 .colorPick .colorSelected{border-color:#60766a;background:#f1f5f2;box-shadow:0 0 0 1px #60766a}
 .colorPick>small{font-size:11px;color:#77716a;line-height:1.4}
+
+/* 2026-11-30 한 화면 배치: 제목을 번호 옆으로, 설명문·선·여백 줄이기, 기준/다시 편집 한 행 */
+.quickPanel{padding:10px 12px}
+.quickIntro{margin-bottom:6px;padding-bottom:0}
+.quickSteps{gap:10px}
+.quickSteps>article{padding:10px 12px}
+.stepHead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.stepHead>span{display:grid;place-items:center;width:25px;height:25px;border-radius:50%;background:#60766a;color:#fff;font-size:12px;font-weight:800;flex:0 0 auto}
+.quickSteps .stepHead h3{margin:0;font-size:16px}
+.quickSteps>article:first-child .quickUpload{min-height:64px;padding:8px}
+.photoSourceButtons{margin-top:8px}
+.photoSourceButtons>button,.photoSourceButtons>label{min-height:38px}
+.styleChoices{gap:6px}
+.styleChoices label{align-items:center;padding:8px 10px}
+.styleChoices input{grid-row:auto;margin:0}
+.colorPick{margin-top:8px;padding-top:0;border-top:0;gap:6px}
+.colorPick button{min-height:50px;padding:6px 2px}
+.quickSteps .quickCreate{min-height:42px}
+.quickSteps .stopButton{min-height:42px;margin-top:6px;padding:8px}
+.splitButton{min-height:42px;margin-top:6px}
+.quickSteps p{margin:8px 0 0}
+.preEditReview{margin-top:10px;border-top:0;padding-top:0}
+.reviewGrid{gap:8px}
+.reviewGrid article{padding-bottom:7px}
+.reviewGrid strong{margin:5px 9px 0}
+.reviewGrid .kindToggle{margin:6px 8px 0}
+.reviewGrid .reviewActions{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:6px;margin:6px 8px 0}
+.reviewGrid .reviewActions button{min-height:32px;padding:0 4px;font-size:11px;font-weight:750;border-radius:7px;white-space:nowrap}
+.reviewGrid .reviewAnchor{background:#e3ede6;color:#3f574b;border:1px solid #b9cbbc}
+.reviewCost{margin-top:8px;padding:8px 10px}

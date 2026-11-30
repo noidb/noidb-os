@@ -898,8 +898,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
             : completedEdits > 0 && completedEdits < expectedEdits
               ? <button type="button" className="softSageButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800 }} disabled={busy} onClick={() => void create()}>이어서 AI 편집</button>
               : null}
+          {message && <span style={{ fontSize: 13, color: "#4b4744", flex: "1 1 240px", minWidth: 0 }}>{message}</span>}
         </div>
-        {(editing || message) && <p style={{ margin: "8px 0 0", fontSize: 13, color: "#4b4744" }}>{editing ? `AI 편집 중… (${Math.min(progress + 1, Math.max(expectedEdits, 1))}/${Math.max(expectedEdits, 1)}) ` : ""}{message}</p>}
         <div className={styles.reviewGrid}>
           {originalSections.map((section, index) => {
             const original = sectionActions[section.id] === "original";
@@ -918,9 +918,10 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
               <button type="button" className={styles.kindToggle} disabled={editing} onClick={() => toggleSectionKind(section.id)}>{unsorted ? "직접 착용컷으로 지정" : section.kind === "wear" ? "착용컷 → 제품컷으로 변경" : "제품컷 → 착용컷으로 변경"}</button>
               <strong>{index + 1}. {unsorted ? "구분 전 · 자동 판정 예정" : section.kind === "wear" ? "착용컷" : "제품컷"}{done ? " · AI 완료" : ""}</strong>
               {unsorted && !done && <small style={{ minHeight: 0 }}>AI 편집을 시작할 때 자동으로 구분합니다.</small>}
-              {done && section.kind === "wear" && <button type="button" className={styles.kindToggle} disabled={editing} title="이 사진의 얼굴·머리·옷을 기준으로, 나머지 착용컷을 같은 모델로 맞춥니다."
-                onClick={() => { setAnchorId(section.id); setMessage("이 사진을 기준 얼굴로 정했습니다. 얼굴이 다른 사진은 \"다시 편집\"을 누른 뒤 3번의 \"AI 편집 시작\"을 누르면 이 얼굴로 다시 만듭니다."); }}>{anchorId === section.id ? "기준 얼굴 ✓" : "기준 얼굴로 정하기"}</button>}
-              {done && <div>
+              {/* 2026-11-30 "기준"과 "다시 편집"을 한 행에 같은 크기로 둔다. */}
+              {done && <div className={styles.reviewActions}>
+                {section.kind === "wear" && <button type="button" className={anchorId === section.id ? styles.reviewSelected : styles.reviewAnchor} disabled={editing} title="이 사진의 얼굴·머리·옷을 기준 얼굴로 정합니다. 나머지 착용컷을 같은 모델로 맞춥니다."
+                  onClick={() => { setAnchorId(section.id); setMessage("이 사진을 기준 얼굴로 정했습니다. 얼굴이 다른 사진은 \"다시 편집\"을 누른 뒤 3번의 \"AI 편집 시작\"을 누르면 이 얼굴로 다시 만듭니다."); }}>{anchorId === section.id ? "기준 ✓" : "기준"}</button>}
                 <button type="button" className={styles.reviewDelete} disabled={editing} title="AI 결과를 지우고 이 사진을 다시 편집할 수 있게 합니다." onClick={() => redoSection(section.id)}>다시 편집</button>
               </div>}
             </article>;
@@ -981,14 +982,13 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
 
   return <div ref={panelRef} className={styles.quickPanel} style={{ maxWidth: "none", margin: 0, scrollMarginTop: 12 }}>
     <div className={styles.quickIntro}>
-      <div><span>AI DETAIL REMAKE</span><h3 style={{ fontSize: 20, margin: "0 0 6px" }}>AI 사진편집</h3></div>
+      <div><h3 style={{ fontSize: 17, margin: 0 }}>AI 사진편집</h3></div>
     </div>
     <div className={styles.quickSteps} onDragEnter={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragOver={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragLeave={event => { event.preventDefault(); setDragging(false); }} onDrop={dropFile}>
       <article>
-        <span>1</span><h3>상세페이지 올리기</h3>
-        <label className={`${styles.quickUpload} ${dragging ? styles.quickUploadDragging : ""}`}>
+        <div className={styles.stepHead}><span>1</span><h3>상세페이지 올리기</h3></div>
+        <label className={`${styles.quickUpload} ${dragging ? styles.quickUploadDragging : ""}`} title={sourceName || "클릭해서 선택하거나 여기에 끌어다 놓으세요"}>
           <strong>{sourceName ? "다른 상세페이지 올리기" : "상세페이지 올리기"}</strong>
-          <span>클릭해서 선택하거나 여기에 끌어다 놓으세요</span>
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} />
         </label>
         <div className={styles.photoSourceButtons}>
@@ -1000,12 +1000,10 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
             <input type="file" accept="image/jpeg,image/png,image/webp" multiple style={{ display: "none" }} disabled={busy} onChange={event => void choosePhotoFiles(event)} />
           </label>
         </div>
-        <small className={styles.wrapNote}>상세페이지가 없어도 사진만 골라 바로 AI 편집할 수 있습니다.</small>
-        {sourceName && <small>{sourceName}</small>}
       </article>
       <article>
-        <span>2</span><h3>분위기·컬러 선택</h3>
-        <div className={styles.styleChoices}>{STYLE_OPTIONS.map(option => <label key={option.value} className={style === option.value ? styles.selectedStyle : ""}><input type="radio" name="quick-style" value={option.value} checked={style === option.value} onChange={() => { setStyle(option.value); invalidateResult(); }} /><strong>{option.title}</strong><small>{option.description}</small></label>)}</div>
+        <div className={styles.stepHead}><span>2</span><h3>분위기·컬러 선택</h3></div>
+        <div className={styles.styleChoices}>{STYLE_OPTIONS.map(option => <label key={option.value} title={option.description} className={style === option.value ? styles.selectedStyle : ""}><input type="radio" name="quick-style" value={option.value} checked={style === option.value} onChange={() => { setStyle(option.value); invalidateResult(); }} /><strong>{option.title}</strong></label>)}</div>
         <div className={styles.colorPick}>
           <strong>제품 컬러</strong>
           <div role="radiogroup" aria-label="제품 컬러">
@@ -1015,20 +1013,17 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
               <i style={{ background: option.swatch }} />{option.title}
             </button>)}
           </div>
-          <small>{color === "original" ? "제품 색은 그대로 두고 분위기만 바꿉니다." : "분위기는 그대로, 제품 금속 색만 바뀝니다. 제품컷·착용컷 모두 적용됩니다."}</small>
         </div>
       </article>
       <article>
-        <span>3</span><h3>AI 사진편집</h3>
+        <div className={styles.stepHead}><span>3</span><h3>AI 사진편집</h3></div>
         <button type="button" className={styles.quickCreate} disabled={!originalSections.length || busy} onClick={() => void create()}>{busy ? `작업 중… (${Math.min(progress + 1, Math.max(expectedEdits, 1))}/${Math.max(expectedEdits, 1)})` : "AI 편집 시작"}</button>
         {editing && <button type="button" className={`softPinkButton ${styles.stopButton}`} disabled={stopping} onClick={stopEditing}>{stopping ? "중단하는 중…" : "중단하기"}</button>}
         <button type="button" className={styles.splitButton} disabled={!cut || busy}
           title={cut ? "올린 상세페이지를 사진별로 나눕니다. 사진 바깥 흰 여백의 글자 줄은 잘라내고, 사진 위 글자는 그대로 둡니다." : "1단계에서 상세페이지를 먼저 올려주세요."}
           onClick={() => void confirmCutForSplit()}>{busy && cut ? "나누는 중…" : "상세페이지 분할"}</button>
-        <small className={styles.wrapNote}>완성된 사진은 위쪽 등록이미지 목록 맨 앞에 들어갑니다. 6번 상세페이지 칸은 바꾸지 않습니다.</small>
-        <p>{message}</p>
-        {scanSummary && <div className={styles.scanSummary}><span>가져온 사진 <strong>{originalSections.length}</strong></span><span>AI 편집 예정 <strong>{pendingCount}</strong></span><span>원본 사용 <strong>{originalSections.length - expectedEdits}</strong></span></div>}
-        {originalSections.length > 0 && <small>예상 AI 편집: {pendingCount}회 · 완료: {completedEdits}장</small>}
+        {/* 2026-11-30 사진이 있으면 안내문은 아래 "사진별 확인" 줄 한 곳에만 보인다(같은 글이 두 번 나오지 않게). 사진이 없을 때만 여기에 보인다. */}
+        {message && originalSections.length === 0 && <p>{message}</p>}
       </article>
     </div>
 
