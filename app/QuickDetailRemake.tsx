@@ -243,13 +243,24 @@ function newDraftId() {
 /** 아직 제품컷·착용컷을 구분하지 않은 사진의 표시. AI 편집을 시작할 때 이 표시가 있는 사진만 자동으로 구분한다. */
 const UNSORTED_REASON = "직접 확인해주세요.";
 
-type WearLook = { skin: string; eyes: string; hair: string; clothing: string; background: string };
+type WearLook = { skin: string; eyes: string; hair: string; hairstyle: string; clothing: string; garment: string; background: string };
 
-const WEAR_LOOK_OPTIONS: { skin: string[]; eyes: string[]; hair: string[]; clothing: string[]; background: string[] } = {
+const WEAR_LOOK_OPTIONS: { skin: string[]; eyes: string[]; hair: string[]; hairstyle: string[]; clothing: string[]; garment: string[]; background: string[] } = {
   skin: ["light warm-ivory skin tone with a soft peach undertone", "fair neutral skin tone with a faint rosy undertone", "light beige skin tone with a gentle golden undertone"],
   eyes: ["soft dark-brown eyes with a natural almond shape", "warm hazel-brown eyes with a gentle natural shape"],
   hair: ["soft chestnut brown", "natural dark brown", "warm medium brown", "soft espresso brown"],
   clothing: ["cream", "ivory", "pale pink", "light beige"],
+  // 원본과 확실히 다른 머리 모양·옷 디자인(길이·목선 위치는 그대로). 한 세트에서 한 번만 정해 같은 모델로 쓴다.
+  hairstyle: [
+    "a smooth side part on the opposite side from the input, sleek straight hair with soft inward-curled ends, tucked behind both ears",
+    "a clean center part with sleek straight hair tucked behind both ears, no fringe, smooth and glossy",
+    "a soft side-swept part with gentle loose waves at the ends, tucked behind both ears",
+  ],
+  garment: [
+    "a plain sleeveless top with a smooth round neckline, no ruffles, frills, lace or straps",
+    "a ribbed-knit top with a wide scoop neckline and short fitted sleeves, no ruffles or frills",
+    "a smooth satin camisole with thin straps and a soft V neckline, no ruffles or frills",
+  ],
   background: ["soft cream", "pale ivory", "light warm gray", "pale pink-beige"],
 };
 
@@ -259,6 +270,8 @@ const CLEAN_WEAR_LOOK_OPTIONS: typeof WEAR_LOOK_OPTIONS = {
   eyes: WEAR_LOOK_OPTIONS.eyes,
   hair: WEAR_LOOK_OPTIONS.hair,
   clothing: ["pure white", "soft white", "off-white"],
+  hairstyle: WEAR_LOOK_OPTIONS.hairstyle,
+  garment: WEAR_LOOK_OPTIONS.garment,
   background: ["pure white"],
 };
 
@@ -272,7 +285,9 @@ function makeWearLook(style: QuickDetailStyle = "clean"): WearLook {
     skin: pickOne(options.skin),
     eyes: pickOne(options.eyes),
     hair: pickOne(options.hair),
+    hairstyle: pickOne(options.hairstyle),
     clothing: pickOne(options.clothing),
+    garment: pickOne(options.garment),
     background: pickOne(options.background),
   };
 }
@@ -283,6 +298,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
   const alreadyAdded = useRef(new Set<string>());
   /** 같은 상세페이지의 착용컷은 모두 같은 모델 느낌(머리색·피부·옷·배경)이 되도록 한 번만 정해서 계속 쓴다. */
   const wearLookRef = useRef<WearLook | null>(null);
+  /** 2026-11-30 사용자가 "기준 얼굴로 정하기"를 누른 착용컷. 나머지 착용컷은 이 사진의 얼굴·머리·옷을 따라 만든다(없으면 먼저 끝난 착용컷). */
+  const [anchorId, setAnchorId] = useState("");
   const [pickedPool, setPickedPool] = useState<string[]>([]);
   /** 가져온 사진(구역 id) → 결과를 돌려줄 칸 이름. 칸의 [AI 편집]으로 시작했을 때만 채워진다. */
   const slotKeyBySection = useRef<Record<string, string>>({});
@@ -387,6 +404,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
 
   function resetWork() {
     wearLookRef.current = null;
+    setAnchorId("");
     setOriginalSections([]);
     setEditedSections([]);
     setSectionActions({});
@@ -721,8 +739,10 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
           if (stopRef.current) throw new Error("STOPPED");
           setProgress(editIndex);
           setMessage(`AI 편집 ${expectedEdits}장 중 ${editIndex + 1}번째를 만들고 있습니다. 완성된 사진은 그대로 보관됩니다.`);
+          // 기준 얼굴로 정한 착용컷이 있으면 그 사진을, 없으면 먼저 끝난 착용컷을 기준으로 삼는다.
+          const chosenAnchor = anchorId ? byId.get(anchorId) : undefined;
           const lookAnchor = section.kind === "wear"
-            ? workingSections.map(item => byId.get(item.id)).find((item): item is QuickDetailSection => Boolean(item) && item!.kind === "wear")
+            ? (chosenAnchor && chosenAnchor.kind === "wear" ? chosenAnchor : workingSections.map(item => byId.get(item.id)).find((item): item is QuickDetailSection => Boolean(item) && item!.kind === "wear"))
             : undefined;
           edited = await editSection(section, lookAnchor, controller.signal);
           if (stopRef.current) { byId.set(section.id, edited); setEditedSections(Array.from(byId.values())); throw new Error("STOPPED"); }
@@ -848,6 +868,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
               <button type="button" className={styles.kindToggle} disabled={editing} onClick={() => toggleSectionKind(section.id)}>{section.kind === "wear" ? "착용컷 → 제품컷으로 변경" : "제품컷 → 착용컷으로 변경"}</button>
               <strong>{index + 1}. {unsorted ? "구분 전" : section.kind === "wear" ? "착용컷" : "제품컷"}{done ? " · AI 완료" : ""}</strong>
               {unsorted && !done && <small style={{ minHeight: 0 }}>AI 편집을 시작할 때 자동으로 구분합니다.</small>}
+              {done && section.kind === "wear" && <button type="button" className={styles.kindToggle} disabled={editing} title="이 사진의 얼굴·머리·옷을 기준으로, 나머지 착용컷을 같은 모델로 맞춥니다."
+                onClick={() => { setAnchorId(section.id); setMessage("이 사진을 기준 얼굴로 정했습니다. 얼굴이 다른 사진은 \"다시 편집\"을 누른 뒤 3번의 \"AI 편집 시작\"을 누르면 이 얼굴로 다시 만듭니다."); }}>{anchorId === section.id ? "기준 얼굴 ✓" : "기준 얼굴로 정하기"}</button>}
               {done && <div>
                 <button type="button" className={styles.reviewDelete} disabled={editing} title="AI 결과를 지우고 이 사진을 다시 편집할 수 있게 합니다." onClick={() => redoSection(section.id)}>다시 편집</button>
               </div>}
