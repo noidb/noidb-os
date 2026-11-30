@@ -12,6 +12,31 @@ function parseDataUrl(dataUrl: string) {
   return { mime: match[1], buffer: Buffer.from(match[2], "base64") };
 }
 
+/** 2026-11-30 편집할 사진의 고개 방향을 한 문장으로 읽는다(실패하면 빈 글자 → 기존 지시문만 사용). */
+async function describeHeadPose(dataUrl: string, apiKey: string): Promise<string> {
+  try {
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-4.1-mini",
+        max_output_tokens: 120,
+        input: [{ role: "user", content: [
+          { type: "input_text", text: "Describe ONLY the head orientation of the person in this photo in one short English sentence: which way the face is turned (say viewer's left or right), roughly how many degrees away from facing the camera straight on, head tilt, chin up or down, and gaze direction. If the face looks straight into the camera, say so. No other details." },
+          { type: "input_image", image_url: dataUrl, detail: "low" },
+        ] }],
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) return "";
+    const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
+    const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join(" ").trim() || "";
+    return text.replace(/[`"\n\r]+/g, " ").slice(0, 240);
+  } catch {
+    return "";
+  }
+}
+
 function promptFor(body: Record<string, unknown>) {
   const kind = String(body.kind || "");
   if (kind === "quick-detail") {
@@ -41,8 +66,13 @@ function promptFor(body: Record<string, unknown>) {
       : look?.skin ? `skin tone: exactly ${look.skin}` : "skin tone: a noticeably different natural skin tone and undertone";
     const eyesLine = look?.eyes ? `eyes: ${look.eyes}, without changing where the eyes are` : "eyes: a different natural eye shape and eye color, without changing where the eyes are";
     const faceLine = hasLookReference
-      ? "face: IDENTICAL to the person in the SECOND input image (same face shape, forehead, eyebrow shape, eye shape and eyelid, nose bridge and tip, lip shape and fullness, jawline, cheek contour and smile style). The face of the first input image must NOT appear in the output at all: keep only the first image's head angle, expression intensity and the placement of the eyes, nose and mouth"
+      ? "face: IDENTICAL to the person in the SECOND input image (same face shape, forehead, eyebrow shape, eye shape and eyelid, nose bridge and tip, lip shape and fullness, jawline, cheek contour and smile style). The face of the first input image must NOT appear in the output at all. The SECOND image defines ONLY who the person is, never the pose: the head orientation (turn left or right, tilt, chin up or down), gaze direction, expression intensity and the placement of the eyes, nose and mouth must follow the FIRST image exactly, even if the SECOND image shows a frontal face"
       : "face: a clearly different face impression from the input (different face shape, eyebrow shape, nose shape and lip shape), still a natural adult face of the same gender and age range, with a visibly different eye shape and eyelid, nose bridge and nose tip, lip fullness and jawline, so it reads as a different person when compared side by side, while keeping the same head position, angle, expression and the same placement of the eyes, nose and mouth";
+    // 2026-11-30 참고 사진(두 번째)의 얼굴을 따르다 보니 3장 모두 같은 정면 얼굴이 되었다. 편집할 사진의 고개 방향을 글로 읽어 따로 못 박는다.
+    const headPose = String(body.headPose || "").trim();
+    const poseLine = hasLookReference
+      ? `head pose lock: the head must keep exactly the same orientation as the FIRST input image${headPose ? ` (${headPose})` : ""}. If the FIRST image is turned to a side or tilted, the output must be turned and tilted the same way; never turn the head toward the camera because the SECOND image is frontal. Redraw the SECOND image's identity rotated into the first image's head pose, so each photo of the set shows a natural, different head angle`
+      : `head pose lock: keep exactly the head orientation, tilt and gaze direction of the input${headPose ? ` (${headPose})` : ""}`;
     const hairLine = look?.hair ? `hair color: exactly ${look.hair}, the same shade on every photo of this set` : "hair color: a clearly different natural hair color";
     const garmentDesign = look?.garment || "a smooth top with a clean round neckline, no ruffles, frills or lace";
     const clothingLine = hasLookReference
@@ -57,7 +87,7 @@ function promptFor(body: Record<string, unknown>) {
       ? "background color: bright pure white (#FFFFFF), clean and even, with no beige, pink, cream or gray tint. Only if the white clothing and the white background would be hard to tell apart, change the background alone to a very light, bright beige or light gray so the garment edge stays readable; the skin must still look bright and neutral, never darkened by that background"
       : look?.background ? `background color: exactly ${look.background}, keeping the same soft studio feel and depth` : "background color: a clearly different background color and tone, keeping the same soft studio feel and depth";
     const lookNote = look
-      ? `\n\nSET CONSISTENCY: this photo belongs to the same product detail page as other wear shots, so the model must look like the SAME woman or man in every photo: use the exact appearance values below, the same overall face impression, the same hair color and texture, the same skin tone, the same clothing color and the same background tone and lighting.${hasLookReference ? " The SECOND input image is the finished MODEL IDENTITY REFERENCE of this set: the output must show the exact same woman or man as in it, with the same face, skin tone, eyes, hair color and hairstyle, the same clothing design and color, and the same background tone and lighting. Never copy its composition, pose, crop or jewelry. The FIRST input image is only the photograph to edit for composition, pose and jewelry (keep its jewelry and composition): its person, face, hair and clothing must not be reused." : ""}`
+      ? `\n\nSET CONSISTENCY: this photo belongs to the same product detail page as other wear shots, so the model must look like the SAME woman or man in every photo: use the exact appearance values below, the same overall face impression, the same hair color and texture, the same skin tone, the same clothing color and the same background tone and lighting.${hasLookReference ? " The SECOND input image is the finished MODEL IDENTITY REFERENCE of this set: the output must show the exact same woman or man as in it, with the same face, skin tone, eyes, hair color and hairstyle, the same clothing design and color, and the same background tone and lighting. Never copy its composition, pose, head orientation, gaze direction, crop or jewelry. The FIRST input image is only the photograph to edit for composition, pose and jewelry (keep its jewelry and composition): its person, face, hair and clothing must not be reused." : ""}`
       : "";
     return `${shared}${lookNote}
 
@@ -65,6 +95,7 @@ This is a WEAR SHOT. Keep the photograph's composition exactly as it is: the sam
 - ${skinLine};
 - ${eyesLine};
 - ${faceLine};
+- ${poseLine};
 - ${hairLine};
 - ${hairstyleLine};
 - ${clothingLine};
@@ -125,9 +156,13 @@ export async function POST(request: NextRequest) {
     } else {
       const form = new FormData();
       form.append("model", "gpt-image-2");
-      form.append("size", "1024x1024");
+      // 2026-11-30 AI 편집 결과를 1024 → 1536px(정사각형)으로. 상세페이지 AI 편집(quick-detail)만 키운다.
+      form.append("size", kind === "quick-detail" ? "1536x1536" : "1024x1024");
       form.append("quality", "medium");
       form.append("output_format", "jpeg");
+      if (kind === "quick-detail" && body.sectionKind === "wear" && body.hasLookReference === true && references[0]?.dataUrl) {
+        body.headPose = await describeHeadPose(references[0].dataUrl, apiKey);
+      }
       form.append("prompt", promptFor(body));
       references.forEach((item, index) => {
         const parsed = parseDataUrl(item.dataUrl!);
