@@ -513,7 +513,6 @@ export default function Home() {
   const [sourcingSaveStatus, setSourcingSaveStatus] = useState("");
   const [uploadPool, setUploadPool] = useState<SlotImage[]>([]);
   const [slotCopyMessage, setSlotCopyMessage] = useState("");
-  const [autoFillMessage, setAutoFillMessage] = useState("");
 
   const [exportLoading, setExportLoading] = useState("");
   const [exportMessage, setExportMessage] = useState("");
@@ -1918,36 +1917,6 @@ export default function Home() {
       if (!previous?.dataUrl) return next;
       return insertIntoPool(next, poolOriginal(previous));
     });
-  };
-
-  // 2026-11-17 AI 편집 사진 빈 칸 자동 채우기: 이미 채운 칸은 건드리지 않고, 비어 있는 칸에만 넣는다.
-  // 제품컷 → 전체옵션 이미지·디테일컷, 착용컷 → 착용컷 01·02. 옵션 썸네일과 메인착용컷은 색상·용도를 알 수 없어 직접 넣는다.
-  const autoFillEmptySlots = () => {
-    const targets: Array<{ key: string; label: string; kind: "product" | "wear" }> = [
-      { key: "all", label: "전체옵션 이미지", kind: "product" },
-      { key: "detail", label: "디테일컷", kind: "product" },
-      { key: "wear01", label: "착용컷 01", kind: "wear" },
-      { key: "wear02", label: "착용컷 02", kind: "wear" },
-    ];
-    const used = new Set<number>();
-    const placed: Array<{ key: string; label: string; item: SlotImage }> = [];
-    for (const target of targets) {
-      if (getSlotValue(target.key)) continue;
-      const index = uploadPool.findIndex((item, i) => item.kind === target.kind && !used.has(i));
-      if (index < 0) continue;
-      used.add(index);
-      placed.push({ key: target.key, label: target.label, item: uploadPool[index] });
-    }
-    if (!placed.length) {
-      setAutoFillMessage(uploadPool.some(item => item.kind) ? "채울 수 있는 빈 칸이 없습니다. 이미 채워진 칸은 바꾸지 않습니다." : "자동으로 넣을 AI 사진이 없습니다. AI 사진편집으로 만든 사진이 목록에 있어야 합니다.");
-      return;
-    }
-    for (const { key, item } of placed) {
-      setSlotValue(key, item.source && item.source !== item.dataUrl && !item.originDataUrl ? { ...item, originDataUrl: item.dataUrl } : item);
-    }
-    const placedUrls = new Set(placed.map(entry => entry.item.dataUrl));
-    setUploadPool(prev => prev.filter(item => !placedUrls.has(item.dataUrl)));
-    setAutoFillMessage(`${placed.map(entry => entry.label).join(", ")} 칸에 넣었습니다. 위치가 다르면 칸을 끌어 바꾸거나 칸에서 사진을 빼 목록으로 되돌리세요. 옵션 썸네일은 직접 끌어 넣어주세요.`);
   };
 
   const getSlotValue = (key: string): SlotImage | null => {
@@ -3786,20 +3755,6 @@ export default function Home() {
           <strong>여러 이미지를 한 번에 업로드</strong>
           <span>클릭하거나 이미지를 이곳으로 드래그한 뒤 각 등록 칸에 배치하세요.</span>
         </div>
-        {/* 2026-11-17 AI 사진편집을 6번에서 5번으로 옮김: 사진을 올린 바로 아래에서 편집하고, 완성된 사진은 아래 사진 목록 맨 앞에 들어온다. */}
-        <div id="aiEditAnchor" className="aiEditHeader">
-          <button type="button" className="aiEditToggle" aria-expanded={aiPanelOpen} onClick={() => setAiPanel(!aiPanelOpen)}>
-            {aiPanelOpen ? "▼ AI 사진편집 접기" : "▶ AI 사진편집 열기"}
-          </button>
-          {preparedDetail && (
-            <button type="button" className="existingDetailUseButton" title={`MYBOX 후보: ${preparedDetail.name}`}
-              onClick={() => { setAiPanel(true); setIncomingDetailFile(preparedDetail.file); setIncomingDetailToken(token => token + 1); }}>기존상세페이지 사용</button>
-          )}
-          <button type="button" className="softSageButton" disabled={!uploadPool.some(item => item.kind)}
-            title={uploadPool.some(item => item.kind) ? "AI로 만든 사진을 비어 있는 칸(전체옵션·디테일컷·착용컷 01·02)에만 자동으로 넣습니다. 이미 채운 칸은 바꾸지 않습니다." : "AI 사진편집으로 만든 사진이 아래 목록에 있을 때 사용할 수 있습니다."}
-            onClick={autoFillEmptySlots}>빈 칸 자동 채우기</button>
-        </div>
-        {autoFillMessage && <p className="note">{autoFillMessage}</p>}
         <div className="uploadPoolSticky" title="5번 안에서 아래로 내려도 이 사진 목록과 추가 버튼은 화면 위에 붙어 있습니다.">
         {!!uploadPool.length && (
           <div className="uploadPool">
@@ -3957,6 +3912,12 @@ export default function Home() {
           ))}
         </div>
         {/* 2026-11-17 AI 사진편집 패널을 칸 카드 바로 아래로 옮김: 칸에서 'AI 편집'을 누르고 위로 올라가지 않고 진행 상황·중단하기를 볼 수 있다. 접기/펼치기 버튼은 위에 그대로 있다. */}
+        {/* 2026-11-30 사진 목록 위 버튼 줄(AI 사진편집 접기·기존상세페이지 사용·빈 칸 자동 채우기)을 없애고, 열기/접기 버튼만 패널 바로 위로 옮김. 기존상세페이지 사용은 패널 1번 칸 안으로 옮김. */}
+        <div id="aiEditAnchor" className="aiEditHeader">
+          <button type="button" className="aiEditToggle" aria-expanded={aiPanelOpen} onClick={() => setAiPanel(!aiPanelOpen)}>
+            {aiPanelOpen ? "▼ AI 사진편집 접기" : "▶ AI 사진편집 열기"}
+          </button>
+        </div>
         <div id="aiPanelBox" style={{ display: aiPanelOpen ? "block" : "none" }}>
           <QuickDetailRemake
             headerUrl={detailHeader?.dataUrl || DEFAULT_DETAIL_HEADER}
@@ -3965,6 +3926,7 @@ export default function Home() {
             poolImages={quickRemakePool}
             incomingFile={incomingDetailFile}
             incomingToken={incomingDetailToken}
+            preparedDetail={preparedDetail}
             onComplete={({ dataUrl, logoApplied }) => {
               setDetailPreview(dataUrl);
               setLogoAppliedPreview(logoApplied ? dataUrl : "");

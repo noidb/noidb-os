@@ -67,6 +67,8 @@ type Props = {
   modelName: string;
   incomingFile: File | null;
   incomingToken: number;
+  /** 2026-11-30 재등록 상품에서 사진선택 때 골라 둔 MYBOX 상세페이지 후보. 있으면 1번 칸에 "기존상세페이지 사용" 버튼이 보인다. */
+  preparedDetail?: { name: string; file: File } | null;
   onComplete: (result: { dataUrl: string; sections: QuickDetailSection[]; logoApplied?: boolean }) => void;
   /** slotKey가 있으면 그 사진은 목록이 아니라 해당 칸(같은 칸)으로 들어간다. */
   onAddToList: (items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string }>) => void;
@@ -292,7 +294,7 @@ function makeWearLook(style: QuickDetailStyle = "clean"): WearLook {
   };
 }
 
-export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, incomingFile, incomingToken, onComplete, onAddToList, request = null, reviewHostId, poolImages = [] }: Props) {
+export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, incomingFile, incomingToken, preparedDetail = null, onComplete, onAddToList, request = null, reviewHostId, poolImages = [] }: Props) {
   const [pickingPool, setPickingPool] = useState(false);
   /** 이미 5번 목록에 넣은 AI 사진 — "이어서 만들기"를 다시 눌러도 같은 사진이 두 번 들어가지 않게 한다. */
   const alreadyAdded = useRef(new Set<string>());
@@ -821,7 +823,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
       setMessage(newlyEdited.length
         ? newlyEdited.some(section => slotKeyBySection.current[section.id])
           ? `AI 편집이 끝났습니다. 편집한 사진을 해당 칸에 넣었습니다(원래 사진은 사진 목록으로 되돌렸습니다). 제품 모양을 꼭 확인해주세요.`
-          : `AI 편집 사진 ${newlyEdited.length}장을 5번 쿠팡 등록이미지 목록에 넣었습니다. 제품 모양을 꼭 확인한 뒤 썸네일·추가이미지 칸으로 끌어 넣거나, 위 "빈 칸 자동 채우기"를 누르세요.`
+          : `AI 편집 사진 ${newlyEdited.length}장을 5번 쿠팡 등록이미지 목록에 넣었습니다. 제품 모양을 꼭 확인한 뒤 썸네일·추가이미지 칸으로 끌어 넣어주세요.`
         : "새로 넣을 AI 편집 사진이 없습니다. 이미 5번 목록에 넣었습니다.");
     } catch (error) {
       if (stopRef.current) {
@@ -991,6 +993,10 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
           <strong>{sourceName ? "다른 상세페이지 올리기" : "상세페이지 올리기"}</strong>
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} />
         </label>
+        {preparedDetail && (
+          <button type="button" className="existingDetailUseButton" disabled={busy} title={`MYBOX 후보: ${preparedDetail.name}`}
+            onClick={() => void startUpload(preparedDetail.file)}>기존상세페이지 사용</button>
+        )}
         <div className={styles.photoSourceButtons}>
           <button type="button" disabled={busy || !poolImages.length}
             title={poolImages.length ? "5번 쿠팡 등록이미지에서 AI로 편집할 사진을 고릅니다." : "5번 쿠팡 등록이미지에 사진이 없습니다."}
