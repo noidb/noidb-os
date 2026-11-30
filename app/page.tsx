@@ -364,6 +364,9 @@ export default function Home() {
   const [photos, setPhotos] = useState<ProductPhoto[]>([]);
   const [photoMessage, setPhotoMessage] = useState("");
   const [draggingPhotos, setDraggingPhotos] = useState(false);
+  const photoAreaRef = useRef<HTMLElement | null>(null);
+  const photoAreaHovered = useRef(false);
+  const photoAreaArmed = useRef(false);
   const [dragPhotoIndex, setDragPhotoIndex] = useState<number | null>(null);
 
   const [analysis, setAnalysis] = useState<Analysis>({});
@@ -1318,6 +1321,21 @@ export default function Home() {
     setPhotoMessage(`${items.length}장 추가됨. 첫 번째 사진이 AI 분석에 사용됩니다.`);
   };
 
+  // 2026-11-30 칸 어디에 놓아도 받는다. 파일은 그대로, 인터넷 창의 이미지는 주소로 가져온다(막힌 사이트는 안내).
+  const dropPhotoData = async (data: DataTransfer) => {
+    if (data.files?.length) { await addPhotoFiles(data.files); return; }
+    const html = data.getData("text/html");
+    const src = html.match(/<img[^>]+src=["']([^"']+)["']/i)?.[1] || data.getData("text/uri-list").split("\n").find(line => line && !line.startsWith("#")) || "";
+    if (!src) return;
+    try {
+      const blob = await (await fetch(src)).blob();
+      if (!blob.type.startsWith("image/")) throw new Error("not image");
+      await addPhotoFiles([new File([blob], `끌어온사진_${Date.now()}.${blob.type === "image/jpeg" ? "jpg" : "png"}`, { type: blob.type })]);
+    } catch {
+      setPhotoMessage("이 이미지는 끌어오기가 막혀 있습니다. 이미지를 오른쪽 클릭 → '이미지 복사' 후 이 칸에서 Ctrl+V 해주세요.");
+    }
+  };
+
   const removePhoto = (id: string) => {
     setPhotos(prev => prev.filter(p => p.id !== id));
   };
@@ -1579,6 +1597,30 @@ export default function Home() {
       window.removeEventListener("focus", markActive);
       document.removeEventListener("visibilitychange", onVisible);
       channel.close();
+    };
+  }, []);
+  // 2026-11-30 1번 제품사진(AI 분석용) 칸: 이 칸 위에 마우스가 있거나 이 칸을 마지막으로 눌렀을 때 Ctrl+V 하면 여기로 들어간다.
+  // 아래 업로드풀 붙여넣기보다 먼저 등록되어 있어야 하므로(둘 다 document 이벤트) 반드시 그 앞에 둔다.
+  const addPhotoFilesRef = useRef(addPhotoFiles);
+  addPhotoFilesRef.current = addPhotoFiles;
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => { photoAreaArmed.current = Boolean(photoAreaRef.current?.contains(event.target as Node)); };
+    const onPaste = (event: ClipboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (!photoAreaHovered.current && !photoAreaArmed.current) return;
+      const target = event.target as HTMLElement | null;
+      if (target && target.closest("input,textarea,select,[contenteditable='true']")) return;
+      const images = Array.from(event.clipboardData?.files || []).filter(file => file.type.startsWith("image/"));
+      if (!images.length) return;
+      event.preventDefault();
+      const named = images.map((file, index) => file.name && !/^image\.(png|jpe?g)$/i.test(file.name) ? file : new File([file], `붙여넣기_${Date.now()}_${index + 1}.${file.type === "image/jpeg" ? "jpg" : "png"}`, { type: file.type }));
+      void addPhotoFilesRef.current(named);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("paste", onPaste);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("paste", onPaste);
     };
   }, []);
   useEffect(() => {
@@ -3383,22 +3425,26 @@ export default function Home() {
       {draftStatus && <p className="detailMessage draftStatus">{draftStatus}</p>}
 
       {/* 1. 제품사진 */}
-      <section className="card full">
+      <section
+        className="card full"
+        ref={photoAreaRef}
+        onMouseEnter={() => { photoAreaHovered.current = true; }}
+        onMouseLeave={() => { photoAreaHovered.current = false; }}
+        onDragOver={e => { if (dragPhotoIndex !== null) return; e.preventDefault(); setDraggingPhotos(true); }}
+        onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDraggingPhotos(false); }}
+        onDrop={e => {
+          if (dragPhotoIndex !== null) return;
+          e.preventDefault();
+          setDraggingPhotos(false);
+          void dropPhotoData(e.dataTransfer);
+        }}
+      >
         <h2>1. 제품사진</h2>
         <p className="note">
           이곳에는 상품 확인과 이미지 검색에 사용할 사진을 넣어주세요.
           실제 쿠팡에 사용할 이미지는 아래 이미지 등록칸에 직접 넣습니다.
         </p>
-        <div
-          className={"dropZone" + (draggingPhotos ? " dragging" : "")}
-          onDragOver={e => { e.preventDefault(); setDraggingPhotos(true); }}
-          onDragLeave={() => setDraggingPhotos(false)}
-          onDrop={e => {
-            e.preventDefault();
-            setDraggingPhotos(false);
-            if (e.dataTransfer.files?.length) void addPhotoFiles(e.dataTransfer.files);
-          }}
-        >
+        <div className={"dropZone" + (draggingPhotos ? " dragging" : "")}>
           <label>
             <input
               type="file"
@@ -3410,7 +3456,7 @@ export default function Home() {
                 e.target.value = "";
               }}
             />
-            <strong>클릭 또는 드래그앤드롭</strong>
+            <strong>클릭 · 드래그앤드롭 · Ctrl+V 붙여넣기</strong>
             <span>제품이 가장 잘 나온 사진으로 분석합니다</span>
           </label>
         </div>
