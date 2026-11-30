@@ -1888,24 +1888,35 @@ export default function Home() {
     return original;
   };
 
+  // 2026-11-30 목록에서 칸으로 끌어간 사진이 다시 목록으로 돌아올 때 맨 끝이 아니라 원래 자리로 돌아가게 한다.
+  // 끌어갈 때 "원래 몇 번째였고 바로 다음 사진이 무엇이었는지"를 사진별로 기억해 둔다.
+  const poolOriginRef = useRef<Map<string, { index: number; nextUrl?: string }>>(new Map());
+  const insertIntoPool = (list: SlotImage[], original: SlotImage): SlotImage[] => {
+    if (list.some(item => item.dataUrl === original.dataUrl)) return list;
+    const origin = poolOriginRef.current.get(original.dataUrl);
+    if (!origin) return [...list, original];
+    let at = origin.nextUrl ? list.findIndex(item => item.dataUrl === origin.nextUrl) : -1;
+    if (at < 0) at = Math.min(origin.index, list.length);
+    return [...list.slice(0, at), original, ...list.slice(at)];
+  };
+
   const returnToPool = (slot: SlotImage | null | undefined) => {
     if (!slot?.dataUrl) return;
     const original = poolOriginal(slot);
-    setUploadPool(prev => prev.some(item => item.dataUrl === original.dataUrl) ? prev : [...prev, original]);
+    setUploadPool(prev => insertIntoPool(prev, original));
   };
 
   const assignPoolItem = (index: number, key: string) => {
     const slot = uploadPool[index];
     if (!slot) return;
+    poolOriginRef.current.set(slot.dataUrl, { index, nextUrl: uploadPool[index + 1]?.dataUrl });
     const previous = getSlotValue(key);
     // 목록에 따로 원본(source)이 있던 사진은 목록 모양(dataUrl)을 기억해 둔다.
     setSlotValue(key, slot.source && slot.source !== slot.dataUrl && !slot.originDataUrl ? { ...slot, originDataUrl: slot.dataUrl } : slot);
     setUploadPool(prev => {
       const next = prev.filter((_, i) => i !== index);
       if (!previous?.dataUrl) return next;
-      const original = poolOriginal(previous);
-      if (next.some(item => item.dataUrl === original.dataUrl)) return next;
-      return [...next, original];
+      return insertIntoPool(next, poolOriginal(previous));
     });
   };
 
@@ -3973,8 +3984,8 @@ export default function Home() {
               }
               // 2026-11-17 새로 넣은 사진을 바로 확인할 수 있게 목록 맨 앞에 넣는다.
               setUploadPool(prev => {
-                const next = [...toPool, ...prev];
-                for (const image of returned) if (!next.some(item => item.dataUrl === image.dataUrl)) next.push(image);
+                let next = [...toPool, ...prev];
+                for (const image of returned) next = insertIntoPool(next, image);
                 return next;
               });
               setPhotoMessage(toSlots.length
