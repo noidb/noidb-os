@@ -1600,11 +1600,15 @@ export default function ProductCatalogPage() {
                 const primarySlice = primaryHits.filter(({ hit }) => limited.has(hit.id));
                 const editedSlice = editedHits.filter(({ hit }) => limited.has(hit.id));
                 const originalSlice = originalHits.filter(({ hit }) => limited.has(hit.id));
+                // 2026-11-30 폴더 펼침/접힘 화살표: 크게(22px) + 열림은 진한 세이지 바탕 흰 ▼, 닫힘은 샌드 바탕 ▶ 로 한눈에 구분한다.
+                const foldArrow = (isOpen: boolean) => (
+                  <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, marginRight: 8, borderRadius: 6, flexShrink: 0, verticalAlign: "middle", fontSize: 13, lineHeight: 1, background: isOpen ? "#60766a" : "#e9ddcf", color: isOpen ? "#ffffff" : "#4b4744", border: isOpen ? "1px solid #60766a" : "1px solid #cfc2b2" }}>{isOpen ? "▼" : "▶"}</span>
+                );
                 const tierHeader = (tier: "edited" | "original", label: string, count: number) => (
                   <div key={`tier-${tier}`} data-no-drag style={{ flexBasis: "100%", display: "flex", gap: 8, alignItems: "stretch" }}>
                     <button type="button" onClick={() => setOpenTiers(current => ({ ...current, [`${group.key}|${tier}`]: !tierOpen(tier) }))}
                       style={{ flex: 1, textAlign: "left", minHeight: 30, padding: "6px 10px", border: "1px solid #d8d3cc", borderRadius: 8, background: "#f4f1ec", color: "#4b4744", fontWeight: 700, fontSize: 12, cursor: "pointer" }}>
-                      {tierOpen(tier) ? "▾" : "▸"} {label} · {count}장
+                      {foldArrow(tierOpen(tier))}{label} · {count}장
                     </button>
                     <button type="button" className="softSageButton" onClick={() => selectTierPhotos(group.modelName, tier, true)} title="이 폴더 사진을 선택합니다(전체 최대 20장)" style={{ minHeight: 30, padding: "0 12px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" }}>이 폴더 전체 선택</button>
                     <button type="button" className="softBeigeButton" onClick={() => selectTierPhotos(group.modelName, tier, false)} title="이 폴더 사진의 선택을 모두 풉니다" style={{ minHeight: 30, padding: "0 12px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" }}>이 폴더 전체 해제</button>
@@ -1621,7 +1625,7 @@ export default function ProductCatalogPage() {
                     <div key={`folder-${node.id}`} data-no-drag style={{ flexBasis: "100%", display: "flex", gap: 8, alignItems: "stretch" }}>
                       <button type="button" onClick={() => setOpenTiers(current => ({ ...current, [`${group.key}|folder|${node.id}`]: !open }))}
                         style={{ flex: 1, textAlign: "left", minHeight: 30, padding: "6px 10px", border: `1px solid ${isRoot ? "#b9cbbc" : "#d8d3cc"}`, borderRadius: 8, background: isRoot ? "#e3ede6" : "#f4f1ec", color: isRoot ? "#3f574b" : "#4b4744", fontWeight: 700, fontSize: 12, cursor: "pointer" }}>
-                        {open ? "▾" : "▸"} {isRoot ? `모델명 폴더 · ${node.name}` : node.name} · {ids.size}장
+                        {foldArrow(open)}{isRoot ? `모델명 폴더 · ${node.name}` : node.name} · {ids.size}장
                       </button>
                       {direct && <button type="button" className="softBeigeButton" onClick={() => void openPhotoFolderOf(group.modelName, direct.hit.id)} title="이 폴더를 이 PC 탐색기로 엽니다." style={small}>이 폴더 열기</button>}
                       <button type="button" className="softSageButton" onClick={() => selectPhotosWhere(group.modelName, photo => ids.has(photo.id), true)} title="이 폴더 사진을 선택합니다(전체 최대 20장)" style={small}>이 폴더 전체 선택</button>
