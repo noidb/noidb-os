@@ -1517,6 +1517,8 @@ export default function ProductCatalogPage() {
                 // 하위 폴더(보정원본 등)는 줄을 누르면 펼쳐지고, 그 안에 또 하위 폴더가 있어도 같은 방식이다.
                 const modelRoots = new Map<string, FolderNode>();
                 for (const entry of visibleHits) {
+                  // 2026-11-30 상세페이지 사진은 폴더 줄에 넣지 않는다(다른 경로의 같은 이름 폴더에 있어도 그 폴더 사진이 아니다). 위쪽 상세페이지 묶음에서 보인다.
+                  if (entry.hit.identity.kind === "detail") continue;
                   const placed = modelFolderOf(entry.hit.id, group.modelName);
                   if (!placed) continue;
                   let root = modelRoots.get(placed.folderId);
@@ -1570,7 +1572,8 @@ export default function ProductCatalogPage() {
                 // 모델명 폴더·하위 폴더 줄: 누르면 펼침/접힘, "이 폴더 열기"는 탐색기로 그 폴더를 연다(그 폴더에 바로 든 사진이 있을 때만).
                 const folderHeader = (node: FolderNode, isRoot: boolean) => {
                   const open = folderOpen(node, isRoot);
-                  const ids = new Set(nodeAll(node).map(({ hit }) => hit.id));
+                  // 2026-11-30 장수·전체 선택/해제는 하위 폴더를 빼고 이 폴더에 바로 든 사진만 센다.
+                  const ids = new Set(node.photos.map(({ hit }) => hit.id));
                   const direct = node.photos.find(({ hit }) => !brokenPhotoIds.has(hit.id));
                   const small: React.CSSProperties = { minHeight: 30, padding: "0 12px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" };
                   return (
