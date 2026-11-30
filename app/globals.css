@@ -930,3 +930,9 @@ html,body{overflow-x:clip}
 .draftCheck{width:20px;height:20px;accent-color:#60766a;cursor:pointer;margin:0}
 .draftItem .removeButton{grid-column:4}
 @media(max-width:760px){.draftItem{grid-template-columns:auto 1fr auto auto}.draftBulkBar{grid-template-columns:repeat(2,1fr)}}
+
+/* 2026-11-30 자르기 버튼줄: 한 줄 배치, 줄 사이 여백 축소 */
+.pageCutPanel .detailActions{gap:6px;margin-top:8px;flex-wrap:nowrap}
+.pageCutPanel .detailActions button{padding:9px 12px;white-space:nowrap}
+.pageCutPanel .detailMessage{margin:8px 0}
+@media (max-width:900px){.pageCutPanel .detailActions{flex-wrap:wrap;flex-direction:row}.pageCutPanel .detailActions button{width:auto}}
