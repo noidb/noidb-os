@@ -1568,37 +1568,34 @@ export default function ProductCatalogPage() {
                   </div>
                 );
                 // 모델명 폴더·하위 폴더 줄: 누르면 펼침/접힘, "이 폴더 열기"는 탐색기로 그 폴더를 연다(그 폴더에 바로 든 사진이 있을 때만).
-                const folderHeader = (node: FolderNode, isRoot: boolean, depth: number, directOnly = false) => {
+                const folderHeader = (node: FolderNode, isRoot: boolean) => {
                   const open = folderOpen(node, isRoot);
-                  // 2026-11-30 directOnly: 하위 폴더도 있는 폴더의 "바로 든 사진" 묶음 머리글. 하위 폴더 사진은 세지도 선택하지도 않는다.
-                  const ids = new Set((directOnly ? node.photos : nodeAll(node)).map(({ hit }) => hit.id));
+                  const ids = new Set(nodeAll(node).map(({ hit }) => hit.id));
                   const direct = node.photos.find(({ hit }) => !brokenPhotoIds.has(hit.id));
                   const small: React.CSSProperties = { minHeight: 30, padding: "0 12px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" };
                   return (
-                    <div key={directOnly ? `folder-direct-${node.id}` : `folder-${node.id}`} data-no-drag style={{ flexBasis: `calc(100% - ${depth * 16}px)`, marginLeft: depth * 16, marginTop: 12, display: "flex", gap: 8, alignItems: "stretch" }}>
-                      {directOnly
-                        ? <div style={{ flex: 1, textAlign: "left", minHeight: 30, padding: "6px 10px", border: "1px dashed #b9cbbc", borderRadius: 8, background: "#fbfaf7", color: "#3f574b", fontWeight: 700, fontSize: 12 }}>
-                            ▪ {node.name} 폴더에 바로 든 사진 · {ids.size}장
-                          </div>
-                        : <button type="button" onClick={() => setOpenTiers(current => ({ ...current, [`${group.key}|folder|${node.id}`]: !open }))}
+                    <div key={`folder-${node.id}`} data-no-drag style={{ flexBasis: "100%", display: "flex", gap: 8, alignItems: "stretch" }}>
+                      <button type="button" onClick={() => setOpenTiers(current => ({ ...current, [`${group.key}|folder|${node.id}`]: !open }))}
                         style={{ flex: 1, textAlign: "left", minHeight: 30, padding: "6px 10px", border: `1px solid ${isRoot ? "#b9cbbc" : "#d8d3cc"}`, borderRadius: 8, background: isRoot ? "#e3ede6" : "#f4f1ec", color: isRoot ? "#3f574b" : "#4b4744", fontWeight: 700, fontSize: 12, cursor: "pointer" }}>
                         {open ? "▾" : "▸"} {isRoot ? `모델명 폴더 · ${node.name}` : node.name} · {ids.size}장
-                      </button>}
+                      </button>
                       {direct && <button type="button" className="softBeigeButton" onClick={() => void openPhotoFolderOf(group.modelName, direct.hit.id)} title="이 폴더를 이 PC 탐색기로 엽니다." style={small}>이 폴더 열기</button>}
                       <button type="button" className="softSageButton" onClick={() => selectPhotosWhere(group.modelName, photo => ids.has(photo.id), true)} title="이 폴더 사진을 선택합니다(전체 최대 20장)" style={small}>이 폴더 전체 선택</button>
                       <button type="button" className="softApricotButton" onClick={() => selectPhotosWhere(group.modelName, photo => ids.has(photo.id), false)} title="이 폴더 사진의 선택을 모두 풉니다" style={small}>이 폴더 전체 해제</button>
                     </div>
                   );
                 };
-                const renderNode = (node: FolderNode, isRoot: boolean, depth: number): React.ReactNode[] => {
-                  const out: React.ReactNode[] = [folderHeader(node, isRoot, depth)];
+                // 2026-11-30 폴더를 열면 그 폴더의 내용(하위 폴더 줄 + 바로 든 사진)이 왼쪽 세로선이 있는 들여쓴 칸 안에만 들어간다.
+                // 그래서 하위 폴더(1000 등)를 펼치면 그 폴더 사진은 그 폴더 칸 안에만, 상위 폴더에 바로 든 사진은 상위 폴더 칸에 보인다.
+                const renderNode = (node: FolderNode, isRoot: boolean): React.ReactNode[] => {
+                  const out: React.ReactNode[] = [folderHeader(node, isRoot)];
                   if (!folderOpen(node, isRoot)) return out;
-                  // 2026-11-17 하위 폴더 줄을 사진보다 먼저 보여 준다(스크롤을 오래 내리지 않도록).
-                  for (const child of sortedChildren(node)) out.push(...renderNode(child, false, depth + 1));
-                  // 2026-11-30 하위 폴더도 있는 폴더는 바로 든 사진 앞에 머리글을 달아, 하위 폴더 사진과 섞여 보이지 않게 한다.
-                  const directShown = [...node.photos].sort(byName).filter(item => limited.has(item.hit.id));
-                  if (node.children.size > 0 && node.photos.length > 0 && directShown.length > 0) out.push(folderHeader(node, false, depth + 1, true));
-                  for (const item of directShown) out.push(renderHit(item));
+                  const body: React.ReactNode[] = [];
+                  for (const child of sortedChildren(node)) body.push(...renderNode(child, false));
+                  for (const item of [...node.photos].sort(byName)) if (limited.has(item.hit.id)) body.push(renderHit(item));
+                  if (body.length > 0) out.push(
+                    <div key={`body-${node.id}`} style={{ flexBasis: "calc(100% - 14px)", boxSizing: "border-box", marginLeft: 14, paddingLeft: 10, borderLeft: `3px solid ${isRoot ? "#b9cbbc" : "#d8d3cc"}`, display: "flex", flexWrap: "wrap", gap: 8 }}>{body}</div>
+                  );
                   return out;
                 };
                 const renderHit = ({ hit, index: hitIndex }: { hit: PhotoHit; index: number }) => {
@@ -1667,7 +1664,7 @@ export default function ProductCatalogPage() {
                     <span style={{ fontWeight: 500, color: wmsColors.muted }}>사진 위에서 마우스를 누른 채 끌면 여러 장 선택 · 이미 선택된 사진에서 끌기 시작하면 해제</span>
                   </div>}
                   {photos && photos.hits.length > 0 && <div onPointerDown={event => startPhotoDrag(group.modelName, event)} onDragStart={event => event.preventDefault()} title="빈 곳에서 마우스를 누른 채 끌면 여러 장이 한꺼번에 선택됩니다. 이미 선택된 사진에서 끌면 해제됩니다." style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8, paddingBottom: 6 }}>
-                     {[...modelRoots.values()].flatMap(root => renderNode(root, true, 0))}
+                     {[...modelRoots.values()].flatMap(root => renderNode(root, true))}
                      {modelRoots.size > 0 && primarySlice.length + editedHits.length + originalHits.length > 0 && <div style={{ flexBasis: "100%", fontSize: 12, fontWeight: 700, color: wmsColors.muted }}>그 외 폴더 사진 · 사진 아래 폴더 이름을 누르면 그 폴더가 열립니다</div>}
                      {primarySlice.map(item => renderHit(item))}
                      {editedHits.length > 0 && tierHeader("edited", "보정본 폴더 (EVOTO 등)", editedHits.length)}
