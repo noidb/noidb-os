@@ -19,6 +19,8 @@ const COLOR_OPTIONS: Array<{ value: QuickDetailColor; title: string; swatch: str
   { value: "rosegold", title: "로즈골드", swatch: "linear-gradient(135deg,#f3d2c4,#d9a28f)" },
   { value: "silver", title: "실버", swatch: "linear-gradient(135deg,#f2f3f4,#b9bcc0)" },
   { value: "gold", title: "골드", swatch: "linear-gradient(135deg,#f3e2a6,#d4b04a)" },
+  { value: "black", title: "블랙", swatch: "linear-gradient(135deg,#5a5a5a,#1c1c1c)" },
+  { value: "white", title: "화이트", swatch: "linear-gradient(135deg,#ffffff,#e9e9e9)" },
 ];
 
 type Result = { dataUrl: string; sectionCount: number; width: number; height: number };
