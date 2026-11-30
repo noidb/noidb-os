@@ -102,7 +102,7 @@
 .quickSteps .stopButton{min-height:42px;margin-top:6px;padding:8px}
 .splitButton{min-height:42px;margin-top:6px}
 .quickSteps p{margin:8px 0 0}
-.preEditReview{margin-top:10px;border-top:0;padding-top:0}
+.preEditReview{margin-top:20px;border-top:0;padding-top:0}
 .reviewGrid{gap:8px}
 .reviewGrid article{padding-bottom:7px}
 .reviewGrid strong{margin:5px 9px 0}
@@ -111,3 +111,15 @@
 .reviewGrid .reviewActions button{min-height:32px;padding:0 4px;font-size:11px;font-weight:750;border-radius:7px;white-space:nowrap}
 .reviewGrid .reviewAnchor{background:#e3ede6;color:#3f574b;border:1px solid #b9cbbc}
 .reviewCost{margin-top:8px;padding:8px 10px}
+
+/* 2026-11-30 AI 사진편집 패널 여백 넉넉하게 + 1번 상세페이지 올리기 칸 크게 */
+.quickPanel{padding:18px 20px}
+.quickIntro{margin-bottom:12px}
+.quickSteps{gap:16px}
+.quickSteps>article{padding:16px 18px}
+.stepHead{margin-bottom:12px}
+.quickSteps>article:first-child .quickUpload{min-height:130px;padding:14px}
+.quickSteps>article:first-child .quickUpload strong{font-size:16px}
+.quickSteps>article:first-child .quickUpload span{font-size:12px}
+.quickUpload:focus{outline:none;border-color:#60766a;background:#f1f6f2}
+.photoSourceButtons{margin-top:12px}

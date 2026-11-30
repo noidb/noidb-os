@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, DragEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, ClipboardEvent, DragEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { extendToSquareCanvas } from "@/lib/thumbnail/fit";
 import { readImageFile, shrinkForUpload, splitDetailPage, type QuickDetailColor, type QuickDetailSection, type QuickDetailStyle } from "@/lib/image-generator/quick-detail";
@@ -653,6 +653,14 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
     if (file && !busy) void startUpload(file);
   }
 
+  // 2026-11-30 1번 칸 위에 마우스를 올리고 Ctrl+V로 상세페이지 사진 붙여넣기.
+  function pasteFile(event: ClipboardEvent<HTMLElement>) {
+    const file = [...(event.clipboardData?.files || [])].find(item => item.type.startsWith("image/"));
+    if (!file) return;
+    event.preventDefault();
+    if (!busy) void startUpload(file);
+  }
+
   function chooseFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (file) void startUpload(file);
@@ -890,7 +898,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
     <>
     {originalSections.length > 0 && (
       <div className={styles.preEditReview}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", margin: "4px 0 16px" }}>
           <h3 style={{ margin: 0 }}>사진별 확인</h3>
           <button type="button" className="existingDetailUseButton" disabled={busy || pendingAddCount === 0} title={pendingAddCount === 0 ? "지금 보이는 사진이 모두 5번 쿠팡 등록이미지 목록에 들어 있습니다." : "지금 보이는 사진을 1000×1000 여백 없는 정사각형으로 만들어 5번 쿠팡 등록이미지 목록에 넣습니다. 썸네일·추가이미지·상세페이지에 모두 쓸 수 있습니다."}
             onClick={() => void addToRegistrationImages()}>{pendingAddCount === 0 ? "추가됨 ✓" : `등록이미지에 추가 (${pendingAddCount}장)`}</button>
@@ -982,19 +990,21 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
     </>
   );
 
-  return <div ref={panelRef} className={styles.quickPanel} style={{ maxWidth: "none", margin: 0, scrollMarginTop: 12 }}>
+  return <div ref={panelRef} className={styles.quickPanel} style={{ maxWidth: "none", margin: "14px 0 18px", scrollMarginTop: 12 }}>
     <div className={styles.quickIntro}>
       <div><h3 style={{ fontSize: 17, margin: 0 }}>AI 사진편집</h3></div>
     </div>
     <div className={styles.quickSteps} onDragEnter={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragOver={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragLeave={event => { event.preventDefault(); setDragging(false); }} onDrop={dropFile}>
       <article>
         <div className={styles.stepHead}><span>1</span><h3>상세페이지 올리기</h3></div>
-        <label className={`${styles.quickUpload} ${dragging ? styles.quickUploadDragging : ""}`} title={sourceName || "클릭해서 선택하거나 여기에 끌어다 놓으세요"}>
+        <label className={`${styles.quickUpload} ${dragging ? styles.quickUploadDragging : ""}`} title={sourceName || "클릭해서 선택하거나, 끌어다 놓거나, 마우스를 올리고 Ctrl+V로 붙여넣으세요"}
+          tabIndex={0} onMouseEnter={event => event.currentTarget.focus()} onPaste={pasteFile}>
           <strong>{sourceName ? "다른 상세페이지 올리기" : "상세페이지 올리기"}</strong>
+          <span>클릭 · 끌어놓기 · 마우스를 올리고 Ctrl+V</span>
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} />
         </label>
         {preparedDetail && (
-          <button type="button" className="existingDetailUseButton" disabled={busy} title={`MYBOX 후보: ${preparedDetail.name}`}
+          <button type="button" className="existingDetailUseButton" style={{ width: "100%", marginTop: 12 }} disabled={busy} title={`MYBOX 후보: ${preparedDetail.name}`}
             onClick={() => void startUpload(preparedDetail.file)}>기존상세페이지 사용</button>
         )}
         <div className={styles.photoSourceButtons}>
@@ -1094,11 +1104,11 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
     {cut && (
       <div className="pageCutPanel" style={{ marginTop: 16 }}>
         <div className="detailActions">
-          <button type="button" className={cut.mode === "top" ? "green" : "secondaryButton"} onClick={() => setCut(c => c && { ...c, mode: "top", holeStart: null })}>위쪽 자를 위치 정하기</button>
-          <button type="button" className={cut.mode === "bottom" ? "green" : "secondaryButton"} onClick={() => setCut(c => c && { ...c, mode: "bottom", holeStart: null })}>아래쪽 자를 위치 정하기</button>
-          <button type="button" className={cut.mode === "hole" ? "green" : "secondaryButton"} onClick={() => setCut(c => c && { ...c, mode: "hole", holeStart: null })} title="지울 문구의 바로 위와 바로 아래를 클릭하면 그 사이가 빠지고, 사이트 기본 간격만 남습니다.">가운데 잘라내기</button>
-          <button type="button" className="purpleButton" disabled={busy} onClick={() => void useCroppedAsDetailPage()} title="자른 상세페이지를 로고 없이 그대로 6번 상세페이지 칸에 넣습니다.">상세페이지 사용</button>
+          <button type="button" className={cut.mode === "top" ? "green" : "secondaryButton"} onClick={() => setCut(c => c && { ...c, mode: "top", holeStart: null })} style={{ padding: "9px 14px" }}>위쪽 자르기</button>
+          <button type="button" className={cut.mode === "bottom" ? "green" : "secondaryButton"} onClick={() => setCut(c => c && { ...c, mode: "bottom", holeStart: null })} style={{ padding: "9px 14px" }}>아래쪽 자르기</button>
+          <button type="button" className={cut.mode === "hole" ? "green" : "secondaryButton"} onClick={() => setCut(c => c && { ...c, mode: "hole", holeStart: null })} style={{ padding: "9px 14px" }} title="지울 문구의 바로 위와 바로 아래를 클릭하면 그 사이가 빠지고, 사이트 기본 간격만 남습니다.">가운데 자르기</button>
           <button type="button" className="purpleButton" disabled={busy} onClick={() => void useCroppedAsDetailPageAndSplit()} title="6번 상세페이지 칸에 넣고, 같은 사진을 사진별로 나눠 위쪽 등록이미지 목록에도 한 번에 올립니다.">{busy ? "처리 중…" : "상세페이지 사용 + 사진별 나누기"}</button>
+          <button type="button" className="purpleButton" disabled={busy} onClick={() => void useCroppedAsDetailPage()} title="자른 상세페이지를 로고 없이 그대로 6번 상세페이지 칸에 넣습니다.">상세페이지 사용</button>
           <button type="button" className="secondaryButton" disabled={busy} onClick={() => void confirmCutForSplit()} title="사진별로 나눠서 등록이미지에 추가하거나 AI로 새로 만들 때 씁니다.">사진별로 나누기</button>
           <button type="button" className="secondaryButton" disabled={!cut.history.length && cut.holeStart === null} onClick={() => setCut(c => c && (c.holeStart !== null ? { ...c, holeStart: null } : c.history.length ? { ...c, ...c.history[c.history.length - 1], holeStart: null, history: c.history.slice(0, -1) } : c))}>되돌리기</button>
           <button type="button" className="secondaryButton" disabled={cut.top === 0 && cut.bottom === 1 && !cut.holes.length} onClick={() => setCut(c => c && { ...c, top: 0, bottom: 1, holes: [], holeStart: null, history: [...c.history, { top: c.top, bottom: c.bottom, holes: c.holes }] })}>초기화</button>
