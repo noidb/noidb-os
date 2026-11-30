@@ -1247,6 +1247,41 @@ export default function ProductCatalogPage() {
     document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
   }
+  // 2026-11-30 사진선택 확대 화면에서 Ctrl+C를 누르면 지금 보이는 사진 원본을 바로 복사한다(오른쪽 마우스 '이미지 복사' 없이).
+  // 크롬은 이미지 복사를 PNG만 허용하므로 PNG로 바꿔 복사하고, 이미지 Promise를 그대로 넘겨 복사 권한이 유지되게 한다.
+  const [viewerCopyMessage, setViewerCopyMessage] = useState("");
+  const viewerCopy = () => {
+    const hit = viewer ? photoStatesRef.current[viewer.model]?.hits[viewer.index] : undefined;
+    if (!hit) return;
+    if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+      setViewerCopyMessage("이 브라우저는 이미지 복사를 지원하지 않습니다. 오른쪽 마우스로 복사해 주세요.");
+      return;
+    }
+    const makePngBlob = async (): Promise<Blob> => {
+      if (hit.file.type === "image/png") return hit.file;
+      const bitmap = await createImageBitmap(hit.file);
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("canvas failed");
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      return await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error("toBlob failed"))), "image/png"));
+    };
+    setViewerCopyMessage("복사 중...");
+    void navigator.clipboard.write([new ClipboardItem({ "image/png": makePngBlob() })])
+      .then(() => setViewerCopyMessage("복사됨 — 붙여넣기(Ctrl+V) 하세요"))
+      .catch(() => setViewerCopyMessage("복사하지 못했습니다. 다시 Ctrl+C를 눌러 주세요."));
+  };
+  const viewerCopyRef = useRef(viewerCopy);
+  viewerCopyRef.current = viewerCopy;
+  useEffect(() => { setViewerCopyMessage(""); }, [viewer?.model, viewer?.index]);
+  useEffect(() => {
+    if (!viewerCopyMessage || viewerCopyMessage === "복사 중...") return;
+    const timer = window.setTimeout(() => setViewerCopyMessage(""), 2500);
+    return () => window.clearTimeout(timer);
+  }, [viewerCopyMessage]);
   function moveViewer(step: number) {
     setViewer(current => {
       const count = current ? photoStatesRef.current[current.model]?.hits.length || 0 : 0;
@@ -1260,6 +1295,12 @@ export default function ProductCatalogPage() {
       if (event.key === "Escape") setViewer(null);
       else if (event.key === "ArrowLeft") moveViewer(-1);
       else if (event.key === "ArrowRight") moveViewer(1);
+      else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "c") {
+        // 글자를 드래그해서 선택한 상태면 평소처럼 글자 복사가 되도록 그대로 둔다.
+        if (window.getSelection()?.toString()) return;
+        event.preventDefault();
+        viewerCopyRef.current();
+      }
       else if (event.key === "Delete") {
         const hit = photoStatesRef.current[viewer.model]?.hits[viewer.index];
         if (hit) void deletePhotos(viewer.model, [hit.id]);
@@ -2015,6 +2056,7 @@ export default function ProductCatalogPage() {
         </div>
         <div onClick={event => event.stopPropagation()} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "center", marginTop: 12, color: "#fff", fontSize: 13 }}>
           <span>{viewer.index + 1} / {viewerState.hits.length} · {viewerHit.fileName} · {viewerHit.identity.folder}</span>
+          {viewerCopyMessage && <span role="status" style={{ fontWeight: 700 }}>{viewerCopyMessage}</span>}
           {viewerHit.identity.kind !== "detail" && <label style={{ display: "flex", gap: 6, alignItems: "center", padding: "6px 12px", borderRadius: 6, background: "#fff", color: wmsColors.ink, fontWeight: 700, cursor: "pointer" }}><input type="checkbox" checked={viewerHit.selected} disabled={brokenPhotoIds.has(viewerHit.id) || viewerState.hiddenIds?.includes(viewerHit.id)} onChange={event => setPhotoSelected(viewer.model, viewerHit.id, event.target.checked)} style={{ width: 20, height: 20, margin: 0 }} />{viewerState.analysisId === viewerHit.id && <span style={{ color: wmsColors.greenDark }}>★</span>}</label>}
           {viewerHit.identity.kind !== "detail" && <button type="button" onClick={() => setAnalysisPhoto(viewer.model, viewerHit.id)} disabled={viewerState.analysisId === viewerHit.id} style={{ border: 0, borderRadius: 8, padding: "6px 12px", background: viewerState.analysisId === viewerHit.id ? "#e3ede6" : "#fff", color: wmsColors.ink, fontWeight: 700, cursor: "pointer" }}>{viewerState.analysisId === viewerHit.id ? "★ 분석용 사진" : "이 사진을 분석용으로"}</button>}
           <button type="button" onClick={() => downloadOriginal(viewerHit)} style={{ border: 0, borderRadius: 6, padding: "6px 12px", background: "#fff", color: wmsColors.ink, fontWeight: 700, cursor: "pointer" }}>이 파일 저장 ({(viewerHit.file.size / 1024 / 1024).toFixed(1)}MB)</button>
