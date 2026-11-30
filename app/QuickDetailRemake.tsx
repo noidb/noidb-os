@@ -354,6 +354,56 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [poolZoomIndex]);
+  // 2026-11-30 크게 보는 창(사진별 확인·AI로 편집할 사진 고르기)에서 Ctrl+C를 누르면 지금 보이는 사진을 바로 복사한다.
+  // 크롬은 이미지 복사를 PNG만 허용하므로 PNG로 바꿔 복사하고, 이미지 Promise를 그대로 넘겨 복사 권한이 유지되게 한다.
+  const zoomCopySrcRef = useRef("");
+  const [zoomCopyMessage, setZoomCopyMessage] = useState("");
+  const copyZoomImage = () => {
+    const src = zoomCopySrcRef.current;
+    if (!src) return;
+    if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+      setZoomCopyMessage("이 브라우저는 이미지 복사를 지원하지 않습니다. 오른쪽 마우스로 복사해 주세요.");
+      return;
+    }
+    const makePngBlob = async (): Promise<Blob> => {
+      const original = await (await fetch(src)).blob();
+      if (original.type === "image/png") return original;
+      const bitmap = await createImageBitmap(original);
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("canvas failed");
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      return await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error("toBlob failed"))), "image/png"));
+    };
+    setZoomCopyMessage("복사 중...");
+    void navigator.clipboard.write([new ClipboardItem({ "image/png": makePngBlob() })])
+      .then(() => setZoomCopyMessage("복사됨 — 붙여넣기(Ctrl+V) 하세요"))
+      .catch(() => setZoomCopyMessage("복사하지 못했습니다. 다시 Ctrl+C를 눌러 주세요."));
+  };
+  const copyZoomImageRef = useRef(copyZoomImage);
+  copyZoomImageRef.current = copyZoomImage;
+  const anyZoomOpen = zoomIndex !== null || poolZoomIndex !== null;
+  useEffect(() => {
+    setZoomCopyMessage("");
+    if (!anyZoomOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "c")) return;
+      // 글자를 드래그해서 선택한 상태면 평소처럼 글자 복사가 되도록 그대로 둔다.
+      if (window.getSelection()?.toString()) return;
+      event.preventDefault();
+      copyZoomImageRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [anyZoomOpen, zoomIndex, poolZoomIndex]);
+  useEffect(() => {
+    if (!zoomCopyMessage || zoomCopyMessage === "복사 중...") return;
+    const timer = window.setTimeout(() => setZoomCopyMessage(""), 2500);
+    return () => window.clearTimeout(timer);
+  }, [zoomCopyMessage]);
   const [progress, setProgress] = useState(0);
   const [scanSummary, setScanSummary] = useState<{ found: number; kept: number; excluded: number } | null>(null);
   const [message, setMessage] = useState("상세페이지를 올리거나, 등록이미지에서 사진을 골라주세요.");
@@ -907,6 +957,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
       if (!section) return null;
       const edited = editedById.get(section.id);
       const shown = sectionActions[section.id] !== "original" && edited ? edited.dataUrl : section.dataUrl;
+      zoomCopySrcRef.current = shown;
       const navStyle = { width: 48, height: 48, borderRadius: 8, border: "none", background: "#f4f1ec", color: "#252525", fontSize: 18, cursor: "pointer", flex: "0 0 auto" } as const;
       return (
         <div role="dialog" aria-label="사진 크게 보기" onClick={() => setZoomIndex(null)}
@@ -917,6 +968,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
             <img src={shown} alt={`사진 ${index + 1} 크게 보기`} style={{ maxWidth: "min(100%, calc(100vw - 160px))", maxHeight: "calc(100vh - 110px)", objectFit: "contain", borderRadius: 8, background: "#fff" }} />
             <div style={{ display: "flex", alignItems: "center", gap: 12, color: "#fff", fontSize: 14, fontWeight: 700 }}>
               <span>{index + 1} / {originalSections.length} · {section.kind === "wear" ? "착용컷" : "제품컷"}</span>
+              {zoomCopyMessage && <span role="status">{zoomCopyMessage}</span>}
               <button type="button" className="softBeigeButton" style={{ borderRadius: 8, padding: "6px 16px" }} onClick={() => setZoomIndex(null)}>닫기</button>
             </div>
           </div>
@@ -1015,6 +1067,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
       const index = Math.min(poolZoomIndex, poolImages.length - 1);
       const image = poolImages[index];
       if (!image) return null;
+      zoomCopySrcRef.current = image.dataUrl;
       const picked = pickedPool.includes(image.dataUrl);
       const navStyle = { width: 48, height: 48, borderRadius: 8, border: "none", background: "#f4f1ec", color: "#252525", fontSize: 18, cursor: "pointer", flex: "0 0 auto" } as const;
       return (
@@ -1026,6 +1079,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
             <img src={image.dataUrl} alt={`사진 ${index + 1} 크게 보기`} style={{ maxWidth: "min(100%, calc(100vw - 160px))", maxHeight: "calc(100vh - 110px)", objectFit: "contain", borderRadius: 8, background: "#fff" }} />
             <div style={{ display: "flex", alignItems: "center", gap: 12, color: "#fff", fontSize: 14, fontWeight: 700 }}>
               <span>{index + 1} / {poolImages.length}</span>
+              {zoomCopyMessage && <span role="status">{zoomCopyMessage}</span>}
               <button type="button" className="softBeigeButton" style={{ borderRadius: 8, padding: "6px 16px" }}
                 onClick={() => setPickedPool(current => picked ? current.filter(url => url !== image.dataUrl) : [...current, image.dataUrl])}>{picked ? "선택 해제" : "이 사진 선택"}</button>
               <button type="button" className="softBeigeButton" style={{ borderRadius: 8, padding: "6px 16px" }} onClick={() => setPoolZoomIndex(null)}>닫기</button>
