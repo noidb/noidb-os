@@ -1017,16 +1017,16 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
         <div className={styles.stepHead}><span>1</span><h3>상세페이지</h3></div>
         {/* 2026-12-02 [기존상세페이지 사용]을 위로 올리고(연한 핑크), 올리기 박스와 같은 폭·높이(56px)로 맞춤 */}
         {preparedDetail && (
-          <button type="button" className="softPinkButton" style={{ width: "100%", flex: "0 0 auto", height: 72, boxSizing: "border-box", fontSize: 16, fontWeight: 900 }} disabled={busy} title={`MYBOX 후보: ${preparedDetail.name}`}
+          <button type="button" className="softPinkButton" style={{ width: "100%", flex: "1 1 0", minHeight: 56, marginBottom: 10, boxSizing: "border-box", fontSize: 16, fontWeight: 900 }} disabled={busy} title={`MYBOX 후보: ${preparedDetail.name}`}
             onClick={() => void startUpload(preparedDetail.file)}>기존상세페이지 사용</button>
         )}
-        <label className={`${styles.quickUpload} ${dragging ? styles.quickUploadDragging : ""}`} style={{ width: "100%", flex: "0 0 auto", height: 72, minHeight: 72, padding: "6px 8px", gap: 2, boxSizing: "border-box" }} title={sourceName || "클릭해서 선택하거나, 끌어다 놓거나, 마우스를 올리고 Ctrl+V로 붙여넣으세요"}
+        <label className={`${styles.quickUpload} ${dragging ? styles.quickUploadDragging : ""}`} style={{ width: "100%", flex: "1 1 0", minHeight: 56, padding: "6px 8px", gap: 2, boxSizing: "border-box" }} title={sourceName || "클릭해서 선택하거나, 끌어다 놓거나, 마우스를 올리고 Ctrl+V로 붙여넣으세요"}
           tabIndex={0} onMouseEnter={event => event.currentTarget.focus()} onPaste={pasteFile}>
           <strong>{sourceName ? "다른 상세페이지 올리기" : "상세페이지 올리기"}</strong>
           <span>클릭 · 끌어놓기 · 마우스를 올리고 Ctrl+V</span>
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} />
         </label>
-        <div className={styles.photoSourceButtons} style={{ flex: "0 0 auto", marginTop: 0 }}>
+        <div className={styles.photoSourceButtons} style={{ flex: "0 0 auto", marginTop: 10 }}>
           <button type="button" disabled={busy || !poolImages.length}
             title={poolImages.length ? "5번 쿠팡 등록이미지에서 AI로 편집할 사진을 고릅니다." : "5번 쿠팡 등록이미지에 사진이 없습니다."}
             onClick={() => { setPickingPool(value => !value); setPickedPool([]); }}>등록이미지에서 고르기</button>
@@ -1035,6 +1035,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
             <input type="file" accept="image/jpeg,image/png,image/webp" multiple style={{ display: "none" }} disabled={busy} onChange={event => void choosePhotoFiles(event)} />
           </label>
         </div>
+        {/* 2026-12-02 위 두 칸(기존상세페이지 사용·상세페이지 올리기) 높이를 20% 줄이고, 줄어든 만큼 아래 줄이 위로 올라오도록 칸 아래에 빈 공간(0.5)을 둠: 두 칸 1:1:빈공간 0.5 → 각 칸 남는 높이의 40%(기존 50%의 80%) */
+        <div aria-hidden style={{ flex: preparedDetail ? "0.5 1 0" : "0.25 1 0", minHeight: 0 }} />
       </article>
       <article>
         <div className={styles.stepHead}><span>2</span><h3>분위기·컬러 선택</h3></div>
