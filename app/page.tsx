@@ -3773,9 +3773,6 @@ export default function Home() {
           <button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button>
           <button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button>
           <button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button>
-          <button type="button" className="softSageButton" disabled={!aiCheckedSlots.filter(key => getSlotValue(key)).length}
-            title="각 칸의 'AI 선택'에 체크한 사진을 아래 AI 사진편집에 담습니다. 분위기·컬러를 고르고 3번 버튼을 눌러야 편집이 시작됩니다(사진 1장마다 AI 사용량)."
-            onClick={() => requestAiEdit(aiCheckedSlots)}>체크한 칸 AI 편집 ({aiCheckedSlots.filter(key => getSlotValue(key)).length}장)</button>
         </div>
         {slotCopyMessage && <p className="note">{slotCopyMessage}</p>}
         </div>
@@ -3917,6 +3914,10 @@ export default function Home() {
           <button type="button" className="aiEditToggle" aria-expanded={aiPanelOpen} onClick={() => setAiPanel(!aiPanelOpen)}>
             {aiPanelOpen ? "▼ AI 사진편집 접기" : "▶ AI 사진편집 열기"}
           </button>
+          {/* 2026-12-02 '체크한 칸 AI 편집'을 사진 칸 위 버튼줄에서 접기 버튼 바로 옆으로 옮김(연세이지, 한 줄 유지). */}
+          <button type="button" className="softSageButton aiEditCheckedButton" disabled={!aiCheckedSlots.filter(key => getSlotValue(key)).length}
+            title="각 칸의 'AI 선택'에 체크한 사진을 아래 AI 사진편집에 담습니다. 분위기·컬러를 고르고 3번 버튼을 눌러야 편집이 시작됩니다(사진 1장마다 AI 사용량)."
+            onClick={() => requestAiEdit(aiCheckedSlots)}>체크한 칸 AI 편집 ({aiCheckedSlots.filter(key => getSlotValue(key)).length}장)</button>
         </div>
         <div id="aiPanelBox" style={{ display: aiPanelOpen ? "block" : "none" }}>
           <QuickDetailRemake

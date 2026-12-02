@@ -909,7 +909,10 @@ html,body{overflow-x:clip}
 }
 
 /* 2026-11-17 5번 안의 AI 사진편집 칸 머리줄, 6번 사진 목록 머리줄·작은 목록 */
-.aiEditHeader{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+.aiEditHeader{display:flex;align-items:center;flex-wrap:nowrap;gap:8px;margin:12px 0}
+.aiEditHeader .aiEditToggle,.aiEditHeader .aiEditCheckedButton{white-space:nowrap;flex:0 1 auto;min-width:0}
+.aiEditHeader .aiEditCheckedButton{min-height:0;padding:9px 18px}
+@media (max-width:520px){.aiEditHeader .aiEditToggle,.aiEditHeader .aiEditCheckedButton{padding:9px 8px;font-size:12px}}
 .aiEditToggle{border:1px solid #c7b9a8;border-radius:8px;padding:9px 18px;background:#e9ddcf;color:#252525;font-weight:800;cursor:pointer}
 .aiEditToggle:hover{background:#e0d2c1}
 .detailListHeader{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:4px}
