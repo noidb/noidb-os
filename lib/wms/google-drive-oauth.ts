@@ -188,6 +188,34 @@ export async function getValidDriveAccessToken(): Promise<string> {
   return cachedAccessToken.accessToken;
 }
 
+/**
+ * 저장된 연결이 실제로 구글에서 통하는지 확인한다(2026-12-02). 토큰이 저장돼 있어도 구글이
+ * 거부(401, 취소·만료)하면 false를 돌려준다 — 화면이 "연결됨"이라고 거짓 표시하지 않게 한다.
+ * 네트워크 오류처럼 판단할 수 없는 경우는 true(문제없음)로 보고 기존 동작을 유지한다.
+ */
+export async function isDriveConnectionUsable(): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let token: string;
+    try {
+      token = await getValidDriveAccessToken();
+    } catch (error) {
+      if (error instanceof DriveOAuthTokenInvalidError) return false;
+      return true;
+    }
+    try {
+      const response = await fetch("https://www.googleapis.com/drive/v3/about?fields=user", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      if (response.status !== 401) return true;
+      cachedAccessToken = null; // 캐시된 접근 토큰이 거부됐으면 한 번 새로 받아 다시 확인
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function isDriveConnected(): Promise<boolean> {
   return (await getStoredRefreshToken()) !== null;
 }
