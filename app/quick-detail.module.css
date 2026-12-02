@@ -134,3 +134,7 @@
 .photoSourceButtons>button,.photoSourceButtons>label{min-height:38px}
 .quickSteps>article{padding:18px 18px 24px}
 .quickPanel{padding:18px 20px 26px}
+
+/* 2026-12-02(2차) 1번 칸: 위 두 버튼은 72px로 줄이고, 아래 두 버튼(38px)은 칸 맨 아래에 두며 남는 높이는 세 줄 사이 간격으로 균등 분배 */
+.quickSteps>article:first-child{justify-content:space-between}
+.quickSteps>article:first-child .stepHead{margin-bottom:0}
