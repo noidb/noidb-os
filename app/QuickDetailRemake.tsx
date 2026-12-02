@@ -680,6 +680,19 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
     setSectionActions(current => ({ ...current, [id]: (current[id] || "edit") === "edit" ? "original" : "edit" }));
   }
 
+  // 2026-12-02 전체 선택/해제: 편집이 안 끝난 사진이 전부 체크돼 있으면 모두 해제, 아니면 모두 선택한다.
+  const selectableCount = originalSections.filter(section => !editedById.has(section.id)).length;
+  const allChecked = selectableCount > 0 && pendingCount === selectableCount;
+  function toggleAllChecked() {
+    if (editing || selectableCount === 0) return;
+    const next = allChecked ? "original" : "edit";
+    setSectionActions(current => {
+      const updated = { ...current };
+      for (const section of originalSections) if (!editedById.has(section.id)) updated[section.id] = next;
+      return updated;
+    });
+  }
+
   // 편집이 끝난 사진을 다시 편집할 수 있게 AI 결과만 지운다(원본 사진은 그대로).
   function redoSection(id: string) {
     if (editing) return;
@@ -904,6 +917,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
           <h3 style={{ margin: 0 }}>사진별 확인</h3>
           <button type="button" className="existingDetailUseButton" disabled={busy || pendingAddCount === 0} title={pendingAddCount === 0 ? "지금 보이는 사진이 모두 5번 쿠팡 등록이미지 목록에 들어 있습니다." : "지금 보이는 사진을 1000×1000 여백 없는 정사각형으로 만들어 5번 쿠팡 등록이미지 목록에 넣습니다. 썸네일·추가이미지·상세페이지에 모두 쓸 수 있습니다."}
             onClick={() => void addToRegistrationImages()}>{pendingAddCount === 0 ? "추가됨 ✓" : `등록이미지에 추가 (${pendingAddCount}장)`}</button>
+          <button type="button" className="softApricotButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800 }} disabled={editing || selectableCount === 0} onClick={toggleAllChecked}
+            title={allChecked ? "체크한 사진을 모두 해제합니다." : "AI로 편집할 사진을 모두 체크합니다."}>{allChecked ? "전체 해제" : "전체 선택"}</button>
           {editing
             ? <button type="button" className="softPinkButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800 }} disabled={stopping} onClick={stopEditing}
                 title="AI 편집을 멈춥니다. 끝난 사진은 보관되고 칸의 사진은 바뀌지 않습니다.">{stopping ? "중단하는 중…" : "중단하기"}</button>
