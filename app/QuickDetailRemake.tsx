@@ -920,13 +920,14 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
             const done = !original && Boolean(edited);
             const unsorted = section.reason === UNSORTED_REASON;
             return <article key={section.id} style={{ position: "relative", outline: !original && !done ? "2px solid #60766a" : "none", outlineOffset: -2 }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={shown} alt={`사진 ${index + 1}`} title="누르면 크게 봅니다" style={{ cursor: "zoom-in" }} onClick={() => setZoomIndex(index)} />
+              {/* 2026-12-02 "편집 완료/선택" 표시가 사진을 가리지 않게 사진 위 별도 줄에 둔다. */}
               <label title={done ? "AI 편집이 끝난 사진입니다." : "체크한 사진만 AI로 편집합니다."}
-                style={{ position: "absolute", top: 6, left: 6, display: "flex", alignItems: "center", gap: 5, padding: "4px 9px 4px 6px", borderRadius: 8, background: "rgba(255,255,255,0.94)", border: "1px solid #60766a", color: "#3f4943", fontSize: 12, fontWeight: 800, cursor: done || editing ? "default" : "pointer" }}>
+                style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 5, margin: "6px 0 6px 6px", padding: "3px 9px 3px 6px", borderRadius: 8, background: "#fff", border: "1px solid #60766a", color: "#3f4943", fontSize: 12, fontWeight: 800, cursor: done || editing ? "default" : "pointer" }}>
                 <input type="checkbox" checked={done || !original} disabled={done || editing} onChange={() => toggleChecked(section.id)} style={{ width: 16, height: 16, margin: 0, accentColor: "#60766a" }} />
                 {done ? "편집 완료" : "선택"}
               </label>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={shown} alt={`사진 ${index + 1}`} title="누르면 크게 봅니다" style={{ cursor: "zoom-in" }} onClick={() => setZoomIndex(index)} />
               <button type="button" className={styles.kindToggle} disabled={editing} onClick={() => toggleSectionKind(section.id)}>{unsorted ? "직접 착용컷으로 지정" : section.kind === "wear" ? "착용컷 → 제품컷으로 변경" : "제품컷 → 착용컷으로 변경"}</button>
               <strong>{index + 1}. {unsorted ? "구분 전 · 자동 판정 예정" : section.kind === "wear" ? "착용컷" : "제품컷"}{done ? " · AI 완료" : ""}</strong>
               {unsorted && !done && <small style={{ minHeight: 0 }}>AI 편집을 시작할 때 자동으로 구분합니다.</small>}

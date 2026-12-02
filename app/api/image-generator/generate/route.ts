@@ -12,28 +12,34 @@ function parseDataUrl(dataUrl: string) {
   return { mime: match[1], buffer: Buffer.from(match[2], "base64") };
 }
 
-/** 2026-11-30 편집할 사진의 고개 방향을 한 문장으로 읽는다(실패하면 빈 글자 → 기존 지시문만 사용). */
-async function describeHeadPose(dataUrl: string, apiKey: string): Promise<string> {
+/**
+ * 2026-12-02 편집할 착용컷을 한 번 읽어서 (1) 얼굴이 보이는지 (2) 지켜야 할 몸 자세(고개·어깨·옷깃 기울기)를 알아낸다.
+ * 목 아래만 나온 사진은 얼굴이 없어서 "고개 방향"을 읽을 수 없었고, 참고 사진의 정면 구도를 그대로 베끼는 문제가 있었다.
+ * 읽기에 실패하면 faceVisible은 null(→ 기존 방식 그대로), pose는 빈 글자.
+ */
+async function describeWearPose(dataUrl: string, apiKey: string): Promise<{ faceVisible: boolean | null; pose: string }> {
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "gpt-4.1-mini",
-        max_output_tokens: 120,
+        max_output_tokens: 160,
         input: [{ role: "user", content: [
-          { type: "input_text", text: "Describe ONLY the head orientation of the person in this photo in one short English sentence: which way the face is turned (say viewer's left or right), roughly how many degrees away from facing the camera straight on, head tilt, chin up or down, and gaze direction. If the face looks straight into the camera, say so. No other details." },
+          { type: "input_text", text: "Look at this photo. Line 1: write exactly FACE: yes if the person's face (eyes, nose and mouth) is visible in the frame, otherwise write exactly FACE: no. Line 2: in at most two short English sentences, describe the body pose that must be preserved: which way the head or neck is turned or tilted (say viewer's left or right and roughly how many degrees away from facing the camera straight on), the angle and tilt of the shoulders and collarbones, whether the collar or neckline opening is symmetric or shifted to one side, and where the hair falls if it is visible. No other details." },
           { type: "input_image", image_url: dataUrl, detail: "low" },
         ] }],
       }),
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) return "";
+    if (!response.ok) return { faceVisible: null, pose: "" };
     const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
-    const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join(" ").trim() || "";
-    return text.replace(/[`"\n\r]+/g, " ").slice(0, 240);
+    const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n").trim() || "";
+    const face = text.match(/FACE:\s*(yes|no)/i);
+    const pose = text.replace(/FACE:\s*(yes|no)/i, "").replace(/[`"\n\r]+/g, " ").trim().slice(0, 400);
+    return { faceVisible: face ? face[1].toLowerCase() === "yes" : null, pose };
   } catch {
-    return "";
+    return { faceVisible: null, pose: "" };
   }
 }
 
@@ -71,8 +77,8 @@ function promptFor(body: Record<string, unknown>) {
     // 2026-11-30 참고 사진(두 번째)의 얼굴을 따르다 보니 3장 모두 같은 정면 얼굴이 되었다. 편집할 사진의 고개 방향을 글로 읽어 따로 못 박는다.
     const headPose = String(body.headPose || "").trim();
     const poseLine = hasLookReference
-      ? `head pose lock: the head must keep exactly the same orientation as the FIRST input image${headPose ? ` (${headPose})` : ""}. If the FIRST image is turned to a side or tilted, the output must be turned and tilted the same way; never turn the head toward the camera because the SECOND image is frontal. Redraw the SECOND image's identity rotated into the first image's head pose, so each photo of the set shows a natural, different head angle`
-      : `head pose lock: keep exactly the head orientation, tilt and gaze direction of the input${headPose ? ` (${headPose})` : ""}`;
+      ? `body pose lock: the head, neck, shoulders and collarbones must keep exactly the same orientation, tilt and angle as the FIRST input image${headPose ? ` (${headPose})` : ""}, and the collar or neckline opening must keep the same shape and the same left-right asymmetry as in the FIRST image. If the FIRST image is turned to a side or tilted, the output must be turned and tilted the same way; never turn the body toward the camera because the SECOND image is frontal. Redraw the SECOND image's identity rotated into the first image's pose, so each photo of the set shows a natural, different angle`
+      : `body pose lock: keep exactly the head orientation, neck tilt, shoulder angle and gaze direction of the input${headPose ? ` (${headPose})` : ""}, and keep the same collar or neckline opening shape and the same left-right asymmetry as the input; never turn the body or head toward the camera`;
     const hairLine = look?.hair ? `hair color: exactly ${look.hair}, the same shade on every photo of this set` : "hair color: a clearly different natural hair color";
     const garmentDesign = look?.garment || "a smooth top with a clean round neckline, no ruffles, frills or lace";
     const clothingLine = hasLookReference
@@ -160,11 +166,19 @@ export async function POST(request: NextRequest) {
       form.append("size", kind === "quick-detail" ? "1536x1536" : "1024x1024");
       form.append("quality", "medium");
       form.append("output_format", "jpeg");
-      if (kind === "quick-detail" && body.sectionKind === "wear" && body.hasLookReference === true && references[0]?.dataUrl) {
-        body.headPose = await describeHeadPose(references[0].dataUrl, apiKey);
+      let sendRefs = references;
+      if (kind === "quick-detail" && body.sectionKind === "wear" && references[0]?.dataUrl) {
+        const read = await describeWearPose(references[0].dataUrl, apiKey);
+        body.headPose = read.pose;
+        // 2026-12-02 얼굴이 없는 사진(목 아래 컷)은 두 번째 참고 사진을 보내지 않는다. 같은 모델 느낌은 글(look)로 이미 통일되고,
+        // 참고 사진을 같이 보내면 AI가 그 사진의 옷 모양·어깨 각도·구도를 그대로 베껴서 원본의 정면/측면 차이가 사라졌다.
+        if (body.hasLookReference === true && read.faceVisible === false) {
+          body.hasLookReference = false;
+          sendRefs = references.slice(0, 1);
+        }
       }
       form.append("prompt", promptFor(body));
-      references.forEach((item, index) => {
+      sendRefs.forEach((item, index) => {
         const parsed = parseDataUrl(item.dataUrl!);
         form.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), `reference-${index + 1}.jpg`);
       });
