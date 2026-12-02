@@ -129,3 +129,8 @@
 .quickSteps>article:first-child .quickUpload{background:#e3ede6;border:2px dashed #b9cbbc;color:#3f574b}
 .quickSteps>article:first-child .quickUpload span{color:#5f7568}
 .quickSteps>article:first-child .quickUpload:focus,.quickSteps>article:first-child .quickUpload.quickUploadDragging{border-color:#60766a;background:#d3e3d9;outline:none}
+
+/* 2026-12-02 아래 두 버튼은 원래 크기(38px)로 복구, 위 두 버튼이 남는 높이를 채움. 칸·패널 바닥 여백을 위쪽 여백과 같게 넓힘 */
+.photoSourceButtons>button,.photoSourceButtons>label{min-height:38px}
+.quickSteps>article{padding:18px 18px 24px}
+.quickPanel{padding:18px 20px 26px}

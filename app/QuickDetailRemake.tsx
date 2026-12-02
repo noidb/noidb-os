@@ -1026,7 +1026,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
           <span>클릭 · 끌어놓기 · 마우스를 올리고 Ctrl+V</span>
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} />
         </label>
-        <div className={styles.photoSourceButtons} style={{ flex: "1 1 0", marginTop: 10, minHeight: 56 }}>
+        <div className={styles.photoSourceButtons} style={{ flex: "0 0 auto", marginTop: 10 }}>
           <button type="button" disabled={busy || !poolImages.length}
             title={poolImages.length ? "5번 쿠팡 등록이미지에서 AI로 편집할 사진을 고릅니다." : "5번 쿠팡 등록이미지에 사진이 없습니다."}
             onClick={() => { setPickingPool(value => !value); setPickedPool([]); }}>등록이미지에서 고르기</button>
