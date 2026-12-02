@@ -913,8 +913,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
     <>
     {originalSections.length > 0 && (
       <div className={styles.preEditReview}>
-        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", margin: "4px 0 16px" }}>
-          <h3 style={{ margin: 0 }}>사진별 확인</h3>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", margin: "4px 0 16px" }}>
+          <h3 style={{ margin: "0 8px 0 0" }}>사진별 확인</h3>
           <button type="button" className="existingDetailUseButton" disabled={busy || pendingAddCount === 0} title={pendingAddCount === 0 ? "지금 보이는 사진이 모두 5번 쿠팡 등록이미지 목록에 들어 있습니다." : "지금 보이는 사진을 1000×1000 여백 없는 정사각형으로 만들어 5번 쿠팡 등록이미지 목록에 넣습니다. 썸네일·추가이미지·상세페이지에 모두 쓸 수 있습니다."}
             onClick={() => void addToRegistrationImages()}>{pendingAddCount === 0 ? "추가됨 ✓" : `등록이미지에 추가 (${pendingAddCount}장)`}</button>
           <button type="button" className="softApricotButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800 }} disabled={editing || selectableCount === 0} onClick={toggleAllChecked}
@@ -925,7 +925,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
             : completedEdits > 0 && completedEdits < expectedEdits
               ? <button type="button" className="softSageButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800 }} disabled={busy} onClick={() => void create()}>이어서 AI 편집</button>
               : null}
-          {message && <span style={{ fontSize: 13, color: "#4b4744", flex: "1 1 240px", minWidth: 0 }}>{message}</span>}
+          {message && <span style={{ fontSize: 13, color: "#4b4744", flex: "1 1 240px", minWidth: 0, marginLeft: 8 }}>{message}</span>}
         </div>
         <div className={styles.reviewGrid}>
           {originalSections.map((section, index) => {
