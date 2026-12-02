@@ -1017,16 +1017,16 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
         <div className={styles.stepHead}><span>1</span><h3>상세페이지</h3></div>
         {/* 2026-12-02 [기존상세페이지 사용]을 위로 올리고(연한 핑크), 올리기 박스와 같은 폭·높이(56px)로 맞춤 */}
         {preparedDetail && (
-          <button type="button" className="softPinkButton" style={{ width: "100%", height: 56, minHeight: 56, marginBottom: 10, boxSizing: "border-box" }} disabled={busy} title={`MYBOX 후보: ${preparedDetail.name}`}
+          <button type="button" className="softPinkButton" style={{ width: "100%", flex: "1 1 0", minHeight: 56, marginBottom: 10, boxSizing: "border-box", fontSize: 16, fontWeight: 900 }} disabled={busy} title={`MYBOX 후보: ${preparedDetail.name}`}
             onClick={() => void startUpload(preparedDetail.file)}>기존상세페이지 사용</button>
         )}
-        <label className={`${styles.quickUpload} ${dragging ? styles.quickUploadDragging : ""}`} style={{ width: "100%", height: 56, minHeight: 56, padding: "6px 8px", gap: 2, boxSizing: "border-box" }} title={sourceName || "클릭해서 선택하거나, 끌어다 놓거나, 마우스를 올리고 Ctrl+V로 붙여넣으세요"}
+        <label className={`${styles.quickUpload} ${dragging ? styles.quickUploadDragging : ""}`} style={{ width: "100%", flex: "1 1 0", minHeight: 56, padding: "6px 8px", gap: 2, boxSizing: "border-box" }} title={sourceName || "클릭해서 선택하거나, 끌어다 놓거나, 마우스를 올리고 Ctrl+V로 붙여넣으세요"}
           tabIndex={0} onMouseEnter={event => event.currentTarget.focus()} onPaste={pasteFile}>
           <strong>{sourceName ? "다른 상세페이지 올리기" : "상세페이지 올리기"}</strong>
           <span>클릭 · 끌어놓기 · 마우스를 올리고 Ctrl+V</span>
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} />
         </label>
-        <div className={styles.photoSourceButtons}>
+        <div className={styles.photoSourceButtons} style={{ flex: "1 1 0", marginTop: 10, minHeight: 56 }}>
           <button type="button" disabled={busy || !poolImages.length}
             title={poolImages.length ? "5번 쿠팡 등록이미지에서 AI로 편집할 사진을 고릅니다." : "5번 쿠팡 등록이미지에 사진이 없습니다."}
             onClick={() => { setPickingPool(value => !value); setPickedPool([]); }}>등록이미지에서 고르기</button>

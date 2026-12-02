@@ -123,3 +123,9 @@
 .quickSteps>article:first-child .quickUpload span{font-size:12px}
 .quickUpload:focus{outline:none;border-color:#60766a;background:#f1f6f2}
 .photoSourceButtons{margin-top:12px}
+
+/* 2026-12-02 1번 칸: 버튼 3줄이 2번 칸 컬러 마지막 줄 끝선까지 균등하게 채움. 올리기 박스는 AI 편집 시작과 같은 연한 그린 */
+.photoSourceButtons{align-items:stretch}
+.quickSteps>article:first-child .quickUpload{background:#e3ede6;border:2px dashed #b9cbbc;color:#3f574b}
+.quickSteps>article:first-child .quickUpload span{color:#5f7568}
+.quickSteps>article:first-child .quickUpload:focus,.quickSteps>article:first-child .quickUpload.quickUploadDragging{border-color:#60766a;background:#d3e3d9;outline:none}
