@@ -238,7 +238,26 @@
       }
     } finally { pdfBusy = false; pdfAll.disabled = dateSelect.disabled = pageSelect.disabled = false; }
   });
+  // 0.9.17(2026-12-03): 사이트의 'PDF파일 다운받기'가 주소 뒤에 붙인 #noidb-date=날짜 를 읽어, 목록에 그 날짜가 보이면 자동으로 골라 '전부 받기'를 한 번 시작한다.
+  const autoDate = (location.hash.match(/noidb-date=(\d{4}-\d{2}-\d{2})/) || [])[1] || "";
+  const autoSince = Date.now();
+  let autoStarted = false, autoNoticed = false;
+  function autoStart() {
+    if (!autoDate || autoStarted || pdfBusy || !panel.isConnected) return;
+    const hasDate = [...dateSelect.options].some(option => option.value === autoDate);
+    if (hasDate) {
+      autoStarted = true;
+      try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+      dateSelect.value = autoDate;
+      pdfBatch.textContent = `${autoDate} Label·내역서 받기를 자동으로 시작합니다…`;
+      pdfAll.click();
+    } else if (!autoNoticed && Date.now() - autoSince > 20000) {
+      autoNoticed = true;
+      pdfBatch.textContent = `${autoDate} 쉽먼트가 목록에 아직 없습니다. 쿠팡에서 검색하면 자동으로 시작합니다.`;
+    }
+  }
   placePanel();
   refreshDates();
-  setInterval(() => { placePanel(); refreshDates(); }, 1000);
+  autoStart();
+  setInterval(() => { placePanel(); refreshDates(); autoStart(); }, 1000);
 })();

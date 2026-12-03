@@ -861,9 +861,10 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
       <div className="labelPdfRow" style={{ border: `1px solid ${wmsColors.border}`, borderRadius: "12px", padding: "12px", margin: "12px 0 0", background: "#fff" }}>
         <div>
           <strong style={{ display: "block", fontSize: "14px" }}>Label·내역서 PDF 받기</strong>
-          <span style={{ fontSize: "12px", color: wmsColors.muted }}>쿠팡 쉽먼트 화면의 확장 칸에서 이 날짜를 고르고 [이 날짜 Label·내역서 전부 받기]를 누르세요. PDF는 G드라이브 출력세트/입고예정일 폴더에 저장되고, 다 받으면 4번 출력세트가 자동으로 만들어집니다.</span>
+          <span style={{ fontSize: "12px", color: wmsColors.muted }}>누르면 쿠팡 쉽먼트 화면이 열리고, 이 날짜의 Label·내역서 받기가 자동으로 시작됩니다(목록이 뜨지 않으면 쿠팡에서 검색만 해 주세요). PDF는 G드라이브 출력세트/입고예정일 폴더에 저장되고, 다 받으면 4번 출력세트가 자동으로 만들어집니다.</span>
         </div>
-        <a href="https://supplier.coupang.com/ibs/asn/active" target="_blank" rel="noreferrer" className="softBeigeButton" style={{ width: "100%", textDecoration: "none", boxSizing: "border-box" }}>
+        {/* 2026-12-03: 날짜를 주소 뒤(#noidb-date)에 실어 보내면 확장(0.9.17)이 그 날짜를 고르고 Label·내역서 받기를 자동으로 시작한다. */}
+        <a href={`https://supplier.coupang.com/ibs/asn/active#noidb-date=${encodeURIComponent(expectedDate)}`} target="_blank" rel="noreferrer" className="softBeigeButton" style={{ width: "100%", textDecoration: "none", boxSizing: "border-box" }}>
           PDF파일 다운받기
         </a>
       </div>
