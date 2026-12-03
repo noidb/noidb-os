@@ -8,10 +8,10 @@ export type ExtensionInfo = { id: string; name: string; version: string; zip: st
 export const SUPPLIER_HUB_EXTENSION: ExtensionInfo = {
   id: "supplier-hub",
   name: "NOID-B 쉽먼트 확장",
-  version: "0.9.17",
+  version: "0.9.18",
   zip: "/downloads/noidb-supplier-hub.zip",
   where: "",
-  features: ["입고결과 가져오기", "쉽먼트 PDF 다운로드(날짜 끝나면 멈춤, 확인할 쪽 기본 1쪽, 사이트 버튼에서 날짜 자동 시작)", "출력세트 생성"],
+  features: ["입고결과 가져오기(빨라짐: 기준일 이전 쪽은 안 읽고 4건씩 동시 조회)", "쉽먼트 PDF 다운로드(날짜 끝나면 멈춤, 확인할 쪽 기본 1쪽, 사이트 버튼에서 날짜 자동 시작)", "출력세트 생성"],
 };
 
 export const SUPPLIER_SYNC_EXTENSION: ExtensionInfo = {

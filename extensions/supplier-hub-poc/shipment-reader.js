@@ -248,6 +248,29 @@ async function getSkuStatusOnce(skuId, signal) {
     return { totalPages: base.totalPages, rows: base.rows.map((row, index) => ({ ...row, ...rows[index] })) };
   }
 
+  // 0.9.18: 동시에 몇 건씩 조회할지. 쿠팡에 부담이 가지 않게 4건으로 둔다.
+  const LIST_BATCH = 4, DETAIL_BATCH = 4;
+  /** items를 limit개씩 동시에 처리하고, 결과는 items 순서대로 돌려준다. 하나라도 실패하면 나머지를 멈춘다. */
+  async function runPool(items, limit, worker, onDone = () => {}, signal) {
+    const results = new Array(items.length);
+    let next = 0, done = 0, failed = null;
+    async function lane() {
+      while (!failed && next < items.length) {
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        const index = next++;
+        try { results[index] = await worker(items[index], index); }
+        catch (error) { failed ||= error; throw error; }
+        done += 1; onDone(done);
+      }
+    }
+    const lanes = Array.from({ length: Math.min(limit, items.length) }, lane);
+    const settled = await Promise.allSettled(lanes);
+    if (failed) throw failed;
+    const rejected = settled.find(item => item.status === "rejected");
+    if (rejected) throw rejected.reason;
+    return results;
+  }
+
   // 사용자 확정(2026-10-08): 쿠팡 쉽먼트 목록 전체를 훑어 기준일 이후 입고예정인 '마감' 쉽먼트를 모두 가져온다.
   // 0.9.9(2026-10-11): 사이트가 이미 받은 마감 쉽먼트(knownShipmentNumbers)는 상세를 다시 열지 않는다.
   // 마감은 다시 바뀌지 않고 사이트가 그대로 보관한다. 공급상태도 새 쉽먼트의 SKU만 조회한다(이미 받은 건 사이트가 예전 값 유지).
@@ -269,15 +292,37 @@ async function getSkuStatusOnce(skuId, signal) {
         throw error;
       } finally { clearTimeout(timer); signal?.removeEventListener("abort", abort); }
     }
+    // 0.9.18(2026-12-03): 예전에는 목록을 1쪽~끝쪽까지 한 쪽씩 전부 읽어 쉽먼트가 쌓일수록 느려졌다.
+    // 이제 4쪽씩 동시에 읽고, 목록이 입고예정일 최신순으로 이어지는 것이 확인되면 기준일보다 오래된 쪽에서 멈춘다.
+    // 순서가 섞여 있으면(최신순이 아니면) 멈추지 않고 예전처럼 끝까지 읽는다.
     const found = new Map();
-    let pages = 1;
-    for (let page = 1; page <= pages; page++) {
-      progress(`쿠팡 쉽먼트 목록 ${page}/${pages}쪽 확인 중`);
+    const readPage = async page => {
       const query = new URLSearchParams({ pageNumber: String(page), centerCode: "", carrierCode: "", estimatedDeliveryDate: "", shipmentSeq: "", purchaseOrderSeq: "" });
-      const result = parseListWithDates(await getDocument(`/ibs/shipment/parcel/list?${query}`), page);
-      pages = result.totalPages;
+      return parseListWithDates(await getDocument(`/ibs/shipment/parcel/list?${query}`), page);
+    };
+    progress("쿠팡 쉽먼트 목록 1쪽 확인 중");
+    const first = await readPage(1);
+    const pages = first.totalPages;
+    let newestFirst = true, previousDate = "", reachedOld = false, readCount = 1;
+    const take = result => {
       for (const row of result.rows) {
+        if (previousDate && row.expectedDate > previousDate) newestFirst = false;
+        previousDate = row.expectedDate;
         if (row.status === "마감" && row.expectedDate >= since && !found.has(row.shipmentNumber)) found.set(row.shipmentNumber, row);
+      }
+      const last = result.rows[result.rows.length - 1];
+      if (newestFirst && last && last.expectedDate < since) reachedOld = true;
+    };
+    take(first);
+    for (let start = 2; start <= pages && !reachedOld; start += LIST_BATCH) {
+      const batch = [];
+      for (let page = start; page < start + LIST_BATCH && page <= pages; page++) batch.push(page);
+      progress(`쿠팡 쉽먼트 목록 ${batch[0]}~${batch[batch.length - 1]}/${pages}쪽 확인 중`);
+      const results = await Promise.all(batch.map(readPage));
+      for (const result of results) {
+        if (result.totalPages !== pages) throw new Error("조회 중 쉽먼트 목록이 바뀌었습니다. 다시 가져와 주세요.");
+        take(result); readCount += 1;
+        if (reachedOld) break;
       }
     }
     const allClosed = [...found.values()].sort((a, b) => a.shipmentNumber.localeCompare(b.shipmentNumber));
@@ -285,24 +330,21 @@ async function getSkuStatusOnce(skuId, signal) {
     const known = new Set((Array.isArray(knownShipmentNumbers) ? knownShipmentNumbers : []).map(value => String(value)));
     const targets = allClosed.filter(target => !known.has(target.shipmentNumber));
     if (!targets.length) return { nothingNew: true, closedCount: allClosed.length };
-    const shipments = [], shipmentMetadata = {};
-    for (const [index, target] of targets.entries()) {
-      progress(`마감 쉽먼트 ${index + 1}/${targets.length} · ${target.shipmentNumber} 상세 조회 중`);
+    const shipmentMetadata = {};
+    // 0.9.18: 상세·공급상태를 한 건씩 기다리지 않고 4건씩 동시에 조회한다(결과 순서는 그대로).
+    const shipments = await runPool(targets, DETAIL_BATCH, async target => {
       const receipt = parseDetail(await getDocument(`/ibs/shipment/parcel/${target.shipmentNumber}`), target.shipmentNumber);
       if (receipt.status !== "마감") throw new Error(`쉽먼트 ${target.shipmentNumber}의 상태가 목록과 다릅니다. 다시 가져와 주세요.`);
-      shipments.push(receipt);
       shipmentMetadata[target.shipmentNumber] = { expectedDate: target.expectedDate, centerName: target.centerName };
-    }
+      return receipt;
+    }, done => progress(`마감 쉽먼트 상세 ${done}/${targets.length} 조회 중 (목록 ${readCount}/${pages}쪽 확인)`), signal);
     const skuIds = [...new Set(shipments.flatMap(receipt => receipt.lines.map(line => line.skuId)))].sort();
-    const skuStatuses = [];
-    for (const [index, skuId] of skuIds.entries()) {
-      progress(`공급상태 ${index + 1}/${skuIds.length} · SKU ${skuId} 조회 중`);
-      skuStatuses.push(await getSkuStatusFor(skuId, signal));
-    }
+    const skuStatuses = await runPool(skuIds, DETAIL_BATCH, skuId => getSkuStatusFor(skuId, signal),
+      done => progress(`공급상태 ${done}/${skuIds.length} 조회 중`), signal);
     return { source: "supplier-hub-shipments", schemaVersion: 3, mode: "hub-closed", since, collectedAt: new Date().toISOString(),
       requestedShipmentNumbers: targets.map(target => target.shipmentNumber), shipments, skuStatuses, shipmentMetadata };
   }
-  const api = { expandRows, parseDetail, parseList, collect, collectShipments, collectClosedSince, listColumns, parseListWithDates };
+  const api = { runPool, expandRows, parseDetail, parseList, collect, collectShipments, collectClosedSince, listColumns, parseListWithDates };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.NoidbShipmentReceipts = api;
 })(globalThis);
