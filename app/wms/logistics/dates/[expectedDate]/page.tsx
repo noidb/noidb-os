@@ -75,6 +75,8 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   const [shipmentNumberSaveMessage, setShipmentNumberSaveMessage] = useState<string | null>(null);
   const [shipmentNumberSaveError, setShipmentNumberSaveError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<"confirm" | "dispatched" | null>(null);
+  // 2026-12-03: 2번 칸의 합친 버튼(발주확정 기록 + 송장파일 생성)에서 확정 기록 뒤 이어서 송장파일을 만들지 표시.
+  const [invoiceAfterConfirm, setInvoiceAfterConfirm] = useState(false);
   /** 2026-11-18: 최근 추가한 발주서번호가 이 날짜 목록에 제대로 들어갔는지 복붙으로 확인하는 검색칸. */
   const [poSearch, setPoSearch] = useState("");
   const initialLoadKey = useRef<string | null>(null);
@@ -285,7 +287,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     setPendingAction("confirm");
   }
 
-  async function executeConfirmAll() {
+  async function executeConfirmAll(): Promise<boolean> {
     setConfirming(true);
     setConfirmError(null);
     try {
@@ -297,10 +299,27 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
       });
     } catch (error) {
       setConfirmError(error instanceof Error ? error.message : "발주확정 기록을 저장하지 못했습니다.");
+      return false;
     } finally {
       setConfirming(false);
       setPendingAction(null);
     }
+    return true;
+  }
+
+  /** 2026-12-03: 합친 버튼. 이미 전부 확정이면 바로 송장파일을 만들고, 아니면 확인 창을 거쳐 확정 기록 뒤 이어서 만든다. */
+  async function handleConfirmAndGenerateInvoice() {
+    if (confirming || generatingInvoice || !preview?.canGenerate) return;
+    if (confirmedCount === purchaseOrderNumbers.length) { await handleGenerateInvoice(); return; }
+    setInvoiceAfterConfirm(true);
+    await handleConfirmAll();
+  }
+
+  async function handleConfirmPanelOk() {
+    const continueInvoice = invoiceAfterConfirm;
+    setInvoiceAfterConfirm(false);
+    const ok = await executeConfirmAll();
+    if (ok && continueInvoice) await handleGenerateInvoice(true);
   }
 
   function responseFileName(response: Response, fallback: string): string {
@@ -319,8 +338,9 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     return actual.size === purchaseOrderNumbers.length && purchaseOrderNumbers.every(po => actual.has(po));
   }
 
-  async function handleGenerateInvoice() {
-    if (generatingInvoice || !preview?.canGenerate || confirmedCount !== purchaseOrderNumbers.length) return;
+  async function handleGenerateInvoice(justConfirmed = false) {
+    // justConfirmed: 방금 확정을 기록했으면 화면 숫자(confirmedCount)가 아직 낡았으므로 확정 검사를 건너뛴다.
+    if (generatingInvoice || !preview?.canGenerate || (!justConfirmed && confirmedCount !== purchaseOrderNumbers.length)) return;
     if (fixtureMode) { setInvoiceError("개발용 데이터에서는 실제 파일 생성 API를 호출하지 않습니다. ‘테스트 단계 기록 채우기’를 사용하세요."); return; }
     const downloadTarget = reserveDownloadTarget();
     setGeneratingInvoice(true);
@@ -349,10 +369,16 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     }
   }
 
-  async function handleGenerateShipment() {
+  async function handleGenerateShipment({ openCoupang = false }: { openCoupang?: boolean } = {}) {
     if (generatingShipment || !groups?.every(group => group.invoiceFileName)) return;
     if (fixtureMode) { setShipmentError("개발용 데이터에서는 실제 파일 생성 API를 호출하지 않습니다. ‘테스트 단계 기록 채우기’를 사용하세요."); return; }
     const downloadTarget = reserveDownloadTarget();
+    // 2026-12-03: 클릭하는 순간 쿠팡 쉽먼트 탭을 먼저 연다(파일 생성이 끝난 뒤 열면 브라우저가 팝업으로 막는다). 생성이 실패하면 닫는다.
+    let coupangTab: Window | null = null;
+    if (openCoupang) {
+      coupangTab = window.open("https://supplier.coupang.com/ibs/asn/active", "_blank");
+      if (coupangTab) { try { coupangTab.opener = null; } catch { /* 무시 */ } }
+    }
     setGeneratingShipment(true);
     setShipmentError(null);
     setShipmentReasons(null);
@@ -383,6 +409,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
       setShipmentMessage(`쉽먼트파일 생성 완료 · ${fileName}${trackingNumbers ? ` · 송장번호 ${trackingNumbers}` : ""}${driveSaved ? " · Drive 자동저장 완료" : ""}`);
     } catch (error) {
       closeReservedDownloadTarget(downloadTarget);
+      if (coupangTab && !coupangTab.closed) coupangTab.close();
       setShipmentError(error instanceof Error ? error.message : "쉽먼트파일 생성 중 오류가 발생했습니다.");
     } finally {
       setGeneratingShipment(false);
@@ -727,10 +754,10 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
       {fixtureMode && <div style={{ margin: "0 0 16px", padding: "12px", borderRadius: "10px", background: "#fff4d8", color: "#7a4d00", fontSize: "12px", fontWeight: 800 }}>개발용 테스트 데이터입니다. 생성 버튼은 실제 파일 API를 호출하지 않습니다.<button type="button" onClick={() => void handleFillFixture()} style={{ ...wmsSecondaryButton, display: "block", width: "100%", marginTop: "8px" }}>테스트 단계 기록 채우기</button></div>}
       {pendingAction && <section ref={pendingActionPanelRef} tabIndex={-1} role="alert" style={{ margin: "0 0 16px", padding: "14px", border: `2px solid ${wmsColors.slateDark}`, borderRadius: "12px", background: wmsColors.surfaceBeige }}>
         <strong style={{ display: "block", fontSize: "14px" }}>{pendingAction === "confirm" ? "발주확정 기록을 저장할까요?" : "출고완료로 기록할까요?"}</strong>
-        <p style={{ margin: "7px 0 12px", fontSize: "12px", lineHeight: 1.6 }}>{expectedDate} · {pendingAction === "confirm" ? `발주 ${purchaseOrderNumbers.length}건 · 묶음 ${groups.length}건` : `출고준비 완료된 묶음 ${readyForDispatchCount}건 · 발주 ${groups.filter(group => missingInvoiceGroupDispatchRequirements(group).length === 0).reduce((sum, group) => sum + group.purchaseOrderNumbers.length, 0)}건`}. {pendingAction === "confirm" ? "Supplier Hub에서 실제 발주확정을 마친 경우에만 확인하세요." : "실제 출고를 확인한 뒤에만 저장하세요."}</p>
+        <p style={{ margin: "7px 0 12px", fontSize: "12px", lineHeight: 1.6 }}>{expectedDate} · {pendingAction === "confirm" ? `발주 ${purchaseOrderNumbers.length}건 · 묶음 ${groups.length}건` : `출고준비 완료된 묶음 ${readyForDispatchCount}건 · 발주 ${groups.filter(group => missingInvoiceGroupDispatchRequirements(group).length === 0).reduce((sum, group) => sum + group.purchaseOrderNumbers.length, 0)}건`}. {pendingAction === "confirm" ? `Supplier Hub에서 실제 발주확정을 마친 경우에만 확인하세요.${invoiceAfterConfirm ? " 기록 뒤 이어서 송장파일을 만듭니다." : ""}` : "실제 출고를 확인한 뒤에만 저장하세요."}</p>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-          <button type="button" onClick={() => setPendingAction(null)} style={wmsGhostButton}>취소</button>
-          <button type="button" disabled={confirming || advancing} onClick={() => void (pendingAction === "confirm" ? executeConfirmAll() : executeStageAction())} style={{ ...wmsPrimaryButton, opacity: confirming || advancing ? 0.5 : 1 }}>{confirming || advancing ? "저장 중..." : "확인하고 기록"}</button>
+          <button type="button" onClick={() => { setPendingAction(null); setInvoiceAfterConfirm(false); }} style={wmsGhostButton}>취소</button>
+          <button type="button" disabled={confirming || advancing} onClick={() => void (pendingAction === "confirm" ? handleConfirmPanelOk() : executeStageAction())} style={{ ...wmsPrimaryButton, opacity: confirming || advancing ? 0.5 : 1 }}>{confirming || advancing ? "저장 중..." : pendingAction === "confirm" && invoiceAfterConfirm ? "확인하고 기록 + 송장파일 생성" : "확인하고 기록"}</button>
         </div>
       </section>}
       {groups.length > 0 && <>
@@ -776,12 +803,9 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
           </ul>
         </details>
         {confirmError && <p style={{ color: "#c0392b", fontSize: "12px" }}>{confirmError}</p>}
-        <button type="button" disabled={confirming || confirmedCount === purchaseOrderNumbers.length} onClick={() => void handleConfirmAll()} style={{ ...wmsSecondaryButton, width: "100%", opacity: confirming || confirmedCount === purchaseOrderNumbers.length ? 0.5 : 1 }}>
-          {confirming ? "기록 중..." : confirmedCount === purchaseOrderNumbers.length ? "이 날짜 전부 발주확정 완료" : `이 날짜 전체 발주확정 기록 (${purchaseOrderNumbers.length - confirmedCount}건)`}
-        </button>
       </ShipmentWorkflowStepCard>
 
-      <ShipmentWorkflowStepCard step={2} title="한진 송장생성" subtitle="이 날짜 전체 발주를 한 번에 넣으면 물류센터별로 자동 분리·합배송됩니다." status={invoiceGeneratedForAll ? "done" : confirmedCount === purchaseOrderNumbers.length ? "current" : "blocked"}>
+      <ShipmentWorkflowStepCard step={2} title="한진 송장생성" subtitle="이 날짜 전체 발주를 한 번에 넣으면 물류센터별로 자동 분리·합배송됩니다." status={invoiceGeneratedForAll ? "done" : "current"}>
         <div style={{ padding: "9px", marginBottom: "8px", borderRadius: "8px", background: preview?.canGenerate ? "#f0f7f3" : "#fff4f1", fontSize: "11px", lineHeight: 1.6 }}>
           {previewLoading ? "발주서·주소·우편번호 자동 확인 중…" : preview ? `센터 ${preview.fulfillmentCenterCount} · 예상 송장 ${preview.shippingGroupCount}건` : previewError || "확인 대기 중"}
           {preview && <span style={{ display: "block", color: preview.canGenerate ? wmsColors.greenDark : wmsColors.warnText }}>{preview.canGenerate ? "송장 생성 준비 완료" : "송장 생성 전 확인이 필요합니다"}</span>}
@@ -811,8 +835,8 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
         {invoiceMessage && <p style={{ color: wmsColors.greenDark, fontSize: "12px" }}>{invoiceMessage}</p>}
         {/* 2026-10-21: 송장파일 생성과 한진택배 송장출력 화면 바로가기를 같은 크기로 나란히 */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px" }}>
-          <button type="button" disabled={generatingInvoice || previewLoading || !preview?.canGenerate || confirmedCount !== purchaseOrderNumbers.length} onClick={() => void handleGenerateInvoice()} style={{ ...wmsPrimaryButton, width: "100%", opacity: generatingInvoice || previewLoading || !preview?.canGenerate || confirmedCount !== purchaseOrderNumbers.length ? 0.5 : 1 }}>
-            {generatingInvoice ? "생성 중..." : invoiceGeneratedForAll ? "송장파일 다시 생성" : "이 날짜 송장파일 한 번에 생성"}
+          <button type="button" disabled={confirming || generatingInvoice || previewLoading || !preview?.canGenerate} onClick={() => void handleConfirmAndGenerateInvoice()} style={{ ...wmsPrimaryButton, width: "100%", opacity: confirming || generatingInvoice || previewLoading || !preview?.canGenerate ? 0.5 : 1 }}>
+            {confirming ? "기록 중..." : generatingInvoice ? "생성 중..." : confirmedCount !== purchaseOrderNumbers.length ? `발주확정 기록 + 송장파일 생성 (${purchaseOrderNumbers.length - confirmedCount}건)` : invoiceGeneratedForAll ? "송장파일 다시 생성" : "이 날짜 송장파일 한 번에 생성"}
           </button>
           {/* 일반 크롬에서는 한진 오즈뷰어 오류가 나서, 컴퓨터에 등록한 'hanjinprint' 주소로 전용 크롬(전용 사용자 폴더·확장 끔)을 연다(2026-10-21). 2026-11-03: 연결 명령의 %LOCALAPPDATA%를 윈도우가 연결 주소 실행 때 잘못 읽어 일반 크롬에 탭만 생기는 문제가 있어, 설치 파일(.cmd)이 실제 폴더 주소를 적어 등록하도록 바꿨다. */}
           <a href="hanjinprint:open" style={{ ...wmsPrimaryButton, width: "100%", background: "#f2dfd8", color: "#7f4032", border: "1px solid #dfbdb2", textDecoration: "none", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" }}>
@@ -827,15 +851,10 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
       <ShipmentWorkflowStepCard step={3} title="한진 결과 연결 · 쉽먼트 업로드파일" subtitle="한진 결과는 PO·날짜·센터 일치 검증 후 자동 연결됩니다. 쉽먼트 파일은 실제 다운로드한 확정수량 양식을 정확히 찾을 때만 생성됩니다." status={shipmentGeneratedForAll ? "done" : invoiceGeneratedForAll ? "current" : "blocked"}>
         {shipmentError && <div style={{ fontSize: "12px", color: "#c0392b" }}><p style={{ margin: "0 0 4px" }}>{shipmentError}</p>{shipmentReasons?.length ? <ul style={{ margin: 0, paddingLeft: "18px" }}>{shipmentReasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul> : null}</div>}
         {shipmentMessage && <p style={{ color: wmsColors.greenDark, fontSize: "12px" }}>{shipmentMessage}</p>}
-        {/* 2026-10-21: 쉽먼트파일 생성과 쿠팡 쉽먼트 화면 바로가기를 같은 크기로 나란히 */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px" }}>
-          <button type="button" disabled={generatingShipment || !groups.every(group => group.invoiceFileName)} onClick={() => void handleGenerateShipment()} style={{ ...wmsPrimaryButton, width: "100%", opacity: generatingShipment || !groups.every(group => group.invoiceFileName) ? 0.5 : 1 }}>
-            {generatingShipment ? "생성 중..." : shipmentGeneratedForAll ? "쉽먼트파일 다시 생성" : "이 날짜 쉽먼트파일 한 번에 생성"}
+        {/* 2026-12-03: 쉽먼트파일 생성과 쿠팡 쉽먼트 화면 열기를 버튼 하나로 합침(생성 실패 시 열린 탭은 닫힘) */}
+        <button type="button" disabled={generatingShipment || !groups.every(group => group.invoiceFileName)} onClick={() => void handleGenerateShipment({ openCoupang: true })} style={{ ...wmsPrimaryButton, width: "100%", opacity: generatingShipment || !groups.every(group => group.invoiceFileName) ? 0.5 : 1 }}>
+            {generatingShipment ? "생성 중..." : shipmentGeneratedForAll ? "쉽먼트파일 다시 생성 + 쿠팡 쉽먼트 열기" : "쉽먼트파일 생성 + 쿠팡 쉽먼트 열기"}
           </button>
-          <a href="https://supplier.coupang.com/ibs/asn/active" target="_blank" rel="noreferrer" style={{ ...wmsPrimaryButton, width: "100%", background: "#f2dfd8", color: "#7f4032", border: "1px solid #dfbdb2", textDecoration: "none", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" }}>
-            쉽먼트 하러가기
-          </a>
-        </div>
       </ShipmentWorkflowStepCard>
 
       {/* 2026-10-21: 3번(쉽먼트파일)과 4번(출력세트) 사이 할 일 — 쿠팡 쉽먼트 화면에서 Label·내역서 PDF 받기 */}
