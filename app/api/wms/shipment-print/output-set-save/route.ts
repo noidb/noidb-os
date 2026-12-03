@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
 const FOLDER = ["쿠팡데이터", "쉽먼트업로드완성", "쉽먼트출력세트"];
 const UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3/files";
+const CURRENT_FOLDER = "현재";
 // 사이트 서버는 한 번에 약 4.5MB까지만 받는다. 화면이 2.5MB(=256KiB×10)씩 나눠 보내면 base64로 약 3.5MB다.
 const MAX_CHUNK_BYTES = 2_621_440;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
@@ -49,7 +50,9 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({})) as Record<string, unknown>;
 
     if (body.action === "start") {
-      const token = dateToken(body.expectedDate);
+      // 2026-12-03: 바텐더 고정 연결용. '쉽먼트출력세트/현재' 폴더의 같은 이름 파일을 새로 만들지 않고 그 파일 안에 덮어쓴다(파일 주소가 바뀌지 않는다).
+      const overwriteCurrent = body.overwriteCurrent === true;
+      const token = overwriteCurrent ? CURRENT_FOLDER : dateToken(body.expectedDate);
       if (!token) throw new Error("입고예정일이 올바르지 않습니다.");
       const requested = typeof body.fileName === "string" ? body.fileName.trim() : "";
       const extension = requested.match(/\.([A-Za-z0-9]+)$/)?.[1]?.toLowerCase() || "";
@@ -59,19 +62,20 @@ export async function POST(request: NextRequest) {
 
       const parentId = await resolveDriveFolderPath(FOLDER);
       const dated = await ensureDriveChildFolder(parentId, token);
-      const existing = new Set((dated.created ? [] : await listOAuthDriveFolderFiles(dated.id)).map(file => file.name));
-      const fileName = nextAvailableName(requested, existing);
+      const existingFiles = dated.created ? [] : await listOAuthDriveFolderFiles(dated.id);
+      const existing = new Set(existingFiles.map(file => file.name));
+      const overwriteTarget = overwriteCurrent ? existingFiles.find(file => file.name === requested) : undefined;
+      const fileName = overwriteCurrent ? requested : nextAvailableName(requested, existing);
       const accessToken = await getValidDriveAccessToken();
-      const response = await fetch(`${UPLOAD_BASE}?uploadType=resumable&fields=id,name`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json; charset=UTF-8",
-          "X-Upload-Content-Type": MIME_BY_EXTENSION[extension],
-          "X-Upload-Content-Length": String(size),
-        },
-        body: JSON.stringify({ name: fileName, parents: [dated.id] }),
-      });
+      const uploadHeaders = {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json; charset=UTF-8",
+        "X-Upload-Content-Type": MIME_BY_EXTENSION[extension],
+        "X-Upload-Content-Length": String(size),
+      };
+      const response = overwriteTarget
+        ? await fetch(`${UPLOAD_BASE}/${encodeURIComponent(overwriteTarget.id)}?uploadType=resumable&fields=id,name`, { method: "PATCH", headers: uploadHeaders, body: JSON.stringify({}) })
+        : await fetch(`${UPLOAD_BASE}?uploadType=resumable&fields=id,name`, { method: "POST", headers: uploadHeaders, body: JSON.stringify({ name: fileName, parents: [dated.id] }) });
       const sessionUri = response.headers.get("location") || "";
       if (!response.ok || !sessionUri) {
         const data = await response.json().catch(() => ({}));
@@ -100,7 +104,8 @@ export async function POST(request: NextRequest) {
     if (body.action === "chunk") {
       const sessionUri = typeof body.sessionUri === "string" ? body.sessionUri : "";
       // 구글 이어 올리기 주소만 허용한다(다른 주소로 보내지 못하게).
-      if (!sessionUri.startsWith(`${UPLOAD_BASE}?`) || !sessionUri.includes("upload_id=")) throw new Error("저장 주소가 올바르지 않습니다.");
+      // (덮어쓰기는 파일 번호가 붙은 주소 `.../files/{id}?`로 시작하므로 `?` 또는 `/`까지 허용한다.)
+      if (!(sessionUri.startsWith(`${UPLOAD_BASE}?`) || sessionUri.startsWith(`${UPLOAD_BASE}/`)) || !sessionUri.includes("upload_id=")) throw new Error("저장 주소가 올바르지 않습니다.");
       const start = Number(body.start);
       const total = Number(body.total);
       const base64 = typeof body.base64 === "string" ? body.base64 : "";

@@ -24,6 +24,19 @@ async function post(body: Record<string, unknown>): Promise<Record<string, unkno
   return data;
 }
 
+/**
+ * 2026-12-03: 바텐더 고정 연결용. G드라이브 '쉽먼트출력세트/현재/바코드출력.xlsx'를 항상 같은 이름·같은 파일로 덮어쓴다.
+ * (날짜별 사본은 saveOutputSetToDrive가 그대로 따로 저장한다.)
+ */
+export async function saveCurrentBarcodeToDrive(bytes: Uint8Array): Promise<void> {
+  const started = await post({ action: "start", overwriteCurrent: true, fileName: "바코드출력.xlsx", size: bytes.length });
+  const sessionUri = String(started.sessionUri || "");
+  for (let start = 0; start < bytes.length; start += CHUNK_BYTES) {
+    const part = bytes.subarray(start, Math.min(start + CHUNK_BYTES, bytes.length));
+    await post({ action: "chunk", sessionUri, start, total: bytes.length, base64: toBase64(part) });
+  }
+}
+
 /** 파일을 차례로 저장하고, 저장된 파일 이름과 폴더 이름(YYYYMMDD)을 돌려준다. 하나라도 실패하면 오류를 던진다. */
 export async function saveOutputSetToDrive(
   expectedDate: string,

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInvoiceGroupRepositoryState } from "@/lib/wms/invoice-group/context";
 import { applyOutputSetRecord, pendingDispatchRequirements } from "@/lib/wms/invoice-group/output-set";
-import { fetchOutputSetLink, saveOutputSetToDrive, type OutputSetLinkKind } from "@/lib/wms/output-set-drive-save";
+import { fetchOutputSetLink, saveCurrentBarcodeToDrive, saveOutputSetToDrive, type OutputSetLinkKind } from "@/lib/wms/output-set-drive-save";
 import type { SupplierHubPurchaseOrder } from "@/lib/wms/supplier-hub-orders";
 import { isAsideCompletedDispatchPurchaseOrder } from "@/lib/wms/logistics-aside-dispatch";
 import { INVOICE_GROUP_STAGE_LABEL, isVisibleDispatchedInvoiceGroup, missingInvoiceGroupDispatchRequirements, type InvoiceGroup } from "@/lib/wms/invoice-group/types";
@@ -613,6 +613,13 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
         const saved = await saveOutputSetToDrive(expectedDate, outputFiles, message => setOutputSetMessage(message));
         const savedAtText = new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
         resultMessage = `${savedAtText}에 G드라이브 쉽먼트출력세트/${saved.folder} 폴더에 저장되었습니다 · ${saved.fileNames.join(", ")}`;
+        // 2026-12-03: 바텐더가 늘 같은 파일을 열도록 '현재/바코드출력.xlsx'에도 덮어쓴다. 실패해도 출력세트 저장은 그대로 성공으로 둔다.
+        try {
+          await saveCurrentBarcodeToDrive(barcodeXlsx);
+          resultMessage += " · 바텐더용 현재/바코드출력.xlsx 갱신됨";
+        } catch (currentError) {
+          resultMessage += ` · 바텐더용 현재/바코드출력.xlsx는 갱신하지 못했습니다(${currentError instanceof Error ? currentError.message : "저장 오류"})`;
+        }
       } catch (saveError) {
         const zip = await buildShipmentPrintZip(outputFiles);
         const fileName = `Shipment_출력세트_${outputDateToken}.zip`;
