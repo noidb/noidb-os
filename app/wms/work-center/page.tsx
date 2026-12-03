@@ -253,6 +253,24 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
               </div>
               <p className={styles.metrics}>발주 {poCount}건 · SKU {skuCount}종 · 총수량 {totalQuantity}개 · 센터 {centers.length}곳</p>
               <p className={styles.muted}>입고예정일 {expectedDate}{doneGroups.length ? ` · 출고완료 발주 ${doneGroups.reduce((sum, group) => sum + group.purchaseOrderNumbers.length, 0)}건 ${formatSeoulShort(lastDispatchedAt)}` : ""}</p>
+              {activeGroups.length > 0 && (() => {
+                // 2026-12-03: 날짜별 진행 상태 한 줄 — 이미 저장된 단계 기록만 읽어 보여 준다(서버 조회 추가 없음).
+                const steps = [
+                  { label: "발주확정", done: activeGroups.every(group => { const confirmed = new Set((group.poConfirmations || []).map(entry => entry.purchaseOrderNumber)); return group.purchaseOrderNumbers.every(po => confirmed.has(po)); }) },
+                  { label: "송장", done: activeGroups.every(group => !!group.invoiceGeneratedAt) },
+                  { label: "쉽먼트", done: activeGroups.every(group => !!group.shipmentFileName) },
+                  { label: "출력세트", done: activeGroups.every(group => !!group.outputSetGeneratedAt) },
+                ];
+                return (
+                  <p style={{ margin: "6px 0 0", fontSize: "12px", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {steps.map((step, index) => (
+                      <span key={step.label} style={{ color: step.done ? wmsColors.greenDark : wmsColors.muted }}>
+                        {index > 0 ? " · " : ""}{step.label} {step.done ? "✓" : "–"}
+                      </span>
+                    ))}
+                  </p>
+                );
+              })()}
               {currentStage === "dispatched" ? (
                 // 2026-10-15: 출고완료해도 카드는 남기고 출고완료 버튼만 잠근다. 다 보고 나면 삭제로 뺀다.
                 <>
