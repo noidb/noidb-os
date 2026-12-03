@@ -1035,7 +1035,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
             <input type="file" accept="image/jpeg,image/png,image/webp" multiple style={{ display: "none" }} disabled={busy} onChange={event => void choosePhotoFiles(event)} />
           </label>
         </div>
-        {/* 2026-12-02 위 두 칸(기존상세페이지 사용·상세페이지 올리기) 높이를 20% 줄이고, 줄어든 만큼 아래 줄이 위로 올라오도록 칸 아래에 빈 공간(0.5)을 둠: 두 칸 1:1:빈공간 0.5 → 각 칸 남는 높이의 40%(기존 50%의 80%) */
+        {/* 2026-12-02 위 두 칸(기존상세페이지 사용·상세페이지 올리기) 높이를 20% 줄이고, 줄어든 만큼 아래 줄이 위로 올라오도록 칸 아래에 빈 공간(0.5)을 둠: 두 칸 1:1:빈공간 0.5 → 각 칸 남는 높이의 40%(기존 50%의 80%) */}
         <div aria-hidden style={{ flex: preparedDetail ? "0.5 1 0" : "0.25 1 0", minHeight: 0 }} />
       </article>
       <article>
