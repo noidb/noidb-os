@@ -112,7 +112,8 @@ async function parseReprintDetailRowsFromBuffer(buffer: Buffer): Promise<Reprint
   }
 
   const trackingCol = header1.indexOf("운송장번호") + 1;
-  const kLabelCol = header1.indexOf("내품명1") + 1;
+  // 2026-12-03: 한진이 문구 열 이름을 '내품명1' 대신 '품목명'으로 내려주기 시작해 둘 다 읽는다.
+  const kLabelCol = (header1.indexOf("내품명1") + 1) || (header1.indexOf("품목명") + 1);
   const receiverBlockCols = header1.reduce<number[]>((acc, h, i) => {
     if (h === "받는분") acc.push(i + 1);
     return acc;
