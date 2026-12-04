@@ -142,12 +142,19 @@ function loadSharpImage(modelSku: string): Promise<HTMLImageElement | null> {
   return pending;
 }
 
+/**
+ * 2026-12-04: '사진 수정'으로 고른 사진이 카드에 반영되지 않던 문제 수정. 상품에 저장된 사진(line.imageUrl)을
+ * 먼저 쓰고, 그 사진이 작아서(가로 600px 미만) 흐릴 때만 모델SKU 고화질 사진으로 바꾼다.
+ * Ctrl+V로 붙여넣은 사진은 사용자가 직접 고른 것이므로 크기와 상관없이 항상 그대로 쓴다.
+ */
 async function loadLineImage(line: VendorOrderDraftLine): Promise<HTMLImageElement | null> {
+  const own = await loadImageSafe(line.imageUrl, line.skuId);
+  if (own && (own.naturalWidth >= SHARP_MIN_WIDTH || line.imageUrl.startsWith("/api/wms/weekly-work/image?"))) return own;
   for (const modelSku of modelSkusOf(line)) {
     const sharp = await loadSharpImage(modelSku);
     if (sharp) return sharp;
   }
-  return loadImageSafe(line.imageUrl, line.skuId);
+  return own;
 }
 
 /** 한글은 공백 없이 길게 이어지는 경우가 많아 단어 단위 대신 글자 단위로 줄바꿈한다. */
