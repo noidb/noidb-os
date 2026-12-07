@@ -1317,7 +1317,14 @@ export default function ProductCatalogPage() {
       return;
     }
     let state = photoStates[modelName];
-    if (state?.loading) return;
+    if (state?.loading) {
+      setFolderMessage(`${modelName}: 사진 검색이 아직 끝나지 않았습니다. 끝날 때까지 기다리거나 '검색 멈춤'을 누른 뒤 등록 준비를 눌러주세요.`);
+      return;
+    }
+    if (preparing) {
+      setFolderMessage(`${preparing}: 등록 준비가 아직 진행 중입니다. 잠시 기다려주세요.`);
+      return;
+    }
     // 2026-10-23 사용자 요청: 등록 화면은 이 화면을 바꾸지 않고 새 탭으로 연다.
     // 크롬은 버튼을 누른 직후가 아니면 새 탭을 막을 수 있어, 준비하는 동안 쓸 빈 탭을 먼저 열어 둔다(아래 await들보다 앞).
     let registrationTab: Window | null = null;
@@ -1392,9 +1399,10 @@ export default function ProductCatalogPage() {
         setOpenRegistrationHref(targetHref);
         setFolderMessage(`${modelName}: 등록 준비를 마쳤습니다. 새 탭이 막혀 있으니 아래 "등록 화면 열기"를 눌러주세요.`);
       }
-    } catch {
+    } catch (error) {
       closeRegistrationTab();
-      setFolderMessage("등록 준비를 저장하지 못했습니다. 브라우저 저장공간과 선택한 사진을 확인해주세요.");
+      console.error("등록 준비 실패", error);
+      setFolderMessage(`등록 준비를 저장하지 못했습니다. 브라우저 저장공간과 선택한 사진을 확인해주세요.${error instanceof Error && error.message ? ` (${error.message})` : ""}`);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally { setPreparing(""); }
   }
@@ -1737,6 +1745,15 @@ export default function ProductCatalogPage() {
         </div>
         <Link href="/" style={{ display: "inline-flex", alignItems: "center", minHeight: 48, padding: "0 28px", borderRadius: 10, border: "1px solid #b9cbbc", background: "#e3ede6", color: "#3f574b", fontWeight: 800, fontSize: 20, textDecoration: "none", whiteSpace: "nowrap" }}>AI 상품등록</Link>
       </div>
+
+      {/* 등록 준비 등 결과 안내가 화면 맨 위에만 떠서 아래쪽 카드에서는 '무반응'처럼 보이던 문제: 어디서든 보이게 아래 고정 안내를 띄운다. */}
+      {(folderMessage || openRegistrationHref) && (
+        <div role="status" style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 1000, maxWidth: "min(720px, 92vw)", padding: "12px 18px", borderRadius: 12, background: "#2f3e36", color: "#fff", fontSize: 14, fontWeight: 700, boxShadow: "0 6px 24px rgba(0,0,0,.3)", display: "flex", gap: 12, alignItems: "center" }}>
+          <span>{folderMessage}</span>
+          {openRegistrationHref && <a href={openRegistrationHref} target="_blank" rel="noopener" onClick={() => setOpenRegistrationHref("")} style={{ color: "#fff", textDecoration: "underline", whiteSpace: "nowrap" }}>등록 화면 열기</a>}
+          <button type="button" onClick={() => { setFolderMessage(""); setOpenRegistrationHref(""); }} style={{ background: "transparent", border: 0, color: "#fff", fontSize: 18, cursor: "pointer" }} aria-label="닫기">×</button>
+        </div>
+      )}
 
       <div style={{ marginBottom: 14 }}>
         <button type="button" onClick={() => void connectPhotoFolder().then(name => { setFolderName(name); setFolderMessage(""); }).catch(error => { if (error?.name !== "AbortError") setFolderMessage(error instanceof Error ? error.message : "사진 폴더 연결 실패"); })}>사진 원본 폴더 연결</button>
