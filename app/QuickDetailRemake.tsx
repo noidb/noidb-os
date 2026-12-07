@@ -993,8 +993,26 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
           style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(37,37,37,0.82)", display: "flex", alignItems: "center", justifyContent: "center", gap: 12, padding: 16 }}>
           <button type="button" title="이전 사진" disabled={index === 0} style={{ ...navStyle, opacity: index === 0 ? 0.35 : 1 }} onClick={event => { event.stopPropagation(); setZoomIndex(index - 1); }}>◀</button>
           <div onClick={event => event.stopPropagation()} style={{ display: "grid", gap: 8, justifyItems: "center", minWidth: 0 }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={shown} alt={`사진 ${index + 1} 크게 보기`} style={{ maxWidth: "min(100%, calc(100vw - 160px))", maxHeight: "calc(100vh - 110px)", objectFit: "contain", borderRadius: 8, background: "#fff" }} />
+            {/* 2026-12-07 AI 편집이 끝난 사진은 원본(왼쪽)과 AI 편집본(오른쪽)을 나란히 보여 비교한다. Ctrl+C는 지금처럼 편집본을 복사. */}
+            {(() => {
+              const compare = shown !== section.dataUrl;
+              const imgStyle = { maxWidth: compare ? "calc(50vw - 100px)" : "min(100%, calc(100vw - 160px))", maxHeight: "calc(100vh - 140px)", objectFit: "contain", borderRadius: 8, background: "#fff" } as const;
+              const labelStyle = { color: "#fff", fontSize: 13, fontWeight: 800 } as const;
+              return (
+                <div style={{ display: "flex", gap: 12, alignItems: "flex-start", justifyContent: "center" }}>
+                  {compare && <div style={{ display: "grid", gap: 6, justifyItems: "center" }}>
+                    <span style={labelStyle}>원본</span>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={section.dataUrl} alt={`사진 ${index + 1} 원본`} style={imgStyle} />
+                  </div>}
+                  <div style={{ display: "grid", gap: 6, justifyItems: "center" }}>
+                    {compare && <span style={labelStyle}>AI 편집본</span>}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={shown} alt={`사진 ${index + 1} 크게 보기`} style={imgStyle} />
+                  </div>
+                </div>
+              );
+            })()}
             <div style={{ display: "flex", alignItems: "center", gap: 12, color: "#fff", fontSize: 14, fontWeight: 700 }}>
               <span>{index + 1} / {originalSections.length} · {section.kind === "wear" ? "착용컷" : "제품컷"}</span>
               {zoomCopyMessage && <span role="status">{zoomCopyMessage}</span>}
