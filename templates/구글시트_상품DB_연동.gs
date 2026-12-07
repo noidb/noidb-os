@@ -40,7 +40,7 @@ function setupProductDbSheets() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const legacyPicking = ss.getSheetByName('발주피킹');
   if (legacyPicking && !ss.getSheetByName(PO_PICKING_SHEET)) legacyPicking.setName(PO_PICKING_SHEET);
-  try { ss.rename('LAURA 상품DB'); } catch (error) { /* keep current name if rename is unavailable */ }
+  try { ss.rename('노이드비 상품DB'); } catch (error) { /* keep current name if rename is unavailable */ }
   const db = getOrCreateSheet_(ss, '제품DB');
   removeObsoleteProductInputSheet_(ss);
   const poHistory = getOrCreateSheet_(ss, PO_HISTORY_SHEET);
@@ -963,17 +963,29 @@ function saveProductImages_(items, preserveExisting) {
   return formulas;
 }
 
+// 시트 이미지 사본 폴더는 서버(lib/wms/google-drive-user.ts)와 같은 'NOID-B WMS 상품이미지' 하나만 쓴다.
+// 서버는 이 이름으로 폴더를 찾으므로, 같은 이름 폴더가 2개 생기지 않게 먼저 찾아본다.
+const IMAGE_FOLDER_NAME = 'NOID-B WMS 상품이미지';
+
 function getImageFolder_() {
   const props = PropertiesService.getDocumentProperties();
   const storedId = props.getProperty('productDbImageFolderId');
   if (storedId) {
     try {
       const storedFolder = DriveApp.getFolderById(storedId);
-      if (storedFolder.getName() !== 'LAURA 상품DB 이미지') storedFolder.setName('LAURA 상품DB 이미지');
-      return storedFolder;
-    } catch (error) { /* recreate below */ }
+      if (!storedFolder.isTrashed() && storedFolder.getName() === IMAGE_FOLDER_NAME) return storedFolder;
+    } catch (error) { /* 아래에서 이름으로 다시 찾는다 */ }
   }
-  const folder = DriveApp.createFolder('LAURA 상품DB 이미지');
+  const found = [];
+  const it = DriveApp.getFoldersByName(IMAGE_FOLDER_NAME);
+  while (it.hasNext()) {
+    const f = it.next();
+    if (!f.isTrashed()) found.push(f);
+  }
+  if (found.length > 1) {
+    throw new Error("'" + IMAGE_FOLDER_NAME + "' 폴더가 " + found.length + "개 있습니다. 구글드라이브에서 하나만 남기고 정리해 주세요.");
+  }
+  const folder = found.length ? found[0] : DriveApp.createFolder(IMAGE_FOLDER_NAME);
   props.setProperty('productDbImageFolderId', folder.getId());
   return folder;
 }
