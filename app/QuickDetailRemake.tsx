@@ -326,6 +326,9 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
   const [sourceName, setSourceName] = useState("");
   const [style, setStyle] = useState<QuickDetailStyle>("clean");
   const [color, setColor] = useState<QuickDetailColor>("original");
+  // 2026-12-08 의상 선택(자동=예전 동작 그대로)과 추가 요청 입력칸. 이미 편집된 사진은 그대로 두고 다음 편집부터 적용된다.
+  const [outfit, setOutfit] = useState<"auto" | "winter" | "summer">("auto");
+  const [outfitNote, setOutfitNote] = useState("");
   const [originalSections, setOriginalSections] = useState<QuickDetailSection[]>([]);
   const [editedSections, setEditedSections] = useState<QuickDetailSection[]>([]);
   const [sectionActions, setSectionActions] = useState<Record<string, "edit" | "original">>({});
@@ -752,7 +755,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
     const response = await fetch("/api/image-generator/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "quick-detail", style, color, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), references }),
+      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), references }),
       signal,
     });
     // 서버가 JSON이 아닌 글자(용량 초과·시간 초과 등)를 돌려줘도 알아보기 쉬운 안내가 나오게 한다.
@@ -1057,7 +1060,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
         <div aria-hidden style={{ flex: preparedDetail ? "0.5 1 0" : "0.25 1 0", minHeight: 0 }} />
       </article>
       <article>
-        <div className={styles.stepHead}><span>2</span><h3>분위기·컬러 선택</h3></div>
+        <div className={styles.stepHead}><span>2</span><h3>분위기·컬러·의상 선택</h3></div>
         <div className={styles.styleChoices}>{STYLE_OPTIONS.map(option => <label key={option.value} title={option.description} className={style === option.value ? styles.selectedStyle : ""}><input type="radio" name="quick-style" value={option.value} checked={style === option.value} onChange={() => { setStyle(option.value); invalidateResult(); }} /><strong>{option.title}</strong></label>)}</div>
         <div className={styles.colorPick}>
           <strong>제품 컬러</strong>
@@ -1068,6 +1071,19 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
               <i style={{ background: option.swatch }} />{option.title}
             </button>)}
           </div>
+        </div>
+        <div className={styles.colorPick}>
+          <strong>의상 (착용컷)</strong>
+          <div role="radiogroup" aria-label="의상 선택">
+            {([["auto", "자동"], ["winter", "겨울(니트·코트·목도리)"], ["summer", "여름"]] as const).map(([value, title]) => <button key={value} type="button" role="radio" aria-checked={outfit === value} disabled={busy}
+              className={outfit === value ? styles.colorSelected : ""}
+              onClick={() => { if (outfit === value) return; setOutfit(value); invalidateResult(); }}>
+              {title}
+            </button>)}
+          </div>
+          <input type="text" value={outfitNote} maxLength={200} disabled={busy} placeholder="추가 요청 (예: 검은 코트에 목도리)" aria-label="의상 추가 요청"
+            onChange={event => { setOutfitNote(event.target.value); invalidateResult(); }}
+            style={{ marginTop: 6, width: "100%", boxSizing: "border-box", padding: "6px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 13 }} />
         </div>
       </article>
       <article>
