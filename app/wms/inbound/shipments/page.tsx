@@ -441,9 +441,13 @@ export default function ShipmentReceiptsPage() {
       if (background) void quietReload();
       else await load(true);
       const skipped = Array.isArray(data.skippedCoupons) ? (data.skippedCoupons as Array<{ skuId: string; reason: string }>) : [];
+      const autoExcluded = Array.isArray(data.autoExcluded) ? (data.autoExcluded as Array<{ skuId: string; productName: string }>) : [];
+      const autoNote = autoExcluded.length
+        ? ` 단종 분류된 ${autoExcluded.length}건은 자동으로 뺐습니다: ${autoExcluded.map((item) => `SKU ${item.skuId} ${item.productName}`).join(", ")}.`
+        : "";
       setMessage(skipped.length
-        ? `${success} 쿠폰이 아직 걸려 있거나 예전 쿠폰 종료일을 모르는 ${skipped.length}건은 이번 파일에서 빼고 대기목록에 남겼습니다(목록에 이유 표시).`
-        : success);
+        ? `${success}${autoNote} 쿠폰이 아직 걸려 있거나 예전 쿠폰 종료일을 모르는 ${skipped.length}건은 이번 파일에서 빼고 대기목록에 남겼습니다(목록에 이유 표시).`
+        : `${success}${autoNote}`);
     } catch (cause) {
       if (background) setOptimisticDone((current) => new Set([...current].filter((key) => !optimisticKeys.includes(key))));
       setError(
@@ -2443,6 +2447,11 @@ export default function ShipmentReceiptsPage() {
                               발주상태 {payload.orderStatuses[line.skuId]}
                             </small>
                           )}
+                          {(followUpData as FollowUpPayload | null)?.discontinuedSkuIds?.includes(line.skuId) && (
+                            <small style={{ color: "#fff", background: "#7a2e2e", borderRadius: "6px", padding: "2px 8px", fontWeight: 800, alignSelf: "flex-start" }}>
+                              단종 분류됨 · 쿠폰·광고로 보내지 않고 자동으로 목록에서 뺍니다
+                            </small>
+                          )}
                           {isMarketingReview(line.lineKey) && (
                             <small style={{ color: "#a6614e", fontWeight: 700 }}>
                               이미 처리한 입고분 · 재수집 뒤 수량 변경(보낼 수 없음, 목록 비우기 때 제외로 빠집니다)
@@ -2509,7 +2518,11 @@ export default function ShipmentReceiptsPage() {
                           )
                           .map((line) => line.lineKey);
                         // 2026-10-11 사용자 요청: 한 번 처리하면 목록을 비운다 — 체크한 건 쿠폰·광고로, 체크 안 한 건 제외 이력으로.
-                        if (!window.confirm(`체크한 ${selected.length}건은 쿠폰·광고 대기목록으로 보내고, 체크 안 한 ${excluded.length}건은 이번 입고분만 목록에서 뺍니다(다음에 입고되면 다시 나옵니다). 진행할까요?`)) return;
+                        const discontinuedChecked = marketingLines.filter((line) => isMarketingChecked(line.lineKey) && (followUpData as FollowUpPayload | null)?.discontinuedSkuIds?.includes(line.skuId));
+                        const discontinuedNote = discontinuedChecked.length
+                          ? `\n\n※ 체크한 것 중 단종 분류된 ${discontinuedChecked.length}건은 쿠폰·광고로 보내지 않고 자동으로 뺍니다:\n${discontinuedChecked.map((line) => `· SKU ${line.skuId} ${line.productName}`).join("\n")}`
+                          : "";
+                        if (!window.confirm(`체크한 ${selected.length - discontinuedChecked.length}건은 쿠폰·광고 대기목록으로 보내고, 체크 안 한 ${excluded.length}건은 이번 입고분만 목록에서 뺍니다(다음에 입고되면 다시 나옵니다). 진행할까요?${discontinuedNote}`)) return;
                         void followUpAction(
                           {
                             action: "queueMarketing",

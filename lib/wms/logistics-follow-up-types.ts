@@ -26,4 +26,8 @@ export interface LogisticsFollowUpResponse {
   ok: true; token: string; collectedAt?: string;
   queues: Record<LogisticsFollowUpKind, LogisticsFollowUpLine[]>;
   exclusionHistory: LogisticsMarketingExclusion[]; proofs: LogisticsFollowUpProof[];
+  /** 2026-12-08: 단종으로 분류된 SKU 번호(쿠폰·광고 후보 목록에 '단종' 표시용). */
+  discontinuedSkuIds?: string[];
+  /** 2026-12-08: 쿠폰·광고로 보내기 때 단종이라 자동 제외된 상품(안내용). */
+  autoExcluded?: { skuId: string; productName: string }[];
 }

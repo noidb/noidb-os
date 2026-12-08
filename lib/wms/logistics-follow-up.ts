@@ -73,7 +73,12 @@ export function logisticsFollowUpResponse(workspace: WeeklyWorkspace, board: Log
       return (workspace.logisticsFollowUp?.exclusions || []).filter(item => !item.dismissed).map(item => discontinuedSkus.has(item.skuId)
         ? { ...item, reason: "단종 분류로 자동 제외", autoBlocked: true }
         : { ...item, reason: item.reason || "직접 제외" });
-    })(), proofs: workspace.logisticsFollowUp?.proofs || [] };
+    })(), proofs: workspace.logisticsFollowUp?.proofs || [],
+    discontinuedSkuIds: [...discontinuedSkuIdSet(workspace)].sort() };
+}
+/** 2026-12-08: 단종으로 분류된 SKU 모음(차단 목록 + 단종 업무). */
+export function discontinuedSkuIdSet(workspace: WeeklyWorkspace) {
+  return new Set([...(workspace.logisticsFollowUp?.blockedMarketingSkuIds || []), ...workspace.runs.filter(isDiscontinue).map(run => run.logisticsReceiptLine!.skuId)]);
 }
 function assertCurrent(workspace: WeeklyWorkspace, board: LogisticsReceiptBoard, token: unknown, collectedAt: unknown) {
   if (typeof token !== "string" || token !== logisticsFollowUpToken(workspace, board) || collectedAt !== board.collectedAt || workspace.logisticsReceipts?.collectedAt !== board.collectedAt) throw new Error("목록이 변경됐습니다. 새로고침 후 다시 확인해 주세요.");
@@ -85,7 +90,14 @@ function exactKeys(raw: unknown, allowEmpty = false): string[] {
 export function queueMarketing(workspace: WeeklyWorkspace, targets: LogisticsReceiptTarget[], board: LogisticsReceiptBoard, input: { token: unknown; expectedCollectedAt: unknown; lineKeys: unknown; excludedLineKeys?: unknown; confirmMarketing?: unknown }, at = now()) {
   assertCurrent(workspace, board, input.token, input.expectedCollectedAt);
   if (input.confirmMarketing !== true) throw new Error("초도 입고 후보 검토를 확인해 주세요.");
-  const selected = exactKeys(input.lineKeys, true); const excluded = input.excludedLineKeys === undefined ? [] : exactKeys(input.excludedLineKeys, true);
+  const requested = exactKeys(input.lineKeys, true); const excluded = input.excludedLineKeys === undefined ? [] : exactKeys(input.excludedLineKeys, true);
+  // 2026-12-08 사용자 요청: 단종 분류된 SKU가 체크에 섞여 있으면 전체가 막혀 생성할 수 없었다. 단종 SKU만 이번 입고분 제외로 돌리고 나머지는 진행한다(제외한 상품은 안내).
+  const discontinued = discontinuedSkuIdSet(workspace);
+  const boardLine = new Map(board.lines.map(row => [row.lineKey, row]));
+  const autoExcludedKeys = requested.filter(key => { const row = boardLine.get(key); return Boolean(row && row.kind === "marketing" && discontinued.has(row.skuId)); });
+  const selected = requested.filter(key => !autoExcludedKeys.includes(key));
+  for (const key of autoExcludedKeys) if (!excluded.includes(key)) excluded.push(key);
+  const autoExcluded = autoExcludedKeys.map(key => ({ skuId: boardLine.get(key)!.skuId, productName: boardLine.get(key)!.productName }));
   if (!selected.length && !excluded.length) throw new Error("선택 또는 제외할 초도 입고 후보를 확인해 주세요.");
   if (selected.some(key => excluded.includes(key))) throw new Error("선택과 제외 목록이 겹칩니다.");
   const activeExcluded = activeMarketingExclusionKeys(workspace);
@@ -111,7 +123,7 @@ export function queueMarketing(workspace: WeeklyWorkspace, targets: LogisticsRec
     const rowOf = (key: string) => (candidates.get(key) || reviewRows.get(key))!;
     workspace.logisticsFollowUp = { ...workspace.logisticsFollowUp, exclusions: [...history, ...excluded.map(key => ({ lineKey: key, sourceFingerprint: receiptSourceFingerprint(rowOf(key)), skuId: rowOf(key).skuId, at, dismissed: true }))] };
   }
-  return logisticsFollowUpResponse(workspace, board);
+  return { ...logisticsFollowUpResponse(workspace, board), autoExcluded };
 }
 export function setMarketingExclusion(workspace: WeeklyWorkspace, board: LogisticsReceiptBoard, input: { token: unknown; expectedCollectedAt: unknown; lineKeys: unknown }, restore: boolean, at = now()) {
   assertCurrent(workspace, board, input.token, input.expectedCollectedAt); const keys = exactKeys(input.lineKeys); const rows = allSourceLines(board);

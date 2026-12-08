@@ -71,7 +71,7 @@ export function reserveLogisticsReceiptRoute(workspace: WeeklyWorkspace, targets
   const line = board.lines.find(item => item.lineKey === input.lineKey);
   if (!line || !["ready", "review"].includes(line.state)) throw new Error("현재 처리할 수 있는 마감 상품이 아닙니다.");
   if (input.decision === "marketing") {
-    if (workspace.logisticsFollowUp?.blockedMarketingSkuIds?.includes(line.skuId)) throw new Error("단종 분류된 SKU는 쿠폰·광고 후보로 다시 보낼 수 없습니다.");
+    if (workspace.logisticsFollowUp?.blockedMarketingSkuIds?.includes(line.skuId)) throw new Error(`단종 분류된 SKU는 쿠폰·광고 후보로 다시 보낼 수 없습니다. (SKU ${line.skuId} ${line.productName})`);
     if (!line.firstArrivalCandidate || !input.confirmMarketing) throw new Error("누적 입고·기존 쿠폰/광고를 확인한 후보만 보내 주세요.");
     // 2026-10-11: 재입고 때 다시 마케팅할 수 있도록, 쿠폰 등록을 마친(또는 완료된) 이전 마케팅은 겹침으로 보지 않는다.
     const other = Object.entries(workspace.logisticsReceiptRoutes || {}).find(([key, route]) => {
