@@ -7,7 +7,7 @@ import { wmsColors } from "@/lib/wms/ui-tokens";
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { resolveDisplayNameAndOption } from "@/lib/wms/display-name";
 import type { ProductCatalogItem } from "@/lib/wms/product-catalog";
-import { MAX_SELECTED_PHOTOS, clearPhotoSearch, connectPhotoFolder, FOLDER_TIER_LABELS, loadPhotoSearch, loadSavedThumbnail, saveThumbnail, openPhotoFolders, openModelFolderDirect, openSavedPhotos, photoFolderName, photoFolderReady, savePhotoSearch, searchPhotoFolder, savePreparedPhotos, type FolderTier, type LocalPhoto } from "@/lib/image-search/browser-folder";
+import { MAX_SELECTED_PHOTOS, clearPhotoSearch, connectPhotoFolder, FOLDER_TIER_LABELS, loadPhotoSearch, loadSavedThumbnail, saveThumbnail, openPhotoFolders, openModelFolderDirect, openSavedPhotos, photoFolderName, photoFolderReady, savePhotoSearch, searchPhotoFolder, savePreparedPhotos, photoScanIssues, type FolderTier, type LocalPhoto } from "@/lib/image-search/browser-folder";
 import { finishWaitingFolder, modelsInFolderName } from "@/lib/image-search/browser-folder";
 import { ensureReadWritePermission, loadDirectoryHandle } from "@/lib/product-db/idb";
 import { findNewProductFolders, loadWaitingFolders, openNewProductFolder, readProductInfoText, refreshWaitingFolders, type NewProductFolder, type WaitingFolders } from "@/lib/image-search/browser-folder";
@@ -1565,9 +1565,11 @@ export default function ProductCatalogPage() {
                 // 2026-11-17 모델명 폴더(예: we00486) 안의 사진은 종류와 상관없이 맨 앞 칸에 폴더 모양 그대로 보여준다.
                 // 하위 폴더(보정원본 등)는 줄을 누르면 펼쳐지고, 그 안에 또 하위 폴더가 있어도 같은 방식이다.
                 const modelRoots = new Map<string, FolderNode>();
+                // 2026-12-08 파일명이 모델명과 같은 사진(wb00267.jpg)은 크기를 못 읽어 일반 사진으로 분류돼도 맨 위 상세페이지 후보 구역에 함께 보인다.
+                const isTopHit = (hit: PhotoHit) => hit.identity.kind === "detail" || hit.fileName.replace(/\.[^.]+$/, "").toLowerCase() === group.modelName.trim().toLowerCase();
                 for (const entry of visibleHits) {
                   // 2026-11-30 상세페이지 사진은 폴더 줄에 넣지 않는다(다른 경로의 같은 이름 폴더에 있어도 그 폴더 사진이 아니다). 위쪽 상세페이지 묶음에서 보인다.
-                  if (entry.hit.identity.kind === "detail") continue;
+                  if (isTopHit(entry.hit)) continue;
                   const placed = modelFolderOf(entry.hit.id, group.modelName);
                   if (!placed) continue;
                   let root = modelRoots.get(placed.folderId);
@@ -1591,9 +1593,9 @@ export default function ProductCatalogPage() {
                 };
                 const shownInNode = (node: FolderNode, isRoot: boolean): { hit: PhotoHit; index: number }[] => !folderOpen(node, isRoot) ? [] : [...sortedChildren(node).flatMap(child => shownInNode(child, false)), ...[...node.photos].sort(byName)];
                 const modelShown = [...modelRoots.values()].flatMap(root => shownInNode(root, true));
-                const tierHits = (tier: PhotoTier) => visibleHits.filter(({ hit }) => !modelIds.has(hit.id) && photoTier(hit.identity.kind) === tier);
+                const tierHits = (tier: PhotoTier) => visibleHits.filter(({ hit }) => !modelIds.has(hit.id) && !isTopHit(hit) && photoTier(hit.identity.kind) === tier);
                 // 2026-12-08 상세페이지 후보는 맨 위 전용 구역에 따로 모은다(폴더 줄·60장 제한에 밀려 안 보이던 문제). 아래 묶음에서는 뺀다.
-                const detailTopHits = visibleHits.filter(({ hit }) => hit.identity.kind === "detail");
+                const detailTopHits = visibleHits.filter(({ hit }) => isTopHit(hit));
                 const primaryHits = tierHits("primary").filter(({ hit }) => hit.identity.kind !== "detail");
                 const editedHits = tierHits("edited");
                 const originalHits = tierHits("original");
@@ -1728,7 +1730,17 @@ export default function ProductCatalogPage() {
                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{detailTopHits.map(item => <div key={item.hit.id} style={{ display: "flex", flexDirection: "column", alignItems: "stretch" }}>{renderHit(item)}<div style={{ fontSize: 11, color: wmsColors.muted, textAlign: "center" }}>{item.hit.identity.width}×{item.hit.identity.height} · {(item.hit.file.size / 1048576).toFixed(1)}MB</div></div>)}</div>
                      </div>}
                      {(() => {
-                       const totalPhotos = visibleHits.filter(({ hit }) => hit.identity.kind !== "detail").length;
+                       const key = group.modelName.trim().toLowerCase();
+                       const issues = key ? photoScanIssues.filter(item => item.id.toLowerCase().includes(key)) : [];
+                       if (!issues.length) return null;
+                       return <div data-no-drag role="status" style={{ flexBasis: "100%", boxSizing: "border-box", border: "1px solid #d9822b", borderRadius: 8, background: "#fff8ef", padding: "6px 10px", fontSize: 12, color: "#7a3d00" }}>
+                         <b>읽지 못했거나 중복으로 빠진 파일 {issues.length}개</b>
+                         {issues.slice(0, 10).map(item => <div key={item.id} style={{ overflowWrap: "anywhere" }}>· {item.id.split("/").slice(-3).join("/")} — {item.reason}</div>)}
+                         {issues.length > 10 && <div>외 {issues.length - 10}개</div>}
+                       </div>;
+                     })()}
+                     {(() => {
+                       const totalPhotos = visibleHits.filter(({ hit }) => !isTopHit(hit)).length;
                        const shownPhotos = Math.min(shownLimit, shownFlat.length);
                        const closedPhotos = totalPhotos - shownFlat.length;
                        const cutPhotos = Math.max(shownFlat.length - shownLimit, 0);

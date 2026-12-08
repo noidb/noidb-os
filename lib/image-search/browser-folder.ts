@@ -94,6 +94,19 @@ function duplicateKey(file: File) {
 }
 
 const MAX_PHOTOS = 400;
+
+/**
+ * 2026-12-08 사진 폴더를 읽다가 목록에서 빠진 파일(읽기 실패·같은 이름+같은 크기 중복본)을 기록해 화면에 보여 준다.
+ * 조용히 빠져서 "파일이 있는데 안 보이는" 문제를 찾기 위한 것이다.
+ */
+export type PhotoScanIssue = { id: string; reason: string };
+export const photoScanIssues: PhotoScanIssue[] = [];
+function noteScanIssue(id: string, reason: string) {
+  if (photoScanIssues.some(item => item.id === id)) return;
+  photoScanIssues.push({ id, reason });
+  if (photoScanIssues.length > 300) photoScanIssues.shift();
+  console.warn(`[사진선택] ${reason}: ${id}`);
+}
 /** 등록 도우미로 한 번에 넘길 수 있는 선택 사진 수(옵션이 많은 상품까지 고려해 20장). */
 export const MAX_SELECTED_PHOTOS = 20;
 /** 다른 모델번호(예: wb011625, mn0009)가 이름에 들어간 폴더 — 맨 뒤로 보낸다. */
@@ -125,8 +138,9 @@ export async function openPhotoFolders(folderPaths: string[], modelKeys: string[
   let grouped = false;
   async function add(entry: any, id: string, name: string) {
     if (existing.length + found.length >= MAX_PHOTOS || !IMAGE_FILE.test(name) || existingIds.has(id)) return;
-    const file = await entry.getFile() as File;
-    if (seen.has(duplicateKey(file))) return;
+    let file: File;
+    try { file = await entry.getFile() as File; } catch { noteScanIssue(id, "파일을 읽지 못함"); return; }
+    if (seen.has(duplicateKey(file))) { noteScanIssue(id, "같은 이름·같은 크기 파일이 이미 있어 제외(중복본)"); return; }
     seen.add(duplicateKey(file));
     found.push({ id, name, file, matchedBy: [label] });
   }
@@ -215,8 +229,9 @@ export async function openModelFolderDirect(modelNames: string[], existing: Loca
       const id = `${prefix}/${name}`;
       if (entry.kind === "directory") { await collect(entry, id); continue; }
       if (!IMAGE_FILE.test(name) || existingIds.has(id)) continue;
-      const file = await entry.getFile() as File;
-      if (seen.has(duplicateKey(file))) continue;
+      let file: File;
+      try { file = await entry.getFile() as File; } catch { noteScanIssue(id, "파일을 읽지 못함"); continue; }
+      if (seen.has(duplicateKey(file))) { noteScanIssue(id, "같은 이름·같은 크기 파일이 이미 있어 제외(중복본)"); continue; }
       seen.add(duplicateKey(file));
       found.push({ id, name, file, matchedBy: [label] });
     }
@@ -576,12 +591,12 @@ async function searchTreeIndex(root: FileSystemDirectoryHandle, index: TreeIndex
         const dir = await dirFor(segments.slice(1, -1));
         const file = await (await dir.getFileHandle(segments[segments.length - 1])).getFile();
         return { id: candidate.id, name: file.name, file, matchedBy: candidate.matchedBy } as LocalPhoto;
-      } catch { return null; }
+      } catch { noteScanIssue(candidate.id, "파일을 읽지 못함"); return null; }
     }));
     for (const photo of opened) {
       if (!photo || existing.length + found.length >= MAX_PHOTOS) continue;
       const key = duplicateKey(photo.file);
-      if (seen.has(key)) continue;
+      if (seen.has(key)) { noteScanIssue(photo.id, "같은 이름·같은 크기 파일이 이미 있어 제외(중복본)"); continue; }
       seen.add(key);
       found.push(photo);
     }
