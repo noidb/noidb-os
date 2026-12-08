@@ -34,7 +34,10 @@ async function dimensions(file: File): Promise<[number, number]> {
     const view = new DataView(bytes.buffer);
     return [view.getUint32(16), view.getUint32(20)];
   }
-  return jpegDimensions(bytes) || [0, 0];
+  // 2026-12-08 EXIF·미리보기가 큰 JPEG는 크기 정보가 앞 256KB 밖에 있을 수 있어, 못 읽으면 앞 4MB까지 다시 읽는다.
+  const first = jpegDimensions(bytes);
+  if (first || file.size <= 262144) return first || [0, 0];
+  return jpegDimensions(new Uint8Array(await file.slice(0, 4194304).arrayBuffer())) || [0, 0];
 }
 
 function browserDimensions(file: File): Promise<[number, number]> {
@@ -62,7 +65,7 @@ export async function identifyPhoto(id: string, file: File): Promise<PhotoIdenti
   const detailName = /상세|detail/i.test(baseName) || /(^|[_\-\s])end$/i.test(baseName) || /^[a-z]{2}\d{5,}[a-z]{0,3}$/i.test(baseName);
   const detail = /상세|detail/i.test(id)
     || (width > 0 && ((height >= 1200 && height / width >= 3) || (height >= 1500 && height / width >= 2.5) || (height >= 800 && height / width >= 4) || (detailName && height >= 1000 && height / width >= 2)))
-    || ((!width || !height) && detailName && file.size >= 2 * 1024 * 1024);
+    || ((!width || !height) && detailName && file.size >= 1024 * 1024);
   // 1000 폴더: 보정원본을 1000×1000으로 편집해 둔 사진. 상세페이지 다음으로 우선한다.
   const in1000Folder = /(^|\/)1000(x1000|px)?\//.test(normalized);
   const evoto = normalized.includes("evoto");
