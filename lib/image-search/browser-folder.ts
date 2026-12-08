@@ -547,6 +547,14 @@ async function searchTreeIndex(root: FileSystemDirectoryHandle, index: TreeIndex
     for (const id of index.files) if (id.startsWith(prefix) && !ids.has(id) && !directIds.has(id)) candidates.push({ id, matchedBy: [SAME_MODEL_PARENT_LABEL] });
   }
 
+  // 2026-12-08 사진 400장 한도에 걸려 뒤쪽 파일이 잘리지 않게, 상세페이지로 보이는 이름("모델명.jpg"·"_end"·"상세")을 먼저 연다.
+  const wantedNames = new Set(searchTerms.map(term => term.trim().toLowerCase()).filter(Boolean));
+  const detailFirst = (id: string) => {
+    const base = (id.split("/").pop() || "").replace(/\.[^.]+$/, "").toLowerCase();
+    return wantedNames.has(base) || /상세|detail/.test(base) || /(^|[_\-\s])end$/.test(base) ? 0 : 1;
+  };
+  candidates.sort((a, b) => detailFirst(a.id) - detailFirst(b.id));
+
   // 후보 경로를 실제 파일로 연다(8개씩 동시에). 사라진 파일은 건너뛰고, 이름·크기가 같은 중복 저장본은 하나만 남긴다.
   const found: LocalPhoto[] = [];
   // 같은 폴더를 매번 맨 위에서부터 다시 찾아 들어가지 않게 폴더 핸들을 기억한다.

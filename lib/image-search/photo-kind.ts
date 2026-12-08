@@ -56,7 +56,13 @@ export async function identifyPhoto(id: string, file: File): Promise<PhotoIdenti
   // 2026-12-08 파일 앞부분(256KB)에서 크기를 못 읽은 큰 JPEG(EXIF가 큰 경우 등)는 브라우저로 직접 크기를 읽는다. 그래서 긴 상세페이지가 일반 사진으로 빠지던 문제를 막는다.
   if (!width || !height) [width, height] = await browserDimensions(file);
   // 세로가 가로의 2.5배 이상이고 1500px 이상이면 상세페이지 후보(일반 사진은 보통 1.5배 이하).
-  const detail = /상세|detail/i.test(id) || (width > 0 && ((height >= 1200 && height / width >= 3) || (height >= 1500 && height / width >= 2.5)));
+  // 2026-12-08 상세페이지는 대개 "모델명.jpg"·"SKU.jpg"·"…_end.jpg"·"…상세.jpg"로 저장된다. 이런 이름이면 기준을 낮추고(세로가 가로의 2배 이상·1000px 이상),
+  // 크기를 못 읽은 큰 파일(2MB 이상)도 후보로 둔다. 아주 가늘고 긴 이미지(가로의 4배 이상·800px 이상)는 이름과 상관없이 후보다.
+  const baseName = (id.split("/").pop() || "").replace(/\.[^.]+$/, "");
+  const detailName = /상세|detail/i.test(baseName) || /(^|[_\-\s])end$/i.test(baseName) || /^[a-z]{2}\d{5,}[a-z]{0,3}$/i.test(baseName);
+  const detail = /상세|detail/i.test(id)
+    || (width > 0 && ((height >= 1200 && height / width >= 3) || (height >= 1500 && height / width >= 2.5) || (height >= 800 && height / width >= 4) || (detailName && height >= 1000 && height / width >= 2)))
+    || ((!width || !height) && detailName && file.size >= 2 * 1024 * 1024);
   // 1000 폴더: 보정원본을 1000×1000으로 편집해 둔 사진. 상세페이지 다음으로 우선한다.
   const in1000Folder = /(^|\/)1000(x1000|px)?\//.test(normalized);
   const evoto = normalized.includes("evoto");

@@ -1618,7 +1618,7 @@ export default function ProductCatalogPage() {
                   <div key={`tier-${tier}`} data-no-drag style={{ flexBasis: "100%", display: "flex", gap: 8, alignItems: "stretch" }}>
                     <button type="button" onClick={() => setOpenTiers(current => ({ ...current, [`${group.key}|${tier}`]: !tierOpen(tier) }))}
                       style={{ flex: 1, textAlign: "left", minHeight: 30, padding: "6px 10px", border: "1px solid #d8d3cc", borderRadius: 8, background: "#f4f1ec", color: "#4b4744", fontWeight: 700, fontSize: 12, cursor: "pointer" }}>
-                      {foldArrow(tierOpen(tier))}{label} · {count}장
+                      {foldArrow(tierOpen(tier))}{label} · {!tierOpen(tier) ? `접힘 · 전체 ${count}장` : (() => { const shown = (tier === "edited" ? editedSlice : originalSlice).length; return shown < count ? `표시 ${shown}장/전체 ${count}장` : `전체 ${count}장 모두 표시`; })()}
                     </button>
                     <button type="button" className="softSageButton" onClick={() => selectTierPhotos(group.modelName, tier, true)} title="이 폴더 사진을 선택합니다(전체 최대 20장)" style={{ minHeight: 30, padding: "0 12px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" }}>이 폴더 전체 선택</button>
                     <button type="button" className="softBeigeButton" onClick={() => selectTierPhotos(group.modelName, tier, false)} title="이 폴더 사진의 선택을 모두 풉니다" style={{ minHeight: 30, padding: "0 12px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" }}>이 폴더 전체 해제</button>
@@ -1635,7 +1635,7 @@ export default function ProductCatalogPage() {
                     <div key={`folder-${node.id}`} data-no-drag style={{ flexBasis: "100%", display: "flex", gap: 8, alignItems: "stretch" }}>
                       <button type="button" onClick={() => setOpenTiers(current => ({ ...current, [`${group.key}|folder|${node.id}`]: !open }))}
                         style={{ flex: 1, textAlign: "left", minHeight: 30, padding: "6px 10px", border: `1px solid ${isRoot ? "#b9cbbc" : "#d8d3cc"}`, borderRadius: 8, background: isRoot ? "#e3ede6" : "#f4f1ec", color: isRoot ? "#3f574b" : "#4b4744", fontWeight: 700, fontSize: 12, cursor: "pointer" }}>
-                        {foldArrow(open)}{isRoot ? `모델명 폴더 · ${node.name}` : node.name} · {ids.size}장
+                        {foldArrow(open)}{isRoot ? `모델명 폴더 · ${node.name}` : node.name} · {!open ? `접힘 · 전체 ${ids.size}장` : (() => { const shown = node.photos.filter(({ hit }) => limited.has(hit.id)).length; return shown < ids.size ? `표시 ${shown}장/전체 ${ids.size}장 (나머지 ${ids.size - shown}장은 아래 더 보기)` : `전체 ${ids.size}장 모두 표시`; })()}
                       </button>
                       {direct && <button type="button" className="softBeigeButton" onClick={() => void openPhotoFolderOf(group.modelName, direct.hit.id)} title="이 폴더를 이 PC 탐색기로 엽니다." style={small}>이 폴더 열기</button>}
                       <button type="button" className="softSageButton" onClick={() => selectPhotosWhere(group.modelName, photo => ids.has(photo.id), true)} title="이 폴더 사진을 선택합니다(전체 최대 20장)" style={small}>이 폴더 전체 선택</button>
@@ -1727,6 +1727,18 @@ export default function ProductCatalogPage() {
                        <div style={{ fontSize: 12, fontWeight: 800, color: "#7a5a2b", marginBottom: 6 }}>상세페이지 후보 · {detailTopHits.length}장 <span style={{ fontWeight: 500 }}>(세로로 아주 긴 이미지를 자동으로 모았습니다. 사진을 누르면 크게 봅니다)</span></div>
                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{detailTopHits.map(item => <div key={item.hit.id} style={{ display: "flex", flexDirection: "column", alignItems: "stretch" }}>{renderHit(item)}<div style={{ fontSize: 11, color: wmsColors.muted, textAlign: "center" }}>{item.hit.identity.width}×{item.hit.identity.height} · {(item.hit.file.size / 1048576).toFixed(1)}MB</div></div>)}</div>
                      </div>}
+                     {(() => {
+                       const totalPhotos = visibleHits.filter(({ hit }) => hit.identity.kind !== "detail").length;
+                       const shownPhotos = Math.min(shownLimit, shownFlat.length);
+                       const closedPhotos = totalPhotos - shownFlat.length;
+                       const cutPhotos = Math.max(shownFlat.length - shownLimit, 0);
+                       if (cutPhotos <= 0 && closedPhotos <= 0 && photos.hits.length < 400) return null;
+                       return <div data-no-drag role="status" style={{ flexBasis: "100%", boxSizing: "border-box", border: "2px solid #d9822b", borderRadius: 8, background: "#fff1df", padding: "8px 12px", fontSize: 13, fontWeight: 800, color: "#7a3d00", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                         <span>{cutPhotos > 0 ? `⚠ 총 ${totalPhotos}장 중 ${shownPhotos}장만 표시 중 (${cutPhotos}장이 가려져 있습니다)` : `총 ${totalPhotos}장 중 ${shownPhotos}장 표시 중`}{closedPhotos > 0 ? ` · 접힌 폴더에 ${closedPhotos}장 더 있음(폴더 줄을 누르면 펼쳐집니다)` : ""}{photos.hits.length >= 400 ? " · 사진 찾기 한도(400장)에 도달해 그보다 뒤의 사진은 찾지 못했을 수 있습니다" : ""}</span>
+                         {cutPhotos > 0 && <button type="button" onClick={() => setShownCounts(current => ({ ...current, [group.modelName]: shownLimit + THUMBNAIL_PAGE }))} style={{ border: "1px solid #d9822b", borderRadius: 8, background: "#fff", padding: "6px 12px", cursor: "pointer", fontWeight: 700, fontSize: 12 }}>더 보기 (다음 {Math.min(THUMBNAIL_PAGE, cutPhotos)}장)</button>}
+                         {cutPhotos > 0 && <button type="button" onClick={() => setShownCounts(current => ({ ...current, [group.modelName]: shownFlat.length }))} style={{ border: "1px solid #d9822b", borderRadius: 8, background: "#d9822b", color: "#fff", padding: "6px 12px", cursor: "pointer", fontWeight: 700, fontSize: 12 }}>전체 보기 ({totalPhotos}장)</button>}
+                       </div>;
+                     })()}
                      {[...modelRoots.values()].flatMap(root => renderNode(root, true))}
                      {modelRoots.size > 0 && primarySlice.length + editedHits.length + originalHits.length > 0 && <div style={{ flexBasis: "100%", fontSize: 12, fontWeight: 700, color: wmsColors.muted }}>그 외 폴더 사진 · 사진 아래 폴더 이름을 누르면 그 폴더가 열립니다</div>}
                      {primarySlice.map(item => renderHit(item))}
@@ -1735,7 +1747,8 @@ export default function ProductCatalogPage() {
                      {originalHits.length > 0 && tierHeader("original", "원본 폴더 (폴더 바깥·보정원본)", originalHits.length)}
                      {tierOpen("original") && originalSlice.map(item => renderHit(item))}
                      {shownFlat.length > shownLimit && <button type="button" onClick={() => setShownCounts(current => ({ ...current, [group.modelName]: shownLimit + THUMBNAIL_PAGE }))} style={{ alignSelf: "center", border: `1px solid ${wmsColors.border}`, borderRadius: 8, background: "#fff", padding: "10px 14px", cursor: "pointer", fontWeight: 700, color: wmsColors.ink }}>사진 {Math.min(THUMBNAIL_PAGE, shownFlat.length - shownLimit)}장 더 표시 ({shownFlat.length - shownLimit}장 남음)</button>}
-                    {photos.hits.length >= 400 && <p>사진이 많아 처음 400장만 표시합니다. 필요한 사진이 없으면 연결표의 사진폴더 지정을 고쳐야 하니 알려주세요.</p>}
+                     {shownFlat.length > shownLimit && <button type="button" onClick={() => setShownCounts(current => ({ ...current, [group.modelName]: shownFlat.length }))} style={{ alignSelf: "center", border: "1px solid #d9822b", borderRadius: 8, background: "#d9822b", color: "#fff", padding: "10px 14px", cursor: "pointer", fontWeight: 700 }}>전체 보기 ({shownFlat.length - shownLimit}장 모두)</button>}
+                    {photos.hits.length >= 400 && <p style={{ color: "#7a3d00", fontWeight: 700 }}>⚠ 사진이 많아 처음 400장만 찾았습니다. 필요한 사진이 없으면 연결표의 사진폴더 지정을 고쳐야 하니 알려주세요.</p>}
                   </div>}
                   {photos?.note && <div style={{ color: wmsColors.ink, fontSize: 12, marginTop: 7 }}>{photos.note}</div>}
                   {photos && !photos.error && nextPhotoLevel(photos) > 0 && <div style={{ marginTop: 8 }}><button type="button" onClick={() => photos.loading ? stopPhotoSearch(group.modelName) : void expandPhotos(first, group.items)} title={photos.loading ? "지금까지 찾은 사진은 그대로 두고 검색을 멈춥니다." : undefined} style={{ border: `1px solid ${wmsColors.slate}`, borderRadius: 8, background: "#fff", padding: "8px 12px", cursor: "pointer", fontWeight: 700, fontSize: 13, color: wmsColors.slate }}>{photos.loading ? "사진 찾는 중… (누르면 검색 멈춤)" : `${LEVEL_BUTTON_LABELS[nextPhotoLevel(photos)]} →`}</button></div>}
@@ -2297,8 +2310,20 @@ function Thumbnail({ photoId, file, alt, onBroken }: { photoId: string; file: Fi
   const [url, setUrl] = useState(() => thumbnailCache.get(photoId) || "");
   const [fallback, setFallback] = useState(0);
   const [broken, setBroken] = useState(false);
+  // 2026-12-08 화면 근처에 온 사진만 미리보기를 만든다(전체 보기로 수백 장을 펼쳐도 느려지지 않게).
+  const holder = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(() => thumbnailCache.has(photoId) || typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (near) return;
+    const node = holder.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) { setNear(true); observer.disconnect(); } }, { rootMargin: "800px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [near]);
   useEffect(() => {
     if (thumbnailCache.has(photoId)) { setUrl(thumbnailCache.get(photoId)!); return; }
+    if (!near) return;
     let alive = true;
     void thumbnailBlob(photoId, file, () => alive)
       .then(blob => {
@@ -2308,9 +2333,9 @@ function Thumbnail({ photoId, file, alt, onBroken }: { photoId: string; file: Fi
       })
       .catch(() => { if (alive) setUrl(URL.createObjectURL(file)); });
     return () => { alive = false; };
-  }, [photoId, file]);
+  }, [photoId, file, near]);
   if (broken) return <div style={{ width: 100, height: 100, display: "flex", alignItems: "center", justifyContent: "center", background: wmsColors.surface, color: wmsColors.warnText, fontSize: 11 }}>미리보기 오류</div>;
-  if (!url) return <div style={{ width: 100, height: 100, display: "flex", alignItems: "center", justifyContent: "center", background: wmsColors.surface, color: wmsColors.muted, fontSize: 11 }}>불러오는 중…</div>;
+  if (!url) return <div ref={holder} style={{ width: 100, height: 100, display: "flex", alignItems: "center", justifyContent: "center", background: wmsColors.surface, color: wmsColors.muted, fontSize: 11 }}>불러오는 중…</div>;
   // eslint-disable-next-line @next/next/no-img-element
   // 2026-10-23: draggable={false} — 선택된 사진 위에서 끌기를 시작해도 브라우저 기본 '이미지 끌기'가 가로채지 않게 한다(드래그 해제용).
   return <img src={url} alt={alt} draggable={false} onError={() => {
