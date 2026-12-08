@@ -7,7 +7,7 @@ import { wmsColors } from "@/lib/wms/ui-tokens";
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { resolveDisplayNameAndOption } from "@/lib/wms/display-name";
 import type { ProductCatalogItem } from "@/lib/wms/product-catalog";
-import { MAX_SELECTED_PHOTOS, clearPhotoSearch, connectPhotoFolder, FOLDER_TIER_LABELS, loadPhotoSearch, loadSavedThumbnail, saveThumbnail, openPhotoFolders, openModelFolderDirect, openSavedPhotos, photoFolderName, photoFolderReady, savePhotoSearch, searchPhotoFolder, savePreparedPhotos, photoScanIssues, type FolderTier, type LocalPhoto } from "@/lib/image-search/browser-folder";
+import { MAX_SELECTED_PHOTOS, clearPhotoSearch, connectPhotoFolder, FOLDER_TIER_LABELS, loadPhotoSearch, loadSavedThumbnail, saveThumbnail, openPhotoFolders, openModelFolderDirect, openSavedPhotos, photoFolderName, photoFolderReady, savePhotoSearch, searchPhotoFolder, savePreparedPhotos, photoScanIssues, inspectPhotoFolders, type FolderInspectRow, type FolderTier, type LocalPhoto } from "@/lib/image-search/browser-folder";
 import { finishWaitingFolder, modelsInFolderName } from "@/lib/image-search/browser-folder";
 import { ensureReadWritePermission, loadDirectoryHandle } from "@/lib/product-db/idb";
 import { findNewProductFolders, loadWaitingFolders, openNewProductFolder, readProductInfoText, refreshWaitingFolders, type NewProductFolder, type WaitingFolders } from "@/lib/image-search/browser-folder";
@@ -475,6 +475,7 @@ export default function ProductCatalogPage() {
   // 2026-10-23 사진 드래그 선택: 끌고 있는 네모 영역(화면 좌표)과 20장 초과 안내.
   const [dragBox, setDragBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const [dragNotice, setDragNotice] = useState("");
+  const [folderDiag, setFolderDiag] = useState<Record<string, { loading: boolean; rows: FolderInspectRow[]; error?: string }>>({});
   const [showHiddenPhotos, setShowHiddenPhotos] = useState<Record<string, boolean>>({});
   const savedSearchJson = useRef<Record<string, string>>({});
 
@@ -1729,6 +1730,34 @@ export default function ProductCatalogPage() {
                        <div style={{ fontSize: 12, fontWeight: 800, color: "#7a5a2b", marginBottom: 6 }}>상세페이지 후보 · {detailTopHits.length}장 <span style={{ fontWeight: 500 }}>(세로로 아주 긴 이미지를 자동으로 모았습니다. 사진을 누르면 크게 봅니다)</span></div>
                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{detailTopHits.map(item => <div key={item.hit.id} style={{ display: "flex", flexDirection: "column", alignItems: "stretch" }}>{renderHit(item)}<div style={{ fontSize: 11, color: wmsColors.muted, textAlign: "center" }}>{item.hit.identity.width}×{item.hit.identity.height} · {(item.hit.file.size / 1048576).toFixed(1)}MB</div></div>)}</div>
                      </div>}
+                     <div data-no-drag style={{ flexBasis: "100%" }}>
+                       <button type="button" className="softBeigeButton" disabled={folderDiag[group.modelName]?.loading} title="이 모델 폴더와 하위 폴더의 실제 파일을 전부 나열하고, 사진 목록에서 빠진 파일의 이유를 보여 줍니다." style={{ minHeight: 30, padding: "0 12px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer" }}
+                         onClick={async () => {
+                           setFolderDiag(current => ({ ...current, [group.modelName]: { loading: true, rows: [] } }));
+                           try {
+                             const folderIds = [...modelRoots.keys()];
+                             if (!folderIds.length) throw new Error("이 모델의 폴더를 찾지 못했습니다.");
+                             const rows = await inspectPhotoFolders(folderIds, photos.hits.map(hit => ({ id: hit.id, name: hit.fileName, size: hit.file.size })));
+                             setFolderDiag(current => ({ ...current, [group.modelName]: { loading: false, rows } }));
+                           } catch (error) {
+                             setFolderDiag(current => ({ ...current, [group.modelName]: { loading: false, rows: [], error: error instanceof Error ? error.message : "폴더를 열지 못했습니다." } }));
+                           }
+                         }}>{folderDiag[group.modelName]?.loading ? "폴더 읽는 중…" : "폴더 파일 전부 보기"}</button>
+                       {folderDiag[group.modelName] && !folderDiag[group.modelName].loading && (() => {
+                         const diag = folderDiag[group.modelName];
+                         if (diag.error) return <div style={{ marginTop: 6, fontSize: 12, color: wmsColors.warnText }}>{diag.error}</div>;
+                         const files = diag.rows.filter(row => row.kind === "file");
+                         const missing = files.filter(row => row.state === "excluded");
+                         return <div style={{ marginTop: 6, border: `1px solid ${wmsColors.border}`, borderRadius: 8, background: "#fff", padding: "6px 10px", fontSize: 12 }}>
+                           <div style={{ fontWeight: 800 }}>실제 파일 {files.length}개 중 사진 목록에 없는 파일 {missing.length}개 (아래 빨간 줄)</div>
+                           <div style={{ maxHeight: 360, overflow: "auto", marginTop: 4 }}>
+                             {diag.rows.map(row => <div key={row.path} style={{ overflowWrap: "anywhere", padding: "2px 0", color: row.state === "excluded" ? "#a1342a" : row.kind === "folder" ? wmsColors.muted : wmsColors.ink, fontWeight: row.state === "excluded" ? 700 : 400 }}>
+                               {row.kind === "folder" ? "📁 " : ""}{row.path.split("/").slice(-4).join("/")}{row.kind === "file" ? ` · ${row.size >= 0 ? `${row.size.toLocaleString()}바이트(${(row.size / 1048576).toFixed(1)}MB)` : "크기 읽기 실패"}` : ""} — {row.reason}
+                             </div>)}
+                           </div>
+                         </div>;
+                       })()}
+                     </div>
                      {(() => {
                        const key = group.modelName.trim().toLowerCase();
                        const issues = key ? photoScanIssues.filter(item => item.id.toLowerCase().includes(key)) : [];

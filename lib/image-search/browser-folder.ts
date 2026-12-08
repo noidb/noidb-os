@@ -932,3 +932,48 @@ export async function finishWaitingFolder(folderPath: string, dbRoot: FileSystem
   await (parent as any).removeEntry(name, { recursive: true });
   return { targets, fileCount: files.length };
 }
+
+
+/**
+ * 2026-12-08 진단: 모델 폴더와 그 하위 폴더를 지금 직접 열어 모든 항목을 나열하고, 사진 목록에 들어온 파일과 못 들어온 파일(이유 포함)을 구분한다.
+ * folderIds = 화면에 잡힌 모델 폴더 경로(연결 폴더 이름으로 시작), listed = 사진 목록에 있는 파일 경로.
+ */
+export type FolderInspectRow = { path: string; kind: "folder" | "file"; size: number; state: "listed" | "excluded" | "folder"; reason: string };
+export async function inspectPhotoFolders(folderIds: string[], listed: { id: string; name: string; size: number }[]): Promise<FolderInspectRow[]> {
+  const root = await connectedRoot();
+  const rows: FolderInspectRow[] = [];
+  const listedIds = new Set(listed.map(item => item.id));
+  const listedKeys = new Set(listed.map(item => `${item.name.toLowerCase()}|${item.size}`));
+  const walk = async (dir: FileSystemDirectoryHandle, id: string, depth: number) => {
+    const entries: [string, any][] = [];
+    for await (const pair of (dir as any).entries()) entries.push(pair);
+    entries.sort((a, b) => a[0].localeCompare(b[0], "ko", { numeric: true }));
+    for (const [name, entry] of entries) {
+      if (rows.length >= 3000) return;
+      const path = `${id}/${name}`;
+      const odd = name !== name.normalize("NFC") ? " · 이름이 NFD(분리형) 글자" : /^\s|\s$/.test(name) ? " · 이름 앞뒤에 공백" : "";
+      if (entry.kind === "directory") {
+        rows.push({ path, kind: "folder", size: 0, state: "folder", reason: `폴더${odd}` });
+        if (depth < 6) await walk(entry, path, depth + 1);
+        continue;
+      }
+      let size = -1;
+      let readError = "";
+      try { size = (await entry.getFile() as File).size; } catch (error) { readError = (error as Error)?.name || "읽기 실패"; }
+      if (listedIds.has(path)) { rows.push({ path, kind: "file", size, state: "listed", reason: `목록에 있음${odd}` }); continue; }
+      const reason = name.startsWith(".") ? "숨김 파일(이름이 .으로 시작)"
+        : !IMAGE_FILE.test(name) ? `사진 확장자가 아님(.jpg .jpeg .png .webp만 읽음)`
+        : readError ? `파일을 열지 못함(${readError})`
+        : listedKeys.has(`${name.toLowerCase()}|${size}`) ? "같은 이름·같은 크기 파일이 이미 있어 중복으로 제외"
+        : "사진인데 목록에 없음(경로 목록이 오래됐거나 검색 한도 때문일 수 있음)";
+      rows.push({ path, kind: "file", size, state: "excluded", reason: reason + odd });
+    }
+  };
+  for (const folderId of folderIds) {
+    const segments = folderId.split("/");
+    if (segments[0] !== root.name) { rows.push({ path: folderId, kind: "folder", size: 0, state: "excluded", reason: "연결한 폴더 밖이라 열지 못함" }); continue; }
+    try { await walk(await descend(root, segments.slice(1)), folderId, 0); }
+    catch { rows.push({ path: folderId, kind: "folder", size: 0, state: "excluded", reason: "폴더를 열지 못함" }); }
+  }
+  return rows;
+}
