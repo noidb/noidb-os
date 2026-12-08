@@ -1766,7 +1766,8 @@ export default function ShipmentReceiptsPage() {
                       )}
                       {followUpKind === "marketing" && (
                         <a
-                          className={styles.button}
+                          className={`${styles.button} softPinkButton`}
+                          style={{ textDecoration: "none" }}
                           href="https://supplier.coupang.com/promotion/request/list"
                           target="_blank"
                           rel="noopener noreferrer"
