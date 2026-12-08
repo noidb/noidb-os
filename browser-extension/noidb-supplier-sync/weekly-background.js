@@ -1,5 +1,5 @@
 "use strict";
-importScripts("weekly-core.js");
+importScripts("weekly-core.js", "registration-background.js");
 const weeklyCore = globalThis.NOIDBWeeklyCore;
 const SESSION_PREFIX = "noidbWeeklySession:";
 const TRANSFER_PREFIX = "noidbWeeklyTransfer:";

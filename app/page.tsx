@@ -652,10 +652,21 @@ export default function Home() {
   const [dbHandle, setDbHandle] = useState<FileSystemDirectoryHandle | null>(null);
   const [dbFolderName, setDbFolderName] = useState("");
   const [folderPathMessage, setFolderPathMessage] = useState("");
+  const [autoRegisterMessage, setAutoRegisterMessage] = useState("");
   const [dbStatus, setDbStatus] = useState("");
   const [dbSavedFiles, setDbSavedFiles] = useState<string[]>([]);
   const [registrationUploadReady, setRegistrationUploadReady] = useState<{ model: string; files: string[] } | null>(null);
   const uploadPoolInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onRegisterStatus = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin || event.data?.type !== "NOIDB_REGISTER_STATUS") return;
+      const lines = Array.isArray(event.data.lines) ? ` · ${event.data.lines.join(" / ")}` : "";
+      setAutoRegisterMessage(`${event.data.status === "error" ? "오류: " : ""}${String(event.data.message || "")}${lines}`);
+    };
+    window.addEventListener("message", onRegisterStatus);
+    return () => window.removeEventListener("message", onRegisterStatus);
+  }, []);
 
   useEffect(() => {
     void loadEditFolderHandle().then(handle => { if (handle) setEditFolderHandle(handle); }).catch(() => undefined);
@@ -1427,6 +1438,18 @@ export default function Home() {
 
   // 웹페이지는 윈도우 탐색기를 직접 열 수 없어서, 모델 폴더의 전체 경로를 복사해 탐색기·업로드 창 주소칸에 붙여넣게 한다.
   // 브라우저는 선택한 상품DB 폴더의 전체 경로를 알려주지 않으므로 처음 한 번만 사용자가 입력한다.
+  // 쿠팡 대량상품등록 자동 입력: 확장이 견적서·이미지·라벨을 올리고 체크한 뒤 '파일 검증하기'까지 누른다(최종 제출은 직접).
+  const startAutoRegister = () => {
+    if (!model || !product.category || !registrationUploadReady || registrationUploadReady.model !== model) return setAutoRegisterMessage("먼저 '전체 파일 저장'을 끝내 주세요.");
+    let base = "";
+    try { base = localStorage.getItem(PRODUCT_DB_PATH_KEY) || ""; } catch { /* 저장공간을 못 쓰면 아래에서 안내 */ }
+    if (!base) return setAutoRegisterMessage("먼저 '폴더 경로 복사'를 한 번 눌러 상품DB 폴더 경로를 입력해 주세요(한 번만).");
+    const requestId = `reg_${Date.now()}`;
+    const names = registrationUploadReady.files.filter(path => !path.includes("/")).map(path => path.split("/").pop() || path);
+    setAutoRegisterMessage("확장에 요청을 보냈습니다. 쿠팡 화면이 새 탭으로 열립니다...");
+    window.postMessage({ type: "NOIDB_REGISTER_REQUEST", requestId, folder: `${base.replace(/[\\/]+$/, "")}\\${product.category}\\${model}`, model, files: names }, window.location.origin);
+  };
+
   const copyModelFolderPath = async () => {
     if (!model || !product.category) return setFolderPathMessage("카테고리와 모델명을 먼저 확인해주세요.");
     let base = "";
@@ -4068,8 +4091,10 @@ export default function Home() {
             </div>
             <div className="registrationNextActions">
               <button type="button" className="secondaryButton" onClick={() => void copyModelFolderPath()}>폴더 경로 복사</button>
+              <button type="button" className="secondaryButton" onClick={startAutoRegister}>쿠팡에 자동 입력(검증까지)</button>
               <a href="https://supplier.coupang.com/qvt/registration" target="_blank" rel="noreferrer">Supplier Hub 대량상품등록 열기</a>
             </div>
+            {autoRegisterMessage && <span className="registrationPathMessage">{autoRegisterMessage}</span>}
             {folderPathMessage && <span className="registrationPathMessage">{folderPathMessage}</span>}
           </div>
         )}
