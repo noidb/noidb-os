@@ -24,7 +24,7 @@ import { buildSkuRows, costWithVat, parseNumber, stripWrappingQuotes } from "@/l
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
-import { moveOriginals, prepareDomeggookRoot, scanOriginals, writeDomeggookFiles } from "@/lib/product-db/domeggook-folder";
+import { DOMEGGOOK_FOLDER_NAME, moveOriginals, prepareDomeggookRoot, scanOriginals, writeDomeggookFiles } from "@/lib/product-db/domeggook-folder";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
 import { buildProductDbZip } from "@/lib/product-db/zip";
 import { compressImageDataUrl } from "@/lib/image/compress";
@@ -1432,6 +1432,29 @@ export default function Home() {
         return;
       }
       await picker({ startIn: modelDir, multiple: false });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      setStatus(`오류: ${e instanceof Error ? e.message : "폴더 열기 실패"}`);
+    }
+  };
+
+  // 2026-12-08 도매꾹용 폴더 바로가기: ★전체제품사진\도매꾹 상세이미지\모델명 을 연다. 폴더가 없으면 새로 만들지 않고 안내만 한다.
+  const openDomeggookFolder = async (setStatus: (message: string) => void) => {
+    const picker = (window as any).showOpenFilePicker;
+    if (typeof picker !== "function") return setStatus("이 브라우저에서는 파일 목록 바로가기를 지원하지 않습니다.");
+    if (!model.trim()) return setStatus("모델명을 먼저 입력해주세요.");
+    try {
+      const connected = await prepareDomeggookRoot();
+      if ("cancelled" in connected) return;
+      if ("error" in connected) return setStatus(`오류: ${connected.error}`);
+      let dir: FileSystemDirectoryHandle;
+      try {
+        dir = await (await connected.root.getDirectoryHandle(DOMEGGOOK_FOLDER_NAME)).getDirectoryHandle(safeFolderName(model.trim()));
+      } catch (e) {
+        if (e instanceof DOMException && e.name === "NotFoundError") return setStatus(`아직 폴더가 없어요. 도매꾹용으로 저장하면 ${DOMEGGOOK_FOLDER_NAME}\\${safeFolderName(model.trim())} 폴더가 만들어집니다.`);
+        throw e;
+      }
+      await picker({ startIn: dir, multiple: false });
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") return;
       setStatus(`오류: ${e instanceof Error ? e.message : "폴더 열기 실패"}`);
@@ -4110,7 +4133,7 @@ export default function Home() {
         <h2>7. 상품DB · 등록파일 일괄 생성</h2>
         <div className="exportActions">
           {dbSupported && <button className="folderPickButton" type="button" onClick={pickFolder}>폴더 선택</button>}
-          {dbSupported && <button className="folderPickButton" type="button" onClick={() => void (batchMode === "edit" ? openEditFolder(model, setBatchStatus) : openModelFolder(setDbStatus))}>폴더 바로가기</button>}
+          {dbSupported && <button className="folderPickButton" type="button" onClick={() => void (batchMode === "edit" ? openEditFolder(model, setBatchStatus) : batchMode === "domeggook" ? openDomeggookFolder(setBatchStatus) : openModelFolder(setDbStatus))}>폴더 바로가기</button>}
           <button className="finalSaveDraft" type="button" disabled={draftSaving} onClick={() => void saveDraft()}>
             {draftSaving ? "임시저장 중..." : "임시저장"}
           </button>
