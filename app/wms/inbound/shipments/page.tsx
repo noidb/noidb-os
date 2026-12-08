@@ -1754,6 +1754,16 @@ export default function ShipmentReceiptsPage() {
                       {!fixture && (
                         <OpenFolderButton folder={followUpKind === "reorder" ? "reorder" : followUpKind === "discontinue" ? "discontinue" : "coupon"} label="폴더 열기" className={styles.button} />
                       )}
+                      {followUpKind === "marketing" && (
+                        <a
+                          className={styles.button}
+                          href="https://supplier.coupang.com/promotion/request/list"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          쿠폰등록하기
+                        </a>
+                      )}
                       <button
                         className={`${styles.button} ${styles.buttonPrimary}`}
                         disabled={
