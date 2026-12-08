@@ -119,7 +119,6 @@ type VariantOption = SkuRow & { key: string; label: string };
 type DetailImage = { id: string; name: string; dataUrl: string; zoom?: number; focusX?: number; focusY?: number; frameHeight?: number; caption?: string };
 type CustomSlot = { id: string; type: "all" | "detail" | "wear"; slot: SlotImage | null };
 type QuoteQueueRecord = { model: string; gender: string; category: string; skuCount: number; savedAt: number | string; payload: any };
-type PendingReplacementCleanup = { model: string; legacySku: string; oldRows: number; matchedOptions: number };
 type ChineseKeyword = { chinese: string; koreanMeaning: string };
 type EnglishKeyword = { english: string; koreanMeaning: string };
 type SourcingAnalysis = {
@@ -635,7 +634,6 @@ export default function Home() {
   const [modelReregisterable, setModelReregisterable] = useState(false);
   // 2026-11-11 기존 모델에 컬러만 추가: 제품DB·재등록 목록·비관리 탭에 이미 있는 모델SKU(대문자) 목록
   const [modelExistingSkus, setModelExistingSkus] = useState<string[]>([]);
-  const [pendingReplacementCleanup, setPendingReplacementCleanup] = useState<PendingReplacementCleanup | null>(null);
   const [reregistrationMessage, setReregistrationMessage] = useState("");
   const [dimensionOcrBusy, setDimensionOcrBusy] = useState(false);
   const [dimensionOcrMessage, setDimensionOcrMessage] = useState("");
@@ -907,15 +905,18 @@ export default function Home() {
 
   // 재등록 모델이 정해지면(재등록 목록에서 열었거나 재등록 임시저장을 불러왔을 때) 사진선택에서
   // 골라 둔 기존 상세페이지를 다시 찾아 "기존상세페이지 사용" 버튼을 보여준다.
+  // 2026-12-08 재등록 표시(reregisterModelName)가 비어 있어도(사진선택에서 돌아오거나 임시저장을 연 경우 등)
+  // 모델명으로 사진선택에서 고른 기존 상세페이지를 찾는다. 그래야 치수 자동입력 버튼이 항상 동작한다.
+  const preparedDetailModel = reregisterModelName || product.modelName?.trim() || "";
   useEffect(() => {
     setPreparedDetail(null);
-    if (!reregisterModelName) return;
+    if (!preparedDetailModel) return;
     let active = true;
-    void loadPreparedDetail(reregisterModelName)
+    void loadPreparedDetail(preparedDetailModel)
       .then(detail => { if (active) setPreparedDetail(detail); })
       .catch(() => undefined);
     return () => { active = false; };
-  }, [reregisterModelName]);
+  }, [preparedDetailModel]);
 
   useEffect(() => {
     void (async () => {
@@ -1192,107 +1193,6 @@ export default function Home() {
       setDimensionOcrMessage(`치수 인식 실패: ${error instanceof Error ? error.message : "다시 시도해주세요."}`);
     } finally {
       setDimensionOcrBusy(false);
-    }
-  };
-
-  const linkExistingReplacement = async () => {
-    if (!model || !product.replacementSku?.trim()) {
-      setModelCheckMessage("현재 새 모델명과 기존 대표 SKU ID를 입력해주세요.");
-      return;
-    }
-    const legacySku = product.replacementSku.trim();
-    if (!window.confirm(`${model}에 구 SKU ${legacySku}의 옵션별 창고번호와 재고 이력을 이관할까요?\n\n이 단계에서는 기존행을 삭제하지 않습니다.`)) return;
-    const requestLink = async (forceLegacyOptions: boolean) => {
-      const linkPayload = exportPayload();
-      const response = await postGoogleSheet({
-        action: "linkReplacementExisting",
-        model,
-        replacementSku: legacySku,
-        forceLegacyOptions,
-        payload: { ...linkPayload, optionImages: {}, skuImages: undefined },
-      });
-      const responseText = await response.text();
-      let data: any = {};
-      try { data = JSON.parse(responseText); }
-      catch { throw new Error(responseText.startsWith("Request Entity Too Large") ? "연결 요청 용량이 너무 큽니다. 최신 버전으로 다시 시도해주세요." : "서버 응답을 읽지 못했습니다."); }
-      if (!response.ok || !data.ok) throw new Error(data.error || "기존 SKU 연결 실패");
-      return data;
-    };
-    setModelCheckMessage("기존 SKU 정보를 연결하고 있습니다...");
-    try {
-      let data: any;
-      try {
-        data = await requestLink(false);
-      } catch (initialError) {
-        const reason = initialError instanceof Error ? initialError.message : "";
-        if (!reason.includes("색상·사이즈 옵션을 연결하지 못했습니다") && !reason.includes("새 옵션과 연결할 수 없습니다")) throw initialError;
-        const counts = reason.match(/\[기존\s*(\d+)개\s*\/\s*새\s*(\d+)개\]/);
-        const countText = counts ? `\n\n기존 옵션 ${counts[1]}개 · 새 옵션 ${counts[2]}개` : "";
-        const proceed = window.confirm(
-          `예전 상품은 색상·사이즈 표기 방식이 달라 자동 연결할 수 없습니다.${countText}\n\n기존 제품DB 저장 순서대로 연결할까요? 대응되는 기존 행이 없는 새 옵션은 창고번호를 비워둡니다.`
-        );
-        if (!proceed) {
-          setModelCheckMessage("기존 옵션 연결을 취소했습니다. 기존 제품DB 행은 변경되지 않았습니다.");
-          return;
-        }
-        setModelCheckMessage("구형 옵션을 기존 저장 순서대로 연결하고 있습니다...");
-        data = await requestLink(true);
-      }
-      const warehouses = Array.isArray(data.warehouses) ? data.warehouses.filter(Boolean) : [];
-      if (data.cleanupAvailable) {
-        setPendingReplacementCleanup({ model, legacySku, oldRows: Number(data.oldRows || 0), matchedOptions: Number(data.matchedOptions || 0) });
-      } else if (data.recoveredFromHistory) {
-        setPendingReplacementCleanup(null);
-      }
-      setModelCheckMessage(
-        `기존 상품 연결 완료 · 옵션 ${Number(data.matchedOptions || 0).toLocaleString()}개 이관` +
-        `${Number(data.unmatchedNew || 0) ? ` · 새 옵션 ${Number(data.unmatchedNew).toLocaleString()}개는 기존 행 없음` : ""}` +
-        ` · 창고번호 ${warehouses.length ? warehouses.join(", ") : "없음"}` +
-        `${data.recoveredFromHistory ? " · 교체이력에서 복구" : ""}${data.forcedFallback ? " · 구형 옵션 저장순서로 연결" : ""}` +
-        `${data.cleanupAvailable ? " · 제품DB 확인 후 아래 버튼으로 기존행 삭제 또는 연결 취소" : " · 기존 활성행 없음"}`
-      );
-    } catch (error) {
-      setModelCheckMessage(`오류: ${error instanceof Error ? error.message : "기존 SKU 연결 실패"}`);
-    }
-  };
-
-  const deleteLinkedLegacyRows = async () => {
-    const pending = pendingReplacementCleanup;
-    if (!pending) return;
-    const confirmed = window.confirm(
-      `정보를 이관하고 기존행을 삭제하겠습니까?\n\n${pending.model} · 이관 ${pending.matchedOptions.toLocaleString()}건 · 삭제 대상 ${pending.oldRows.toLocaleString()}행\n확인을 누른 경우에만 기존행을 삭제합니다.`
-    );
-    if (!confirmed) {
-      setModelCheckMessage("기존행 삭제를 취소했습니다. 기존행은 그대로 유지됩니다.");
-      return;
-    }
-    setModelCheckMessage("확인된 기존행만 삭제하고 있습니다...");
-    try {
-      const response = await postGoogleSheet({ action: "deleteReplacementLegacyRows", model: pending.model, replacementSku: pending.legacySku, confirmed: true });
-      const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.error || "기존행 삭제 실패");
-      setPendingReplacementCleanup(null);
-      setProduct(prev => ({ ...prev, replacementSku: "" }));
-      setModelCheckMessage(`정보 이관 완료 · 확인한 기존 ${Number(data.deleted || 0).toLocaleString()}행 삭제 완료`);
-    } catch (error) {
-      setModelCheckMessage(`오류: ${error instanceof Error ? error.message : "기존행 삭제 실패"}`);
-    }
-  };
-
-  const undoLinkedReplacement = async () => {
-    const pending = pendingReplacementCleanup;
-    if (!pending) return;
-    if (!window.confirm(`${pending.model}의 이번 SKU 연결을 취소하고 기존행을 복원할까요?`)) return;
-    setModelCheckMessage("기존행을 복원하고 있습니다...");
-    try {
-      const response = await postGoogleSheet({ action: "undoReplacementLink", model: pending.model, replacementSku: pending.legacySku });
-      const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.error || "연결 취소 실패");
-      setPendingReplacementCleanup(null);
-      setProduct(prev => ({ ...prev, replacementSku: "" }));
-      setModelCheckMessage(`SKU 연결 취소 완료 · 기존 ${Number(data.restored || 0).toLocaleString()}행 복원`);
-    } catch (error) {
-      setModelCheckMessage(`오류: ${error instanceof Error ? error.message : "연결 취소 실패"}`);
     }
   };
 
@@ -2274,7 +2174,8 @@ export default function Home() {
   const exportPayload = () => {
     if (variantOptions.error) throw new Error(variantOptions.error);
     return {
-    product,
+    // 2026-12-08 '기존상품 재등록 SKU ID' 기능 삭제: 옛 임시저장에 값이 남아 있어도 보내지 않는다.
+    product: { ...product, replacementSku: "" },
     model,
     title,
     tags,
@@ -2803,10 +2704,6 @@ export default function Home() {
     if (batchMode === "edit") { await saveForEdit(); return; }
     const isActual = batchMode === "actual";
     if (isActual) setRegistrationUploadReady(null);
-    if (pendingReplacementCleanup) {
-      setBatchStatus("SKU 이관 결과 확인이 끝나지 않았습니다. 기존행 삭제 또는 연결 취소를 먼저 선택해주세요.");
-      return;
-    }
     const required: string[] = [];
     if (!model) required.push("모델명");
     if (!product.category) required.push("카테고리");
@@ -3537,16 +3434,13 @@ export default function Home() {
           <Field label={<>치수<span className="requiredMark">(필수입력)</span></>}>
             <input value={product.dimension} onChange={e => update("dimension", e.target.value.startsWith("\"") || e.target.value.startsWith("“") ? stripWrappingQuotes(e.target.value) : e.target.value)}
               placeholder="예: 폭 8mm, 길이 42cm" />
-            {reregisterModelName && (
-              <>
-                <button type="button" className="existingDetailUseButton compactFieldButton dimensionAutoButton" disabled={dimensionOcrBusy || (!detailPreview && !preparedDetail)}
-                  onClick={() => void fillDimensionFromExistingDetail()}
-                  title="기존 상세페이지의 ‘사이즈’ 항목을 읽어 치수 칸에 넣습니다.">
-                  {dimensionOcrBusy ? "치수 읽는 중..." : "기존 상세페이지에서 치수 자동입력"}
-                </button>
-                {dimensionOcrMessage && <small className="modelAvailable">{dimensionOcrMessage}</small>}
-              </>
-            )}
+            <button type="button" className="existingDetailUseButton compactFieldButton dimensionAutoButton" disabled={dimensionOcrBusy || (!detailPreview && !preparedDetail)}
+              onClick={() => void fillDimensionFromExistingDetail()}
+              title="기존 상세페이지의 ‘사이즈’ 항목을 읽어 치수 칸에 넣습니다.">
+              {dimensionOcrBusy ? "치수 읽는 중..." : "기존 상세페이지에서 치수 자동입력"}
+            </button>
+            {!detailPreview && !preparedDetail && !dimensionOcrMessage && <small>기존 상세페이지를 불러오면(사진선택에서 고르거나 6번 칸에 넣으면) 누를 수 있습니다.</small>}
+            {dimensionOcrMessage && <small className="modelAvailable">{dimensionOcrMessage}</small>}
           </Field>
           <Field label="모델번호 숫자">
             <input value={product.modelNo} readOnly={Boolean(reregisterModelName)} onChange={e => update("modelNo", e.target.value)} />
@@ -3559,16 +3453,6 @@ export default function Home() {
             <input value={product.warehouse || ""} onChange={e => update("warehouse", e.target.value)}
               placeholder="예: 711(592) · 미정이면 비워두세요" />
           </Field>
-          {!reregisterModelName && <Field label="기존상품 재등록 SKU ID">
-            <input inputMode="numeric" value={product.replacementSku || ""} onChange={e => update("replacementSku", e.target.value)}
-              placeholder="재등록 상품만 기존 대표 SKU ID 입력" />
-            <small>연결하면 기존 옵션별 창고번호·재고 이력을 가져옵니다. 기존행은 별도 최종 확인 전까지 삭제하지 않습니다.</small>
-            <button className="secondaryButton replacementLinkButton" type="button" onClick={() => void linkExistingReplacement()}>기존 등록행에 연결</button>
-            {pendingReplacementCleanup && <>
-              <button className="secondaryButton replacementLinkButton" type="button" onClick={() => void deleteLinkedLegacyRows()}>이관 확인 후 기존행 삭제</button>
-              <button className="secondaryButton replacementLinkButton" type="button" onClick={() => void undoLinkedReplacement()}>연결 취소 · 기존행 복원</button>
-            </>}
-          </Field>}
           <Field label="핵심키워드">
             <input value={product.keyword} onChange={e => update("keyword", e.target.value)} />
           </Field>
