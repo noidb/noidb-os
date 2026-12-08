@@ -1592,7 +1592,9 @@ export default function ProductCatalogPage() {
                 const shownInNode = (node: FolderNode, isRoot: boolean): { hit: PhotoHit; index: number }[] => !folderOpen(node, isRoot) ? [] : [...sortedChildren(node).flatMap(child => shownInNode(child, false)), ...[...node.photos].sort(byName)];
                 const modelShown = [...modelRoots.values()].flatMap(root => shownInNode(root, true));
                 const tierHits = (tier: PhotoTier) => visibleHits.filter(({ hit }) => !modelIds.has(hit.id) && photoTier(hit.identity.kind) === tier);
-                const primaryHits = tierHits("primary");
+                // 2026-12-08 상세페이지 후보는 맨 위 전용 구역에 따로 모은다(폴더 줄·60장 제한에 밀려 안 보이던 문제). 아래 묶음에서는 뺀다.
+                const detailTopHits = visibleHits.filter(({ hit }) => hit.identity.kind === "detail");
+                const primaryHits = tierHits("primary").filter(({ hit }) => hit.identity.kind !== "detail");
                 const editedHits = tierHits("edited");
                 const originalHits = tierHits("original");
                 // 모델명 폴더가 있으면 그 칸이 먼저이므로 나머지 묶음은 접어 둔다. 없으면 예전처럼: 상세페이지·1000 폴더 편집본이 없을 때만 보정본 폴더, 그것도 없을 때만 원본 폴더를 처음부터 펼친다.
@@ -1673,9 +1675,10 @@ export default function ProductCatalogPage() {
                     </div>;
                 };
                 return <article key={group.key} style={{ border: `1px solid ${borderColor || wmsColors.warnSoftBorder}`, background: "#fff", borderRadius: 10, padding: 12 }}>
-                  <div style={{ display: "flex", alignItems: "start", justifyContent: "space-between", gap: 10 }}>
-                    <div>
-                      <div style={{ color: wmsColors.ink, fontSize: 14, fontWeight: 800 }}>{resolveDisplayNameAndOption(group.productName || "", first.optionLabel).name || group.productName || group.modelName}</div>
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "start", justifyContent: "space-between", gap: 10 }}>
+                    <div style={{ flex: "1 1 320px", minWidth: 0 }}>
+                      {/* 2026-12-08 상품명은 한 줄로(길면 …, 마우스를 올리면 전체 이름) */}
+                      <div title={resolveDisplayNameAndOption(group.productName || "", first.optionLabel).name || group.productName || group.modelName} style={{ color: wmsColors.ink, fontSize: 14, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{resolveDisplayNameAndOption(group.productName || "", first.optionLabel).name || group.productName || group.modelName}</div>
                       {group.items.some(isRocketPendingItem) && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4, fontSize: 11 }}>
                         <span style={{ padding: "2px 8px", borderRadius: 999, background: "#e9ddcf", color: "#4b4744", fontWeight: 800 }}>Wing 등록검토 · {group.modelName} · 옵션 {group.items.length}개</span>
                         {group.items.some(item => isRocketPendingItem(item) && item.modelSource.includes("확인 필요")) && <span style={{ padding: "2px 8px", borderRadius: 999, background: "#f2dfd8", color: "#7f4032", fontWeight: 800 }} title="Wing에서 상품명이 비슷한 상품의 모델번호로 이었습니다. 사진이 이 상품이 맞는지 확인하세요.">확인 필요</span>}
@@ -1720,6 +1723,10 @@ export default function ProductCatalogPage() {
                     <span style={{ fontWeight: 500, color: wmsColors.muted }}>사진 위에서 마우스를 누른 채 끌면 여러 장 선택 · 이미 선택된 사진에서 끌기 시작하면 해제</span>
                   </div>}
                   {photos && photos.hits.length > 0 && <div onPointerDown={event => startPhotoDrag(group.modelName, event)} onDragStart={event => event.preventDefault()} title="빈 곳에서 마우스를 누른 채 끌면 여러 장이 한꺼번에 선택됩니다. 이미 선택된 사진에서 끌면 해제됩니다." style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8, paddingBottom: 6 }}>
+                     {detailTopHits.length > 0 && <div data-no-drag style={{ flexBasis: "100%", boxSizing: "border-box", border: "1px solid #dfc9a8", borderRadius: 8, background: "#fbf5ea", padding: "8px 10px" }}>
+                       <div style={{ fontSize: 12, fontWeight: 800, color: "#7a5a2b", marginBottom: 6 }}>상세페이지 후보 · {detailTopHits.length}장 <span style={{ fontWeight: 500 }}>(세로로 아주 긴 이미지를 자동으로 모았습니다. 사진을 누르면 크게 봅니다)</span></div>
+                       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{detailTopHits.map(item => <div key={item.hit.id} style={{ display: "flex", flexDirection: "column", alignItems: "stretch" }}>{renderHit(item)}<div style={{ fontSize: 11, color: wmsColors.muted, textAlign: "center" }}>{item.hit.identity.width}×{item.hit.identity.height} · {(item.hit.file.size / 1048576).toFixed(1)}MB</div></div>)}</div>
+                     </div>}
                      {[...modelRoots.values()].flatMap(root => renderNode(root, true))}
                      {modelRoots.size > 0 && primarySlice.length + editedHits.length + originalHits.length > 0 && <div style={{ flexBasis: "100%", fontSize: 12, fontWeight: 700, color: wmsColors.muted }}>그 외 폴더 사진 · 사진 아래 폴더 이름을 누르면 그 폴더가 열립니다</div>}
                      {primarySlice.map(item => renderHit(item))}

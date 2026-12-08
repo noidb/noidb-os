@@ -37,11 +37,26 @@ async function dimensions(file: File): Promise<[number, number]> {
   return jpegDimensions(bytes) || [0, 0];
 }
 
+function browserDimensions(file: File): Promise<[number, number]> {
+  if (typeof Image === "undefined" || typeof URL === "undefined") return Promise.resolve([0, 0]);
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    const done = (value: [number, number]) => { URL.revokeObjectURL(url); resolve(value); };
+    image.onload = () => done([image.naturalWidth, image.naturalHeight]);
+    image.onerror = () => done([0, 0]);
+    image.src = url;
+  });
+}
+
 export async function identifyPhoto(id: string, file: File): Promise<PhotoIdentity> {
   const normalized = id.replace(/\\/g, "/").toLowerCase();
   const folder = id.split("/").slice(-2, -1)[0] || "";
-  const [width, height] = await dimensions(file).catch(() => [0, 0]);
-  const detail = /상세|detail/i.test(id) || (width > 0 && height >= 1200 && height / width >= 3);
+  let [width, height] = await dimensions(file).catch(() => [0, 0] as [number, number]);
+  // 2026-12-08 파일 앞부분(256KB)에서 크기를 못 읽은 큰 JPEG(EXIF가 큰 경우 등)는 브라우저로 직접 크기를 읽는다. 그래서 긴 상세페이지가 일반 사진으로 빠지던 문제를 막는다.
+  if (!width || !height) [width, height] = await browserDimensions(file);
+  // 세로가 가로의 2.5배 이상이고 1500px 이상이면 상세페이지 후보(일반 사진은 보통 1.5배 이하).
+  const detail = /상세|detail/i.test(id) || (width > 0 && ((height >= 1200 && height / width >= 3) || (height >= 1500 && height / width >= 2.5)));
   // 1000 폴더: 보정원본을 1000×1000으로 편집해 둔 사진. 상세페이지 다음으로 우선한다.
   const in1000Folder = /(^|\/)1000(x1000|px)?\//.test(normalized);
   const evoto = normalized.includes("evoto");
