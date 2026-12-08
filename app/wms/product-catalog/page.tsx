@@ -1566,7 +1566,7 @@ export default function ProductCatalogPage() {
                 // 하위 폴더(보정원본 등)는 줄을 누르면 펼쳐지고, 그 안에 또 하위 폴더가 있어도 같은 방식이다.
                 const modelRoots = new Map<string, FolderNode>();
                 // 2026-12-08 파일명이 모델명과 같은 사진(wb00267.jpg)은 크기를 못 읽어 일반 사진으로 분류돼도 맨 위 상세페이지 후보 구역에 함께 보인다.
-                const isTopHit = (hit: PhotoHit) => hit.identity.kind === "detail" || hit.fileName.replace(/\.[^.]+$/, "").toLowerCase() === group.modelName.trim().toLowerCase();
+                const isTopHit = (hit: PhotoHit) => hit.identity.kind === "detail" || (hit.fileName.replace(/\.[^.]+$/, "").toLowerCase() === group.modelName.trim().toLowerCase() && (!hit.identity.width || !hit.identity.height || hit.identity.height / hit.identity.width >= 2));
                 for (const entry of visibleHits) {
                   // 2026-11-30 상세페이지 사진은 폴더 줄에 넣지 않는다(다른 경로의 같은 이름 폴더에 있어도 그 폴더 사진이 아니다). 위쪽 상세페이지 묶음에서 보인다.
                   if (isTopHit(entry.hit)) continue;

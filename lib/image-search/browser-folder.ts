@@ -568,7 +568,6 @@ async function searchTreeIndex(root: FileSystemDirectoryHandle, index: TreeIndex
     const base = (id.split("/").pop() || "").replace(/\.[^.]+$/, "").toLowerCase();
     return wantedNames.has(base) || /상세|detail/.test(base) || /(^|[_\-\s])end$/.test(base) ? 0 : 1;
   };
-  candidates.sort((a, b) => detailFirst(a.id) - detailFirst(b.id));
 
   // 후보 경로를 실제 파일로 연다(8개씩 동시에). 사라진 파일은 건너뛰고, 이름·크기가 같은 중복 저장본은 하나만 남긴다.
   const found: LocalPhoto[] = [];
@@ -584,6 +583,22 @@ async function searchTreeIndex(root: FileSystemDirectoryHandle, index: TreeIndex
     }
     return cached;
   };
+  // 2026-12-08 저장된 경로 목록(최대 하루 묵음)에 아직 없는 새 파일을 놓치지 않게, 사진이 잡힌 폴더는 지금 실제로 한 번 더 열어 본다.
+  const liveKnown = new Set(candidates.map(item => item.id));
+  for (const dirId of [...new Set(direct.map(item => item.id.slice(0, item.id.lastIndexOf("/"))))].slice(0, 60)) {
+    try {
+      const handle = await dirFor(dirId.split("/").slice(1));
+      for await (const [name, entry] of (handle as any).entries()) {
+        if (entry.kind !== "file" || name.startsWith(".") || !IMAGE_FILE.test(name)) continue;
+        const id = `${dirId}/${name}`;
+        if (ids.has(id) || liveKnown.has(id)) continue;
+        liveKnown.add(id);
+        candidates.push({ id, matchedBy: stateFor(dirId).matched });
+        index.files.push(id);
+      }
+    } catch { /* 폴더를 못 열면 저장된 목록만 쓴다 */ }
+  }
+  candidates.sort((a, b) => detailFirst(a.id) - detailFirst(b.id));
   for (let at = 0; at < candidates.length && existing.length + found.length < MAX_PHOTOS; at += 16) {
     const opened = await Promise.all(candidates.slice(at, at + 16).map(async candidate => {
       try {
