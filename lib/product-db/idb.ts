@@ -117,3 +117,29 @@ export async function loadEditFolderHandle(): Promise<FileSystemDirectoryHandle 
   db.close();
   return handle;
 }
+
+// 2026-12-08 도매꾹용 저장: ★전체제품사진 폴더(G:\내 드라이브\★전체제품사진)를 쓰기 권한으로 따로 기억한다.
+// 사진 검색용 '사진 원본 폴더 연결'(읽기 전용)과는 별개라 서로 영향을 주지 않는다.
+const DOMEGGOOK_ROOT_KEY = "domeggook-photo-root";
+
+export async function saveDomeggookRoot(handle: FileSystemDirectoryHandle) {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).put(handle, DOMEGGOOK_ROOT_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error("핸들 저장 실패"));
+  });
+  db.close();
+}
+
+export async function loadDomeggookRoot(): Promise<FileSystemDirectoryHandle | null> {
+  const db = await openDb();
+  const handle = await new Promise<FileSystemDirectoryHandle | null>((resolve, reject) => {
+    const req = db.transaction(STORE, "readonly").objectStore(STORE).get(DOMEGGOOK_ROOT_KEY);
+    req.onsuccess = () => resolve((req.result as FileSystemDirectoryHandle) || null);
+    req.onerror = () => reject(req.error || new Error("핸들 불러오기 실패"));
+  });
+  db.close();
+  return handle;
+}

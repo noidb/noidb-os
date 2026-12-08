@@ -24,6 +24,7 @@ import { buildSkuRows, costWithVat, parseNumber, stripWrappingQuotes } from "@/l
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
+import { moveOriginals, prepareDomeggookRoot, scanOriginals, writeDomeggookFiles } from "@/lib/product-db/domeggook-folder";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
 import { buildProductDbZip } from "@/lib/product-db/zip";
 import { compressImageDataUrl } from "@/lib/image/compress";
@@ -586,6 +587,7 @@ export default function Home() {
   const [labelImporterName, setLabelImporterName] = useState("프리스타일");
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchStatus, setBatchStatus] = useState("");
+  const [domeMoveLog, setDomeMoveLog] = useState<string[]>([]);
   const [batchMode, setBatchMode] = useState<"practice" | "actual" | "edit" | "domeggook">("actual");
   const [quoteQueue, setQuoteQueue] = useState<QuoteQueueRecord[]>([]);
   const [quoteQueueBusy, setQuoteQueueBusy] = useState("");
@@ -2729,7 +2731,8 @@ export default function Home() {
   };
 
   // 2026-12-08 도매꾹용: 제품DB가 아니라 구글시트 '재고과다' 탭에 저장한다(모델SKU가 이미 있으면 그 행을 덮어씀).
-  // 현재상태는 '도매꾹 등록완료'로 자동 입력. 견적서·상품 폴더·ZIP은 만들지 않는다.
+  // 현재상태는 '도매꾹 등록완료'로 자동 입력. 견적서만 빼고 대표이미지·썸네일·상세페이지·라벨 등은
+  // ★전체제품사진\도매꾹 상세이미지\모델명\ 에 저장하고, 같은 모델의 기존 원본 사진은 그 안의 '원본' 폴더로 이동한다.
   const saveForDomeggook = async () => {
     const required: string[] = [];
     if (!model) required.push("모델명");
@@ -2746,18 +2749,84 @@ export default function Home() {
       setBatchStatus(`오류: ${error instanceof Error ? error.message : "옵션 사진을 확인해주세요."}`);
       return;
     }
+    setDomeMoveLog([]);
+    // 폴더 선택·권한 창은 버튼을 누른 직후에만 열리므로 다른 작업보다 먼저 확인한다.
+    setBatchStatus("★전체제품사진 폴더를 확인하고 있습니다...");
+    const connected = await prepareDomeggookRoot();
+    if ("cancelled" in connected) {
+      setBatchStatus("폴더 선택을 취소했습니다. 구글시트와 파일은 아무것도 변경하지 않았습니다. (처음 한 번: 저장 버튼을 다시 누르고 G:\\내 드라이브\\★전체제품사진 폴더를 골라주세요.)");
+      return;
+    }
+    if ("error" in connected) {
+      setBatchStatus(`오류: ${connected.error} 구글시트와 파일은 아무것도 변경하지 않았습니다.`);
+      return;
+    }
+    const domeRoot = connected.root;
     setBatchBusy(true);
-    setBatchStatus("구글시트 재고과다 탭에 저장하고 있습니다...");
+    let stage = "준비";
     try {
       if (!await ensureNoidbActionSession()) {
         setBatchStatus("도매꾹용 저장을 취소했습니다. 구글시트는 변경하지 않았습니다.");
         return;
       }
-      const sync = await syncProductDbToGoogleSheet(await buildCollectInput(), { overstock: true });
-      if (!sync.ok) throw new Error(sync.message);
-      setBatchStatus(sync.message);
+      stage = "기존 원본 사진 찾기";
+      setBatchStatus("이 모델의 기존 원본 사진을 찾고 있습니다...");
+      const scan = await scanOriginals(domeRoot, model.trim());
+      stage = "상세페이지·파일 만들기";
+      setBatchStatus("도매꾹용 파일을 만들고 있습니다...");
+      let preview = detailPreview;
+      if (!preview && detailImages.length) {
+        try {
+          const built = await composeDetailPage();
+          preview = built.dataUrl;
+          setDetailPreview(preview);
+          setLogoAppliedPreview(preview);
+        } catch { /* 상세페이지를 못 만들어도 나머지는 저장한다 */ }
+      }
+      const { files } = await collectProductDbFiles(await buildCollectInput(preview), { syncGoogleSheet: false, skipQuote: true });
+      if (!files.length) throw new Error("저장할 파일이 없습니다. 썸네일·추가이미지·상세페이지 중 하나 이상을 넣어주세요.");
+      stage = "구글시트 재고과다 탭 저장";
+      setBatchStatus("구글시트 재고과다 탭에 저장하고 있습니다...");
+      const sync = await syncProductDbToGoogleSheet(await buildCollectInput(preview), { overstock: true });
+      if (!sync.ok) throw new Error(`${sync.message} · 파일과 원본 사진은 변경하지 않았습니다.`);
+      stage = "도매꾹 상세이미지 폴더에 저장";
+      setBatchStatus("도매꾹 상세이미지 폴더에 파일을 저장하고 있습니다...");
+      const savedAt = await writeDomeggookFiles(domeRoot, model.trim(), files.map(file => ({ name: file.filename, blob: file.blob })));
+      setDbSavedFiles(files.map(file => file.filename));
+      const base = `${sync.message} · 파일 ${files.length}개 저장 → ${savedAt}\\ (견적서 제외)`;
+      if (!scan.items.length) {
+        setDomeMoveLog(scan.review.map(line => `확인 필요(옮기지 않음): ${line}`));
+        setBatchStatus(`${base} · 이동할 기존 원본 파일을 찾지 못했습니다(01·02 폴더에 ${model.trim()} 없음). 원본은 아무것도 옮기지 않았습니다.` + (scan.review.length ? ` 확인 필요 ${scan.review.length}건은 아래 목록을 보세요.` : ""));
+        return;
+      }
+      const count01 = scan.items.filter(item => item.source === "01").length;
+      const count02 = scan.items.length - count01;
+      const sizeMb = Math.round(scan.items.reduce((sum, item) => sum + item.size, 0) / 1048576);
+      if (!window.confirm(
+        `기존 원본 파일 ${scan.items.length}개(약 ${sizeMb}MB)를 이동합니다.\n` +
+        `· 01 제품별 폴더: ${count01}개\n· 02 복합촬영 자료: ${count02}개\n` +
+        `출처: ${scan.folders.join(" / ")}\n` +
+        (scan.review.length ? `※ 다른 모델명이 함께 든 ${scan.review.length}건은 옮기지 않고 '확인 필요'로만 표시합니다.\n` : "") +
+        `→ ` +
+        `★전체제품사진\\도매꾹 상세이미지\\${safeFolderName(model.trim())}\\원본 으로 '이동'합니다.\n\n` +
+        `복사해서 같은지 확인한 파일만 원래 자리에서 지우고, 같은 파일이 이미 있으면 중복으로 정리합니다.\n` +
+        `(드라이브 휴지통에서 30일간 복구할 수 있습니다.) 이동할까요?\n\n취소하면 원본은 그대로 두고, 위에서 저장한 파일과 구글시트만 유지합니다.`
+      )) {
+        setBatchStatus(`${base} · 원본 이동은 취소했습니다(원본 ${scan.items.length}개 그대로).`);
+        return;
+      }
+      stage = "원본 사진 이동";
+      const report = await moveOriginals(domeRoot, model.trim(), scan.items, (done, total) => setBatchStatus(`원본 사진을 이동하고 있습니다... ${done}/${total}`), scan.review);
+      setDomeMoveLog([
+        ...report.moved.map(line => `이동: ${line}`),
+        ...report.duplicates.map(line => `중복정리: ${line}`),
+        ...report.failed.map(line => `실패(원본 그대로): ${line}`),
+        ...report.review.map(line => `확인 필요(옮기지 않음): ${line}`),
+      ]);
+      const summary = `원본 이동 ${report.moved.length}개 · 중복정리 ${report.duplicates.length}개 · 실패 ${report.failed.length}개 · 확인 필요 ${report.review.length}건 → ${report.target} (기록: 모델명 폴더의 원본이동기록.txt)`;
+      setBatchStatus(report.failed.length ? `오류: ${summary} · 실패한 파일은 원래 자리에 그대로 있습니다. 아래 목록을 확인하세요. · ${base}` : `${summary} · ${base}`);
     } catch (e) {
-      setBatchStatus(`오류: ${e instanceof Error ? e.message : "저장 실패"}`);
+      setBatchStatus(`오류(${stage} 단계): ${e instanceof Error ? e.message : "저장 실패"}`);
     } finally {
       setBatchBusy(false);
     }
@@ -4079,6 +4148,9 @@ export default function Home() {
         {draftStatus && <p className="detailMessage" role="status" aria-live="polite">{draftStatus}</p>}
         {!dbSupported && <p className="saveExplain">모바일에서는 상품DB ZIP이 다운로드됩니다. 다운로드 완료 후 공유 또는 파일 앱에서 Google Drive에 저장하세요.</p>}
         {batchStatus && <p id="batch-status" className={batchStatus.startsWith("오류") ? "error" : "detailMessage"}>{batchStatus}</p>}
+        {domeMoveLog.length > 0 && (
+          <details className="dbFileList" open={domeMoveLog.some(line => line.startsWith("실패"))}><summary>원본 이동 결과 {domeMoveLog.length}건</summary><ul>{domeMoveLog.slice(0, 200).map((line, index) => <li key={index}>{line}</li>)}</ul></details>
+        )}
         {dbSavedFiles.length > 0 && (
           <div id="db-saved-files" className="dbFileList"><h3>저장된 파일</h3><ul>{dbSavedFiles.slice(0, 40).map(f => <li key={f}>{f}</li>)}</ul></div>
         )}

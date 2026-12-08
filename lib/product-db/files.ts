@@ -294,7 +294,7 @@ export function buildAdditionalImagesCsv(model: string, extras: (string | undefi
 
 export async function collectProductDbFiles(
   input: CollectInput,
-  collectOptions: { syncGoogleSheet?: boolean; editOnly?: boolean } = {}
+  collectOptions: { syncGoogleSheet?: boolean; editOnly?: boolean; skipQuote?: boolean } = {}
 ): Promise<CollectResult> {
   const files: ProductDbFile[] = [];
   const skipped: string[] = [];
@@ -413,8 +413,8 @@ export async function collectProductDbFiles(
 
   // 2026-11-04 견적서는 쿠팡 양식이 있는 모든 카테고리에서 만든다(사용자가 목록 관리에서 추가한 새 카테고리 포함).
   // 예전에는 6개 카테고리만 만들어서 여성모자 등은 견적서가 조용히 빠졌다. 못 만들면 이유를 알린다.
-  if (collectOptions.editOnly) {
-    // 2026-10-27 상품수정용: 견적서는 만들지 않는다.
+  if (collectOptions.editOnly || collectOptions.skipQuote) {
+    // 2026-10-27 상품수정용 / 2026-12-08 도매꾹용: 견적서는 만들지 않는다.
   } else if (input.title) {
     try {
       // 견적서에는 옵션 이미지가 들어가지 않는다. 원본 data URL까지 보내면
