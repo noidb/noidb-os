@@ -227,7 +227,7 @@ function buildGoogleSheetPayload(input: CollectInput, optionImages: Record<strin
   };
 }
 
-export async function syncProductDbToGoogleSheet(input: CollectInput, options: { addColorsOnly?: boolean } = {}): Promise<GoogleSheetSyncResult> {
+export async function syncProductDbToGoogleSheet(input: CollectInput, options: { addColorsOnly?: boolean; overstock?: boolean } = {}): Promise<GoogleSheetSyncResult> {
   if (!input.title) return { ok: false, message: "Google 시트 (상품명 없음)" };
   try {
     // 2026-11-25 옵션 사진을 240px로 줄여 보내서 거래처 발주서(984px 카드)에서 흐렸다. 1000px로 보내고,
@@ -247,7 +247,7 @@ export async function syncProductDbToGoogleSheet(input: CollectInput, options: {
       if (totalChars <= SHEET_IMAGE_MAX_CHARS) break;
     }
     const operationId = globalThis.crypto?.randomUUID?.() || `registration-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const requestBody = JSON.stringify({ ...buildGoogleSheetPayload(input, input.skuImages !== undefined ? {} : sheetImages, input.skuImages !== undefined ? sheetImages : undefined), syncMode: options.addColorsOnly ? "addColors" : "reregisterStopped", operationId });
+    const requestBody = JSON.stringify({ ...buildGoogleSheetPayload(input, input.skuImages !== undefined ? {} : sheetImages, input.skuImages !== undefined ? sheetImages : undefined), syncMode: options.overstock ? "overstock" : options.addColorsOnly ? "addColors" : "reregisterStopped", operationId });
     let syncRes: Response | null = null;
     let lastError: unknown = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -269,6 +269,10 @@ export async function syncProductDbToGoogleSheet(input: CollectInput, options: {
     if (!sync?.configured) return { ok: false, message: "Google 시트 연동 미설정" };
     if (sync?.duplicate) return { ok: false, message: "Google 시트 (중복 모델명이라 건너뜀)" };
     if (!sync?.synced) return { ok: false, message: "Google 시트 (저장 결과를 확인하지 못함)" };
+    if (options.overstock) {
+      const overstock = sync?.result || {};
+      return { ok: true, message: `재고과다 탭 저장 완료 · 새 행 ${Number(overstock.added || 0)}개 · 덮어쓴 행 ${Number(overstock.updated || 0)}개 · 제품DB는 변경하지 않음${overstock.missingHeaders?.length ? ` · 시트에 없는 열: ${overstock.missingHeaders.join(", ")}` : ""}` };
+    }
     const staged = Number(sync?.registrationStage?.updatedRows || 0);
     if (sync?.result?.colorsAdded) return { ok: true, message: `Google 제품DB에 새 컬러 ${Number(sync.result.added || 0)}행 추가 완료 · 기존 행은 변경하지 않음` };
     if (sync?.reregistered) return { ok: true, message: `Google 시트 기존 ${staged}행 재등록 완료 · 누적정보 보존 · SKU/바코드/발주가능상태/제품링크/노출상품ID/옵션ID 초기화` };

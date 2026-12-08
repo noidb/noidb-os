@@ -114,6 +114,8 @@ function doPost(e) {
     if (data.action === 'supplierList') return listSuppliers_();
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
+    // 2026-12-08 도매꾹용: 제품DB·다른 탭은 건드리지 않고 '재고과다' 탭에만 저장한다.
+    if (data.action === 'saveOverstock') return saveOverstock_(ss, data);
     if (data.action === 'undoReplacementLink') {
       const blockedReason = replacementUndoBlockedReason_(ss, String(data.model || ''), String(data.replacementSku || ''));
       if (blockedReason) return json_({ ok: false, error: blockedReason });
@@ -266,6 +268,98 @@ function onEdit(e) {
   }
 }
 
+
+/**
+ * 도매꾹용 저장: 재고과다 탭에 모델SKU별로 저장한다.
+ * - 시트 1행 머리글 이름으로 열을 찾는다(숨은 열 포함). 값이 있는 열만 쓴다.
+ * - 같은 모델SKU 행이 이미 있으면 그 행의 해당 열만 덮어쓰고(현재고 등 운영 열은 그대로), 없으면 헤더 바로 아래(2행)에 새 행을 끼워 넣는다.
+ * - 제품DB와 판매중지SKU·실적저조SKU·그 외 재등록SKU·비관리SKU 탭은 읽지도 쓰지도 않는다.
+ */
+function saveOverstock_(ss, data) {
+  const sheet = ss.getSheetByName('재고과다');
+  if (!sheet) return json_({ ok: false, error: "구글시트에 '재고과다' 탭이 없습니다." });
+  const rows = Array.isArray(data.overstockRows) ? data.overstockRows : [];
+  if (!rows.length) return json_({ ok: false, error: '저장할 옵션 행이 없습니다.' });
+  const operationId = String(data.operationId || '').trim();
+  if (!/^[A-Za-z0-9_-]{12,120}$/.test(operationId)) return json_({ ok: false, error: '등록 작업번호가 올바르지 않습니다.' });
+  const operationKey = 'overstock-save:' + operationId;
+  const cache = CacheService.getScriptCache();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const cached = cache.get(operationKey);
+    if (cached) return json_(JSON.parse(cached));
+
+    const lastColumn = sheet.getLastColumn();
+    const headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(h => String(h || '').trim());
+    const col = name => headers.indexOf(name);
+    const skuCol = col('모델SKU');
+    if (skuCol < 0) return json_({ ok: false, error: "재고과다 탭 1행에서 '모델SKU' 열을 찾지 못했습니다." });
+    const imageCol = col('이미지');
+    const missingHeaders = [];
+    rows.forEach(row => Object.keys(row).forEach(name => {
+      if (col(name) < 0 && missingHeaders.indexOf(name) < 0) missingHeaders.push(name);
+    }));
+
+    // 같은 파일 이름이 이미 있는 사진은 지우지 않는다(제품DB 이미지 수식이 그 파일을 가리킬 수 있음).
+    const imageFormulas = saveProductImages_(data.productImages || [], true);
+
+    const lastRow = sheet.getLastRow();
+    const existingSkus = lastRow >= 2 ? sheet.getRange(2, skuCol + 1, lastRow - 1, 1).getValues().map(r => String(r[0] || '').trim()) : [];
+    const numberColumns = ['원가(부가세포함)', '쿠팡 판매가', '공급가', '마진'];
+    let added = 0, updated = 0;
+    rows.forEach(source => {
+      const sku = String(source['모델SKU'] || '').trim();
+      if (!sku) throw new Error('모델SKU가 비어 있는 행이 있습니다.');
+      const values = Object.assign({}, source);
+      const imageName = String(values['이미지'] || '');
+      if (imageFormulas[imageName]) values['이미지'] = imageFormulas[imageName]; else delete values['이미지'];
+      const found = existingSkus.indexOf(sku);
+      let rowNumber;
+      if (found >= 0) {
+        rowNumber = found + 2;
+        updated++;
+      } else {
+        // 새 행은 맨 아래가 아니라 헤더 바로 아래(2행부터)에 끼워 넣는다. 옵션이 여러 개면 들어온 순서대로 2, 3, 4행.
+        rowNumber = 2 + added;
+        if (sheet.getLastRow() >= rowNumber) {
+          sheet.insertRowBefore(rowNumber);
+          // 끼워 넣은 빈 행은 바로 아래(원래 첫 데이터 행)의 서식·행높이를 따라 한다. 값은 복사하지 않는다.
+          const below = rowNumber + 1;
+          sheet.getRange(below, 1, 1, lastColumn).copyTo(sheet.getRange(rowNumber, 1, 1, lastColumn), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+          sheet.setRowHeight(rowNumber, sheet.getRowHeight(below));
+        }
+        sheet.getRange(rowNumber, skuCol + 1).setValue(sku);
+        existingSkus.splice(rowNumber - 2, 0, sku);
+        const stockCol = col('현재고'), inboundCol = col('누적입고');
+        if (stockCol >= 0) sheet.getRange(rowNumber, stockCol + 1).setValue(0);
+        if (inboundCol >= 0) sheet.getRange(rowNumber, inboundCol + 1).setValue(0);
+        added++;
+      }
+      Object.keys(values).forEach(name => {
+        const c = col(name);
+        if (c < 0 || c === skuCol) return;
+        let v = values[name];
+        if (v === '' || v === null || v === undefined) return;
+        // 제조국명은 기존 행에 이미 다른 값이 있으면 그 값을 유지한다(비어 있을 때만 채움).
+        if (name === '제조국명' && found >= 0 && String(sheet.getRange(rowNumber, c + 1).getValue() || '').trim()) return;
+        if (numberColumns.indexOf(name) >= 0) {
+          v = number_(v);
+          sheet.getRange(rowNumber, c + 1).setNumberFormat('#,##0').setValue(v);
+        } else if (name === '도매꾹 판매가') {
+          sheet.getRange(rowNumber, c + 1).setNumberFormat('@').setValue(String(v));
+        } else {
+          sheet.getRange(rowNumber, c + 1).setValue(v);
+        }
+      });
+    });
+    const result = { ok: true, saved: rows.length, added: added, updated: updated, missingHeaders: missingHeaders };
+    cache.put(operationKey, JSON.stringify(result), 21600);
+    return json_(result);
+  } finally {
+    lock.releaseLock();
+  }
+}
 
 function upsertProduct_(db, productInputRow, productDbRows) {
   if (!Array.isArray(productInputRow) || !productInputRow.length) return;

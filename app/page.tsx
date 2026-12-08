@@ -61,6 +61,8 @@ type Product = {
   dimension: string;
   cost: string;
   price: string;
+  /** 도매꾹용 저장 때 구글시트 재고과다 탭 '도매꾹 판매가'(AK열)에 넣는 값 */
+  wholesalePrice?: string;
   /** 카테고리 전용 쿠팡 양식 칸(칸 이름 → 이 상품만의 값) */
   extraFields?: Record<string, string>;
   /** 색상옵션 → 쿠팡 색상계열(상품마다 고친 값) */
@@ -217,6 +219,8 @@ function openExternalUrl(url: string) {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
+const DEFAULT_WHOLESALE_PRICE = "1:5000, 10:4000, 50:3000, 100:2000";
+
 const DEFAULT_PRODUCT: Product = {
   supplier: DEFAULT_SUPPLIER,
   category: "반지",
@@ -233,6 +237,7 @@ const DEFAULT_PRODUCT: Product = {
   dimension: "",
   cost: "2090", // 부가세포함 (부가세 미포함 1,900원)
   price: "14900",
+  wholesalePrice: DEFAULT_WHOLESALE_PRICE,
 };
 
 function defaultRingSizes(gender: string) {
@@ -581,7 +586,7 @@ export default function Home() {
   const [labelImporterName, setLabelImporterName] = useState("프리스타일");
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchStatus, setBatchStatus] = useState("");
-  const [batchMode, setBatchMode] = useState<"practice" | "actual" | "edit">("actual");
+  const [batchMode, setBatchMode] = useState<"practice" | "actual" | "edit" | "domeggook">("actual");
   const [quoteQueue, setQuoteQueue] = useState<QuoteQueueRecord[]>([]);
   const [quoteQueueBusy, setQuoteQueueBusy] = useState("");
   const [drafts, setDrafts] = useState<ListedProductDraft[]>([]);
@@ -2700,8 +2705,44 @@ export default function Home() {
     }
   };
 
+  // 2026-12-08 도매꾹용: 제품DB가 아니라 구글시트 '재고과다' 탭에 저장한다(모델SKU가 이미 있으면 그 행을 덮어씀).
+  // 현재상태는 '도매꾹 등록완료'로 자동 입력. 견적서·상품 폴더·ZIP은 만들지 않는다.
+  const saveForDomeggook = async () => {
+    const required: string[] = [];
+    if (!model) required.push("모델명");
+    if (!product.category) required.push("카테고리");
+    if (!product.dimension.trim()) required.push("치수");
+    if (sizeRequired && !product.sizes.trim()) required.push("사이즈");
+    if (required.length) {
+      setBatchStatus(`필수 항목 부족: ${required.join(", ")}`);
+      return;
+    }
+    try {
+      requireVariantImages();
+    } catch (error) {
+      setBatchStatus(`오류: ${error instanceof Error ? error.message : "옵션 사진을 확인해주세요."}`);
+      return;
+    }
+    setBatchBusy(true);
+    setBatchStatus("구글시트 재고과다 탭에 저장하고 있습니다...");
+    try {
+      if (!await ensureNoidbActionSession()) {
+        setBatchStatus("도매꾹용 저장을 취소했습니다. 구글시트는 변경하지 않았습니다.");
+        return;
+      }
+      const sync = await syncProductDbToGoogleSheet(await buildCollectInput(), { overstock: true });
+      if (!sync.ok) throw new Error(sync.message);
+      setBatchStatus(sync.message);
+    } catch (e) {
+      setBatchStatus(`오류: ${e instanceof Error ? e.message : "저장 실패"}`);
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
   const batchSave = async () => {
     if (batchMode === "edit") { await saveForEdit(); return; }
+    if (batchMode === "domeggook") { await saveForDomeggook(); return; }
     const isActual = batchMode === "actual";
     if (isActual) setRegistrationUploadReady(null);
     const required: string[] = [];
@@ -3499,6 +3540,10 @@ export default function Home() {
           <Field label="판매가">
             <input inputMode="numeric" value={product.price} onChange={e => update("price", e.target.value)} />
           </Field>
+          <Field label="도매꾹 판매가 (도매꾹용 저장 때만 사용)">
+            <input value={product.wholesalePrice ?? DEFAULT_WHOLESALE_PRICE} placeholder={DEFAULT_WHOLESALE_PRICE}
+              onChange={e => update("wholesalePrice", e.target.value)} />
+          </Field>
           </div>
         </div>
         <div className="results" style={{ marginTop: 14 }}>
@@ -3995,13 +4040,17 @@ export default function Home() {
           <button type="button" className={batchMode === "practice" ? "selected" : ""} onClick={() => setBatchMode("practice")}>
             <strong>테스트·교육용</strong><span>ZIP만 생성 · 폴더와 제품DB 변경 없음</span>
           </button>
+          <button type="button" className={batchMode === "domeggook" ? "selected" : ""} onClick={() => setBatchMode("domeggook")}>
+            <strong>도매꾹용</strong><span>제품DB 말고 재고과다 탭에 저장 · 같은 모델SKU는 덮어씀</span>
+          </button>
         </div>
+        {batchMode === "domeggook" && <p className="detailMessage">도매꾹용: 구글시트 '재고과다' 탭에 옵션(모델SKU)별 1행씩 저장합니다. 같은 모델SKU가 이미 있으면 그 행을 덮어쓰고, 제품DB는 변경하지 않습니다. 도매꾹 판매가: {product.wholesalePrice ?? DEFAULT_WHOLESALE_PRICE}</p>}
         {batchMode === "actual" && modelDuplicate && !modelReregisterable && (colorAddReady
           ? <p className="detailMessage">기존 모델입니다. 새 컬러만 제품DB에 추가합니다. 기존 행은 바꾸지 않고, 파일은 새 컬러분만 &apos;{model}_컬러추가_월일&apos; 폴더에 저장합니다.</p>
           : <p className="dangerAlert">기존 모델입니다. 판매중지 상태가 아닌 모델의 일괄 등록은 차단됩니다.</p>)}
         <div className="finalSaveActions">
           <button className="finalSaveAll" type="button" disabled={batchBusy} onClick={batchSave}>
-            {batchBusy ? "저장 중..." : batchMode === "practice" ? "테스트 ZIP 생성" : batchMode === "edit" ? "수정 파일 저장" : colorAddReady ? "새 컬러만 저장" : "전체 파일 저장"}
+            {batchBusy ? "저장 중..." : batchMode === "practice" ? "테스트 ZIP 생성" : batchMode === "edit" ? "수정 파일 저장" : batchMode === "domeggook" ? "재고과다 탭에 저장" : colorAddReady ? "새 컬러만 저장" : "전체 파일 저장"}
           </button>
         </div>
         {draftStatus && <p className="detailMessage" role="status" aria-live="polite">{draftStatus}</p>}
@@ -4197,7 +4246,7 @@ export default function Home() {
         </button>
         <button type="button" className="softApricotButton" onClick={openDraftsAndScroll} title="임시저장 목록을 열고 그 위치로 이동합니다">임시저장 불러오기</button>
         <button type="button" className="softPinkButton" disabled={batchBusy} onClick={() => void saveAllAndGo()}>
-          {batchBusy ? "저장 중..." : batchMode === "practice" ? "테스트 ZIP" : batchMode === "edit" ? "수정 파일 저장" : colorAddReady ? "새 컬러만 저장" : "전체 파일 저장"}
+          {batchBusy ? "저장 중..." : batchMode === "practice" ? "테스트 ZIP" : batchMode === "edit" ? "수정 파일 저장" : batchMode === "domeggook" ? "재고과다 탭에 저장" : colorAddReady ? "새 컬러만 저장" : "전체 파일 저장"}
         </button>
       </nav>
       <div className="floatingSaveSpacer" aria-hidden="true" />
