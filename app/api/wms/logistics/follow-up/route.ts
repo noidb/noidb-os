@@ -11,6 +11,7 @@ import { readWeeklyDiscontinueQueue, syncWeeklyDiscontinueQueue } from "@/lib/wm
 import { collectFollowUpDiscontinue, completeFollowUpDiscontinue, previewFollowUpDiscontinue, LOGISTICS_DISCONTINUE_STATUS_RUN_ID } from "@/lib/wms/logistics-discontinue-adapter";
 import { completeStatusRequests, listStatusRequests } from "@/lib/wms/vendor-order-actions";
 import { recordWeeklyCouponChecks, weeklyKoreaDay } from "@/lib/wms/weekly-work-state";
+import { expandOutputFiles } from "@/lib/wms/unzip-outputs";
 import { generatedDriveSaveHeaders } from "@/lib/wms/google-drive-oauth-writer";
 
 export const runtime = "nodejs";
@@ -21,6 +22,15 @@ const DRIVE_FOLDERS: Record<"reorder" | "marketing" | "discontinue", string[]> =
   marketing: ["쿠팡데이터", "마케팅"], // G:\내 드라이브\쿠팡데이터\마케팅
   discontinue: ["쿠팡데이터", "제품관리", "단종신청"], // G:\내 드라이브\쿠팡데이터\제품관리\단종신청
 };
+async function saveFilesToDrive(files: Array<{ fileName: string; base64: string }>, folder: string[]) {
+  const names: string[] = []; let warning = "";
+  for (const file of files) {
+    const saved = await generatedDriveSaveHeaders(Buffer.from(file.base64, "base64"), file.fileName, fileMime(file.fileName), folder);
+    if (saved["X-NOIDB-Drive-Saved"] === "true") names.push(decodeURIComponent(saved["X-NOIDB-Drive-File-Name"] || file.fileName));
+    else warning ||= decodeURIComponent(saved["X-NOIDB-Drive-Save-Warning"] || "");
+  }
+  return { names, driveSaved: names.length === files.length, warning: names.length === files.length ? "" : warning || "Drive 자동저장에 실패했습니다." };
+}
 const fileMime = (name: string) => /\.zip$/i.test(name) ? "application/zip" : /\.pdf$/i.test(name) ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const headers = { "Cache-Control": "private, no-store, max-age=0" };
 function baseline(): LogisticsAsideBaseline {
@@ -60,7 +70,7 @@ export async function GET(request: Request) {
     if (JSON.stringify(parsed.proof) !== JSON.stringify(immutableProof)) throw new Error("저장된 생성 파일 증빙이 변경되었습니다.");
     const digest = createHash("sha256").update(JSON.stringify([parsed.output?.fileName, parsed.output?.base64, parsed.output?.generated, parsed.proof])).digest("hex");
     if (parsed.digest !== digest || typeof parsed.output?.fileName !== "string" || typeof parsed.output?.base64 !== "string") throw new Error("저장된 생성 파일 근거를 확인하지 못했습니다.");
-    return NextResponse.json({ ok: true, fileName: parsed.output.fileName, base64: parsed.output.base64, outputKey, proof }, { headers });
+    return NextResponse.json({ ok: true, fileName: parsed.output.fileName, base64: parsed.output.base64, files: proof.kind === "marketing" ? await expandOutputFiles(parsed.output.fileName, parsed.output.base64) : undefined, outputKey, proof }, { headers });
   }
   catch { return NextResponse.json({ ok: false, error: "후속 처리 목록을 불러오지 못했습니다." }, { status: 500, headers }); }
 }
@@ -128,9 +138,10 @@ export async function POST(request: NextRequest) {
     if (body.action === "generateAdvertising") {
       const ads = await generateAdvertisingForPending(value.workspace);
       const folder = DRIVE_FOLDERS.marketing;
-      const saved = await generatedDriveSaveHeaders(Buffer.from(ads.base64, "base64"), ads.fileName, fileMime(ads.fileName), folder);
-      const driveSaved = saved["X-NOIDB-Drive-Saved"] === "true";
-      return NextResponse.json({ ok: true, ...ads, driveSaved, driveFolder: folder.join("\\"), driveWarning: driveSaved ? "" : decodeURIComponent(saved["X-NOIDB-Drive-Save-Warning"] || "") }, { headers });
+      const files = await expandOutputFiles(ads.fileName, ads.base64);
+      const results = await saveFilesToDrive(files, folder);
+      const driveSaved = results.driveSaved;
+      return NextResponse.json({ ok: true, ...ads, files, driveSaved, driveFolder: folder.join("\\"), driveWarning: results.warning }, { headers });
     }
     // 2026-12-08: 광고를 등록했거나 광고를 하지 않기로 한 SKU를 '광고 미등록' 목록에서 지운다.
     if (body.action === "clearAdvertising") {
@@ -176,9 +187,10 @@ export async function POST(request: NextRequest) {
       // 저장은 목록 저장이 끝난 뒤에 하고, 실패해도 생성 파일은 그대로 내려받을 수 있다(화면에 실패를 알림).
       if (body.kind === "reorder" || body.kind === "marketing" || body.kind === "discontinue") {
         const folder = DRIVE_FOLDERS[body.kind];
-        const saved = await generatedDriveSaveHeaders(Buffer.from(generated.base64, "base64"), generated.fileName, fileMime(generated.fileName), folder);
-        const driveSaved = saved["X-NOIDB-Drive-Saved"] === "true";
-        response = { ...response as object, driveSaved, driveFolder: folder.join("\\"), driveFileName: driveSaved ? decodeURIComponent(saved["X-NOIDB-Drive-File-Name"] || "") : "", driveWarning: driveSaved ? "" : decodeURIComponent(saved["X-NOIDB-Drive-Save-Warning"] || "") };
+        // 2026-12-08: zip 대신 쿠폰·광고 xlsx를 낱개로 저장·내려받는다(압축 풀기 불필요). 이력·근거는 기존 zip 그대로.
+        const files = body.kind === "marketing" ? await expandOutputFiles(generated.fileName, generated.base64) : [{ fileName: generated.fileName, base64: generated.base64 }];
+        const results = await saveFilesToDrive(files, folder);
+        response = { ...response as object, ...(body.kind === "marketing" ? { files } : {}), driveSaved: results.driveSaved, driveFolder: folder.join("\\"), driveFileName: results.names.join(", "), driveWarning: results.warning };
       }
     } else {
       if (body.action === "complete") {

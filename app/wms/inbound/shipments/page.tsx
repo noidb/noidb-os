@@ -165,6 +165,11 @@ function asFollowUpPayload(value: unknown): FollowUpPayload {
     throw new Error("후속 처리 응답 형식이 올바르지 않습니다.");
   return data as FollowUpPayload;
 }
+// 2026-12-08: 서버가 zip을 낱개 xlsx로 풀어 준 목록(files)이 있으면 그것을 받기 링크로 쓴다(압축 풀기 불필요).
+function toDownloadFiles(files: unknown): Array<{ fileName: string; href: string }> | undefined {
+  if (!Array.isArray(files) || !files.length) return undefined;
+  return files.map((file: { fileName: string; base64: string }) => ({ fileName: file.fileName, href: `data:${downloadMime(file.fileName)};base64,${file.base64}` }));
+}
 function downloadMime(fileName: string) {
   return fileName.toLowerCase().endsWith(".zip")
     ? "application/zip"
@@ -245,11 +250,11 @@ export default function ShipmentReceiptsPage() {
   // 2026-12-08: 광고 옵션ID 미연결 점검 결과와 광고 파일 받기 상태(누를 때만 조회).
   const [adCheck, setAdCheck] = useState<Array<{ skuId: string; productName: string; state: string; reason: string; suggestion: string; foundInTab?: string }> | null>(null);
   const [adChecked, setAdChecked] = useState<Record<string, boolean>>({});
-  const [adDownload, setAdDownload] = useState<{ fileName: string; href: string; note: string; skuIds: string[] } | null>(null);
+  const [adDownload, setAdDownload] = useState<{ fileName: string; href: string; files?: Array<{ fileName: string; href: string }>; note: string; skuIds: string[] } | null>(null);
   // 2026-11-16: 쿠폰 할인율은 기본 20%. 다르게 하고 싶은 SKU만 직접 입력한다(SKU ID → 입력한 글자). 비우면 20%.
   const [couponRates, setCouponRates] = useState<Record<string, string>>({});
   const [generatedDownloads, setGeneratedDownloads] = useState<
-    Record<string, { fileName: string; href: string }>
+    Record<string, { fileName: string; href: string; files?: Array<{ fileName: string; href: string }> }>
   >({});
   // 2026-11-06: 생성 파일을 G드라이브 폴더에 자동 저장한 결과(파일별). 저장 실패 때는 경고 문구.
   const [driveSavedFiles, setDriveSavedFiles] = useState<
@@ -432,6 +437,7 @@ export default function ShipmentReceiptsPage() {
           [data.outputKey]: {
             fileName: data.fileName,
             href: `data:${downloadMime(data.fileName)};base64,${data.base64}`,
+            files: toDownloadFiles(data.files),
           },
         }));
       }
@@ -492,7 +498,7 @@ export default function ShipmentReceiptsPage() {
         const bad = (data.items || []).filter((item: { state: string }) => item.state !== "linked").length;
         setMessage(bad ? `광고 옵션ID가 연결되지 않은 SKU가 ${bad}개 있습니다. 아래 원인과 해결 방법을 확인해 주세요.` : "모든 SKU의 광고 옵션ID가 연결되어 있습니다.");
       } else {
-        setAdDownload({ fileName: data.fileName, href: `data:${downloadMime(data.fileName)};base64,${data.base64}`, skuIds: Array.isArray(data.advertisedSkuIds) ? data.advertisedSkuIds : [], note: `광고 대상 ${data.advertisedSkuIds?.length || 0}개 SKU${data.missingSkuIds?.length || data.conflictingSkuIds?.length ? ` · 아직 연결 안 된 ${(data.missingSkuIds?.length || 0) + (data.conflictingSkuIds?.length || 0)}개는 목록에 남아 있습니다` : ""}${data.driveSaved ? " · 구글드라이브 마케팅 폴더에 저장됨" : data.driveWarning ? ` · 드라이브 저장 실패(${data.driveWarning}) — 아래 파일을 직접 받아 주세요` : ""}` });
+        setAdDownload({ fileName: data.fileName, href: `data:${downloadMime(data.fileName)};base64,${data.base64}`, files: toDownloadFiles(data.files), skuIds: Array.isArray(data.advertisedSkuIds) ? data.advertisedSkuIds : [], note: `광고 대상 ${data.advertisedSkuIds?.length || 0}개 SKU${data.missingSkuIds?.length || data.conflictingSkuIds?.length ? ` · 아직 연결 안 된 ${(data.missingSkuIds?.length || 0) + (data.conflictingSkuIds?.length || 0)}개는 목록에 남아 있습니다` : ""}${data.driveSaved ? " · 구글드라이브 마케팅 폴더에 저장됨" : data.driveWarning ? ` · 드라이브 저장 실패(${data.driveWarning}) — 아래 파일을 직접 받아 주세요` : ""}` });
         setMessage("광고 등록 파일을 만들었습니다. 쿠팡에 등록한 뒤 '광고 등록 완료'를 눌러 목록에서 지워 주세요.");
       }
     } catch (cause) {
@@ -523,6 +529,7 @@ export default function ShipmentReceiptsPage() {
         [proof.outputKey]: {
           fileName: data.fileName || proof.fileName,
           href: `data:${downloadMime(data.fileName || proof.fileName)};base64,${data.base64}`,
+          files: toDownloadFiles(data.files),
         },
       }));
     } catch (cause) {
@@ -1648,13 +1655,16 @@ export default function ShipmentReceiptsPage() {
                     )}
                     {activeFollowUpProof &&
                       (download ? (
-                        <a
-                          className={styles.linkButton}
-                          href={download.href}
-                          download={download.fileName}
-                        >
-                          {driveSavedFiles[activeFollowUpProof.outputKey]?.saved ? "파일 다운로드 (따로 받을 때만)" : "파일 다운로드"}
-                        </a>
+                        (download.files?.length ? download.files : [download]).map((file) => (
+                          <a
+                            key={file.fileName}
+                            className={styles.linkButton}
+                            href={file.href}
+                            download={file.fileName}
+                          >
+                            {driveSavedFiles[activeFollowUpProof.outputKey]?.saved ? `${file.fileName} 다운로드 (따로 받을 때만)` : `${file.fileName} 다운로드`}
+                          </a>
+                        ))
                       ) : (
                         !fixture && (
                           <button
@@ -1872,7 +1882,7 @@ export default function ShipmentReceiptsPage() {
                 ))}
                 <div className={styles.workActions}>
                   <button className={styles.button} disabled={busy || fixture} onClick={() => void advertisingCall("generateAdvertising")}>광고 파일 받기 (연결된 SKU만)</button>
-                  {adDownload && <a className={styles.linkButton} href={adDownload.href} download={adDownload.fileName}>{adDownload.fileName} 다운로드</a>}
+                  {adDownload && (adDownload.files?.length ? adDownload.files : [adDownload]).map(file => <a key={file.fileName} className={styles.linkButton} href={file.href} download={file.fileName}>{file.fileName} 다운로드</a>)}
                   {adDownload && <button className={styles.button} disabled={busy} onClick={() => { if (window.confirm("쿠팡에 광고를 등록했나요? 연결되어 광고 파일에 들어간 SKU만 목록에서 지워집니다.")) void advertisingDoneForDownloaded(); }}>광고 등록 완료</button>}
                 </div>
                 {adDownload && <p className={styles.meta}>{adDownload.note}</p>}
