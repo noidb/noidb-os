@@ -242,6 +242,10 @@ export default function ShipmentReceiptsPage() {
   >({});
   const [couponStartsOn, setCouponStartsOn] = useState("");
   const [couponExpiresOn, setCouponExpiresOn] = useState("");
+  // 2026-12-08: 광고 옵션ID 미연결 점검 결과와 광고 파일 받기 상태(누를 때만 조회).
+  const [adCheck, setAdCheck] = useState<Array<{ skuId: string; productName: string; state: string; reason: string; suggestion: string; foundInTab?: string }> | null>(null);
+  const [adChecked, setAdChecked] = useState<Record<string, boolean>>({});
+  const [adDownload, setAdDownload] = useState<{ fileName: string; href: string; note: string; skuIds: string[] } | null>(null);
   // 2026-11-16: 쿠폰 할인율은 기본 20%. 다르게 하고 싶은 SKU만 직접 입력한다(SKU ID → 입력한 글자). 비우면 20%.
   const [couponRates, setCouponRates] = useState<Record<string, string>>({});
   const [generatedDownloads, setGeneratedDownloads] = useState<
@@ -457,6 +461,44 @@ export default function ShipmentReceiptsPage() {
       );
     } finally {
       if (!background) setBusy(false);
+    }
+  }
+
+  async function advertisingDoneForDownloaded() {
+    if (!adDownload?.skuIds.length) return;
+    await followUpAction({ action: "clearAdvertising", skuIds: adDownload.skuIds }, `광고 등록 완료 ${adDownload.skuIds.length}개 SKU를 목록에서 지웠습니다.`);
+    setAdDownload(null);
+  }
+
+  /** 2026-12-08: 광고 옵션ID 점검·광고 파일 받기. 목록/이력은 바꾸지 않고 결과만 화면에 보여 준다. */
+  async function advertisingCall(action: "checkAdvertising" | "generateAdvertising") {
+    if (!payload || !followUp || fixture) return;
+    setBusy(true);
+    setError("");
+    try {
+      const fresh = await fetch("/api/wms/logistics/follow-up", { cache: "no-store" });
+      const freshData = await fresh.json().catch(() => ({}));
+      if (!fresh.ok || !freshData.token) throw new Error(freshData.error || "최신 후속 처리 목록을 확인하지 못했습니다.");
+      const response = await fetch("/api/wms/logistics/follow-up", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, token: freshData.token, expectedCollectedAt: freshData.collectedAt }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || "광고 옵션ID를 확인하지 못했습니다.");
+      if (action === "checkAdvertising") {
+        setAdCheck(data.items || []);
+        const bad = (data.items || []).filter((item: { state: string }) => item.state !== "linked").length;
+        setMessage(bad ? `광고 옵션ID가 연결되지 않은 SKU가 ${bad}개 있습니다. 아래 원인과 해결 방법을 확인해 주세요.` : "모든 SKU의 광고 옵션ID가 연결되어 있습니다.");
+      } else {
+        setAdDownload({ fileName: data.fileName, href: `data:${downloadMime(data.fileName)};base64,${data.base64}`, skuIds: Array.isArray(data.advertisedSkuIds) ? data.advertisedSkuIds : [], note: `광고 대상 ${data.advertisedSkuIds?.length || 0}개 SKU${data.missingSkuIds?.length || data.conflictingSkuIds?.length ? ` · 아직 연결 안 된 ${(data.missingSkuIds?.length || 0) + (data.conflictingSkuIds?.length || 0)}개는 목록에 남아 있습니다` : ""}${data.driveSaved ? " · 구글드라이브 마케팅 폴더에 저장됨" : data.driveWarning ? ` · 드라이브 저장 실패(${data.driveWarning}) — 아래 파일을 직접 받아 주세요` : ""}` });
+        setMessage("광고 등록 파일을 만들었습니다. 쿠팡에 등록한 뒤 '광고 등록 완료'를 눌러 목록에서 지워 주세요.");
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "광고 옵션ID를 확인하지 못했습니다.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -1375,6 +1417,22 @@ export default function ShipmentReceiptsPage() {
             shortageQuantity: line.remainingQuantity ?? 0 }) as unknown as QueueRow)]
       : activeFollowUpQueue;
     const activeFollowUpProof = followUpProofOf(followUpKind);
+    const adPendingList = (followUpData as { advertisingPending?: Array<{ skuId: string; productName: string }> }).advertisingPending || [];
+    // 2026-12-08: '쿠폰만 받기' — 광고 옵션ID가 미연결이어도 쿠폰 파일만 만든다. 처리완료해도 광고 대상은 '광고 미등록'으로 남는다.
+    const generateCouponOnly = () => {
+      const rates: Record<string, number> = {};
+      for (const line of activeFollowUpQueue) {
+        const text = (couponRates[line.skuId] ?? "").trim();
+        if (!text) continue;
+        const rate = Number(text);
+        if (!Number.isInteger(rate) || rate < 1 || rate > 100) {
+          window.alert(`SKU ${line.skuId}의 할인율은 1~100 사이의 정수로 입력해 주세요. (비워 두면 20%입니다)`);
+          return;
+        }
+        if (rate !== 20) rates[line.skuId] = rate;
+      }
+      void followUpAction({ action: "generate", kind: "marketing", couponOnly: true, couponRates: rates }, "쿠폰 파일만 생성했습니다(광고 파일 없음). 처리완료하면 광고 대상은 '광고 미등록'으로 남습니다.");
+    };
     return (
       <section className={styles.followUp} aria-label="후속처리">
             <article className={styles.workArea}>
@@ -1574,7 +1632,7 @@ export default function ShipmentReceiptsPage() {
                   <div className={styles.fileControls}>
                     <p className={styles.meta}>
                       {activeFollowUpProof
-                        ? `현재 파일: ${activeFollowUpProof.fileName} · 생성 파일 대상 ${proofTargetCount(activeFollowUpProof)}건`
+                        ? `현재 파일: ${activeFollowUpProof.fileName} · 생성 파일 대상 ${proofTargetCount(activeFollowUpProof)}건${(activeFollowUpProof as { couponOnly?: boolean }).couponOnly ? " · 쿠폰만(광고 파일 없음)" : ""}`
                         : "현재 생성 파일 없음"}
                     </p>
                     {activeFollowUpProof && driveSavedFiles[activeFollowUpProof.outputKey] && (
@@ -1671,6 +1729,16 @@ export default function ShipmentReceiptsPage() {
                             ? `미납분 재발주요청 파일 생성 (${activeFollowUpQueue.length + reorderReadyLines.length}건)`
                             : "쿠폰·광고 파일 생성"}
                       </button>
+                      {followUpKind === "marketing" && !fixture && (
+                        <button className={styles.button} disabled={busy || blocked || !activeFollowUpQueue.length} onClick={generateCouponOnly}>
+                          쿠폰만 받기 (광고 제외)
+                        </button>
+                      )}
+                      {followUpKind === "marketing" && !fixture && (
+                        <button className={styles.button} disabled={busy} onClick={() => void advertisingCall("checkAdvertising")}>
+                          광고 옵션ID 미연결 확인
+                        </button>
+                      )}
                       {followUpKind === "reorder" && !fixture && (
                         <button
                           className={styles.button}
@@ -1743,12 +1811,63 @@ export default function ShipmentReceiptsPage() {
                       : followUpKind === "discontinue"
                         ? "단종서류"
                         : "쿠폰·광고"}{" "}
-                    처리완료 이력 · {proof.fileName} · 대상{" "}
+                    {(proof as { couponOnly?: boolean }).couponOnly ? "(쿠폰만) " : ""}처리완료 이력 · {proof.fileName} · 대상{" "}
                     {proofTargetCount(proof)}건
                     {proof.completedAt ? ` · 완료 ${new Date(proof.completedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}
                   </p>
                 ))}
             </article>
+            {followUpKind === "marketing" && adCheck && (
+              <section className={styles.exclusions} aria-label="광고 옵션ID 점검">
+                <h3>광고 옵션ID 점검 ({adCheck.filter((item) => item.state !== "linked").length}개 미연결·충돌 / 전체 {adCheck.length}개)</h3>
+                <p className={styles.meta}>
+                  미연결이란, 제품DB에서 그 SKU의 옵션ID(vendorItemId)를 찾지 못해 광고 등록 파일에 넣을 수 없는 상태입니다. 아래 원인을 보고 고치거나, 지금은 ‘쿠폰만 받기’로 쿠폰만 먼저 처리하세요.
+                </p>
+                {adCheck.filter((item) => item.state !== "linked").map((item) => (
+                  <div className={styles.historyItem} key={item.skuId}>
+                    <strong>
+                      {item.productName || "상품명 없음"}
+                      <small style={{ display: "block", fontWeight: 400 }}>SKU {item.skuId} · {item.reason}</small>
+                    </strong>
+                    <span className={styles.meta}>{item.suggestion}</span>
+                  </div>
+                ))}
+                <button className={styles.button} onClick={() => setAdCheck(null)}>점검 결과 닫기</button>
+              </section>
+            )}
+            {followUpKind === "marketing" && (adPendingList.length > 0) && (
+              <section className={styles.exclusions} aria-label="광고 미등록 SKU">
+                <h3>광고 미등록 SKU ({adPendingList.length}개)</h3>
+                <p className={styles.meta}>쿠폰만 처리완료한 상품입니다. 광고 옵션ID가 연결되면 ‘광고 파일 받기’로 광고 등록 파일을 만들 수 있습니다(연결된 SKU만 들어가고, 미연결은 남습니다).</p>
+                <div className={styles.workActions}>
+                  <button className={styles.button} disabled={busy} onClick={() => setAdChecked(Object.fromEntries(adPendingList.map((item) => [item.skuId, true])))}>전체 선택</button>
+                  <button className={styles.button} disabled={busy} onClick={() => setAdChecked({})}>전체 해제</button>
+                  <button className={styles.button} disabled={busy || !adPendingList.some((item) => adChecked[item.skuId])} onClick={() => {
+                    const ids = adPendingList.filter((item) => adChecked[item.skuId]).map((item) => item.skuId);
+                    if (!ids.length || !window.confirm(`체크한 ${ids.length}개 SKU를 '광고 안 함'으로 목록에서 지울까요? (쿠폰 처리 이력·시트는 그대로 남습니다)`)) return;
+                    void followUpAction({ action: "clearAdvertising", skuIds: ids }, `${ids.length}개 SKU를 광고 미등록 목록에서 지웠습니다.`).then(() => setAdChecked({}));
+                  }}>체크한 항목 삭제 (광고 안 함)</button>
+                </div>
+                {adPendingList.map((item) => (
+                  <div className={styles.historyItem} key={item.skuId}>
+                    <label style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                      <input type="checkbox" checked={Boolean(adChecked[item.skuId])} onChange={(event) => setAdChecked((current) => ({ ...current, [item.skuId]: event.target.checked }))} />
+                    </label>
+                    <strong>
+                      {item.productName || "상품명 없음"}
+                      <small style={{ display: "block", fontWeight: 400 }}>SKU {item.skuId}</small>
+                    </strong>
+                    <button className={styles.button} disabled={busy} onClick={() => { if (window.confirm(`SKU ${item.skuId}를 '광고 안 함'으로 목록에서 지울까요? (쿠폰 처리 이력은 그대로 남습니다)`)) void followUpAction({ action: "clearAdvertising", skuIds: [item.skuId] }, `SKU ${item.skuId}를 광고 미등록 목록에서 지웠습니다.`); }}>광고 안 함</button>
+                  </div>
+                ))}
+                <div className={styles.workActions}>
+                  <button className={styles.button} disabled={busy || fixture} onClick={() => void advertisingCall("generateAdvertising")}>광고 파일 받기 (연결된 SKU만)</button>
+                  {adDownload && <a className={styles.linkButton} href={adDownload.href} download={adDownload.fileName}>{adDownload.fileName} 다운로드</a>}
+                  {adDownload && <button className={styles.button} disabled={busy} onClick={() => { if (window.confirm("쿠팡에 광고를 등록했나요? 연결되어 광고 파일에 들어간 SKU만 목록에서 지워집니다.")) void advertisingDoneForDownloaded(); }}>광고 등록 완료</button>}
+                </div>
+                {adDownload && <p className={styles.meta}>{adDownload.note}</p>}
+              </section>
+            )}
             {followUpKind === "marketing" &&
               followUpData.exclusionHistory.length > 0 && (
                 <section

@@ -18,10 +18,14 @@ export interface LogisticsFollowUpProof {
   kind: "marketing" | "discontinue" | "reorder"; outputKey: string; fileName: string; at: string; token: string;
   sourceKeys: string[]; sourceFingerprints: string[]; couponCount: number; discontinueCount: number;
   advertisingCount: number; advertisingFiles: string[]; completedAt?: string;
+  /** 2026-12-08: '쿠폰만 받기'로 만든 파일(광고 파일 없음). 처리완료해도 광고 대상은 '광고 미등록'으로 남는다. */
+  couponOnly?: boolean;
   reorderRows?: Array<{ sourceId: string; pair: string; sourceLineKey?: string; purchaseOrderNumber: string; skuId: string; shortageQuantity: number }>;
   requestIds?: string[]; requestSkuIds?: string[]; discontinueReviewToken?: string;
 }
-export interface LogisticsFollowUpState { exclusions?: LogisticsMarketingExclusion[]; proofs?: LogisticsFollowUpProof[]; blockedMarketingSkuIds?: string[] }
+/** 2026-12-08: 쿠폰만 처리완료한 SKU 중 광고 등록이 아직 안 된 것(광고 옵션ID 미연결 등). 광고를 하거나 '광고 안 함'으로 지울 때까지 남는다. */
+export interface LogisticsAdvertisingPending { skuId: string; productName: string; at: string; outputKey: string }
+export interface LogisticsFollowUpState { exclusions?: LogisticsMarketingExclusion[]; proofs?: LogisticsFollowUpProof[]; blockedMarketingSkuIds?: string[]; advertisingPending?: LogisticsAdvertisingPending[] }
 export interface LogisticsFollowUpResponse {
   ok: true; token: string; collectedAt?: string;
   queues: Record<LogisticsFollowUpKind, LogisticsFollowUpLine[]>;
@@ -30,4 +34,6 @@ export interface LogisticsFollowUpResponse {
   discontinuedSkuIds?: string[];
   /** 2026-12-08: 쿠폰·광고로 보내기 때 단종이라 자동 제외된 상품(안내용). */
   autoExcluded?: { skuId: string; productName: string }[];
+  /** 2026-12-08: 쿠폰만 처리완료되고 광고는 아직 안 된 SKU. */
+  advertisingPending?: LogisticsAdvertisingPending[];
 }

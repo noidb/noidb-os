@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import asideBaseline from "@/lib/wms/logistics-aside-baseline.json";
 import { buildLogisticsReceiptBoard, LOGISTICS_RECEIPT_EPOCH, logisticsTargetsFromSnapshot, type LogisticsAsideBaseline } from "@/lib/wms/logistics-receipts";
-import { activeMarketingExclusionKeys, completeLogisticsFollowUp, completeVendorReceiptOrigins, generateLogisticsFollowUp, logisticsFollowUpResponse, logisticsFollowUpToken, queueMarketing, setMarketingExclusion, unqueueMarketing, dismissDiscontinue } from "@/lib/wms/logistics-follow-up";
+import { activeMarketingExclusionKeys, checkAdvertisingLinks, clearAdvertisingPending, generateAdvertisingForPending, completeLogisticsFollowUp, completeVendorReceiptOrigins, generateLogisticsFollowUp, logisticsFollowUpResponse, logisticsFollowUpToken, queueMarketing, setMarketingExclusion, unqueueMarketing, dismissDiscontinue } from "@/lib/wms/logistics-follow-up";
 import { readPickingWaveStore } from "@/lib/wms/picking-wave/server-store";
 import { mutateWeeklyWorkspace, readWeeklyWorkspace } from "@/lib/wms/weekly-work-store";
 import { readWeeklyFile, saveWeeklyFile } from "@/lib/wms/weekly-work-files";
@@ -119,6 +119,23 @@ export async function POST(request: NextRequest) {
         return { proof, followUp: logisticsFollowUpResponse(workspace, value.board) };
       });
       return NextResponse.json({ ok: true, ...response as object }, { headers });
+    }
+    // 2026-12-08: 광고 옵션ID '미연결' 원인 점검(읽기 전용). 누를 때만 시트를 조회한다.
+    if (body.action === "checkAdvertising") {
+      return NextResponse.json({ ok: true, ...await checkAdvertisingLinks(value.workspace, value.board) }, { headers });
+    }
+    // 2026-12-08: 쿠폰만 처리완료한 뒤 남은 '광고 미등록' SKU 중 옵션ID가 연결된 것만 광고 파일로 받는다. 이력은 바꾸지 않는다.
+    if (body.action === "generateAdvertising") {
+      const ads = await generateAdvertisingForPending(value.workspace);
+      const folder = DRIVE_FOLDERS.marketing;
+      const saved = await generatedDriveSaveHeaders(Buffer.from(ads.base64, "base64"), ads.fileName, fileMime(ads.fileName), folder);
+      const driveSaved = saved["X-NOIDB-Drive-Saved"] === "true";
+      return NextResponse.json({ ok: true, ...ads, driveSaved, driveFolder: folder.join("\\"), driveWarning: driveSaved ? "" : decodeURIComponent(saved["X-NOIDB-Drive-Save-Warning"] || "") }, { headers });
+    }
+    // 2026-12-08: 광고를 등록했거나 광고를 하지 않기로 한 SKU를 '광고 미등록' 목록에서 지운다.
+    if (body.action === "clearAdvertising") {
+      const followUp = await mutateWeeklyWorkspace(workspace => { clearAdvertisingPending(workspace, body.skuIds); return logisticsFollowUpResponse(workspace, value.board); });
+      return NextResponse.json({ ok: true, followUp }, { headers });
     }
     if (body.action === "generate") {
       if (body.token !== logisticsFollowUpToken(value.workspace, value.board) || body.expectedCollectedAt !== value.board.collectedAt) throw new Error("목록이 변경됐습니다. 새로고침 후 다시 확인해 주세요.");

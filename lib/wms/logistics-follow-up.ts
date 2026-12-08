@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
+import JSZip from "jszip";
 import { buildWeeklyOutput, weeklyOutputKey } from "./weekly-work-output";
-import { loadWeeklyAdvertisingSelection } from "./weekly-advertising-source";
+import { buildWeeklyAdvertisingFiles } from "./weekly-advertising-files";
+import { diagnoseAdvertisingLinks, loadWeeklyAdvertisingSelection } from "./weekly-advertising-source";
 import { assertWeeklyCouponEligibility, validWeeklyCouponDate, weeklyCouponBlocks, weeklyKoreaDay, weeklyReviewToken } from "./weekly-work-state";
 import { LOGISTICS_DISCONTINUE_STATUS_RUN_ID } from "./logistics-discontinue-adapter";
 import { weeklyDiscontinueQueueRequestIds } from "./weekly-discontinue-queue";
@@ -74,7 +76,8 @@ export function logisticsFollowUpResponse(workspace: WeeklyWorkspace, board: Log
         ? { ...item, reason: "단종 분류로 자동 제외", autoBlocked: true }
         : { ...item, reason: item.reason || "직접 제외" });
     })(), proofs: workspace.logisticsFollowUp?.proofs || [],
-    discontinuedSkuIds: [...discontinuedSkuIdSet(workspace)].sort() };
+    discontinuedSkuIds: [...discontinuedSkuIdSet(workspace)].sort(),
+    advertisingPending: workspace.logisticsFollowUp?.advertisingPending || [] };
 }
 /** 2026-12-08: 단종으로 분류된 SKU 모음(차단 목록 + 단종 업무). */
 export function discontinuedSkuIdSet(workspace: WeeklyWorkspace) {
@@ -226,7 +229,7 @@ function parseCouponRates(value: unknown): Record<string, number> {
   }
   return rates;
 }
-export async function generateLogisticsFollowUp(workspace: WeeklyWorkspace, board: LogisticsReceiptBoard, input: { token: unknown; expectedCollectedAt: unknown; kind: unknown; couponRates?: unknown }, deps: Partial<{ loadWeeklyAdvertisingSelection: typeof loadWeeklyAdvertisingSelection; buildWeeklyOutput: typeof buildWeeklyOutput; buildWeeklyReorderWorkbook: typeof buildWeeklyReorderWorkbook }> = {}) {
+export async function generateLogisticsFollowUp(workspace: WeeklyWorkspace, board: LogisticsReceiptBoard, input: { token: unknown; expectedCollectedAt: unknown; kind: unknown; couponRates?: unknown; couponOnly?: unknown }, deps: Partial<{ loadWeeklyAdvertisingSelection: typeof loadWeeklyAdvertisingSelection; buildWeeklyOutput: typeof buildWeeklyOutput; buildWeeklyReorderWorkbook: typeof buildWeeklyReorderWorkbook }> = {}) {
   const services = { loadWeeklyAdvertisingSelection, buildWeeklyOutput, buildWeeklyReorderWorkbook, ...deps };
   assertCurrent(workspace, board, input.token, input.expectedCollectedAt); const kind = input.kind;
   if (kind !== "marketing" && kind !== "discontinue" && kind !== "reorder") throw new Error("생성할 후속 업무를 확인해 주세요.");
@@ -269,14 +272,23 @@ export async function generateLogisticsFollowUp(workspace: WeeklyWorkspace, boar
     }
     run.reviewedSkuIds = Object.keys(run.reviews);
   }
-  const advertising = kind === "marketing" ? await services.loadWeeklyAdvertisingSelection(run) : undefined;
+  // 2026-12-08: '쿠폰만 받기' — 광고 옵션ID가 미연결이어도 쿠폰 파일만 만든다(광고 파일·옵션ID 확인 없음).
+  const couponOnly = kind === "marketing" && input.couponOnly === true;
+  const advertising = kind === "marketing" && !couponOnly ? await services.loadWeeklyAdvertisingSelection(run) : undefined;
   if (kind === "marketing") assertWeeklyCouponEligibility(workspace, run);
+  if (advertising && (advertising.missingSkuIds.length || advertising.conflictingSkuIds.length)) {
+    const names = new Map(run.snapshot.couponItems.map(item => [item.skuId, item.productName]));
+    const list = (ids: string[]) => ids.slice(0, 5).map(id => `SKU ${id} ${names.get(id) || ""}`.trim()).join(", ") + (ids.length > 5 ? ` 외 ${ids.length - 5}개` : "");
+    const missing = advertising.missingSkuIds, conflict = advertising.conflictingSkuIds;
+    throw new Error(`광고 옵션 ID 확인이 필요합니다. 미연결 ${missing.length}개${missing.length ? `(${list(missing)})` : ""} · 충돌 ${conflict.length}개${conflict.length ? `(${list(conflict)})` : ""}. '쿠폰만 받기'로 쿠폰 파일만 먼저 받을 수 있습니다.`);
+  }
   const couponRates = kind === "marketing" ? parseCouponRates(input.couponRates) : undefined;
-  const output = await services.buildWeeklyOutput(run, kind === "marketing" ? "marketing" : "discontinue", new Date(), advertising, { couponRates });
-  const baseKey = weeklyOutputKey(run, kind === "marketing" ? "marketing" : "discontinue", new Date(), advertising?.token);
+  const outputKind = kind === "marketing" ? (couponOnly ? "coupon" : "marketing") : "discontinue";
+  const output = await services.buildWeeklyOutput(run, outputKind, new Date(), advertising, { couponRates });
+  const baseKey = weeklyOutputKey(run, outputKind, new Date(), advertising?.token);
   // Every saved output is immutable; repeat generation must not share a writable artifact key.
   const outputKey = hash([baseKey, output.fileName, output.base64, randomUUID()]);
-  const proof: LogisticsFollowUpProof = { kind, outputKey, fileName: output.fileName, at: now(), token: logisticsFollowUpToken(workspace, board), sourceKeys: runs.map(sourceKey), sourceFingerprints: runs.map(run => workspace.logisticsReceiptRoutes?.[sourceKey(run)]?.sourceFingerprint || ""), couponCount: output.generated.couponCount, discontinueCount: output.generated.discontinueCount, advertisingCount: output.generated.advertisingCount || 0, advertisingFiles: output.generated.advertisingFiles || [] };
+  const proof: LogisticsFollowUpProof = { kind, outputKey, fileName: output.fileName, at: now(), token: logisticsFollowUpToken(workspace, board), sourceKeys: runs.map(sourceKey), sourceFingerprints: runs.map(run => workspace.logisticsReceiptRoutes?.[sourceKey(run)]?.sourceFingerprint || ""), couponCount: output.generated.couponCount, discontinueCount: output.generated.discontinueCount, advertisingCount: output.generated.advertisingCount || 0, advertisingFiles: output.generated.advertisingFiles || [], ...(couponOnly ? { couponOnly: true } : {}) };
   if (statusRun && requestIds.length) {
     proof.requestIds = requestIds;
     proof.requestSkuIds = statusSkuIds;
@@ -326,7 +338,7 @@ export function completeLogisticsFollowUp(workspace: WeeklyWorkspace, board: Log
     proof.completedAt = at; return proof;
   }
   if (input.kind === "marketing") {
-    if (input.confirmCoupon !== true || input.confirmAdvertising !== true || !validWeeklyCouponDate(input.couponStartsOn) || !validWeeklyCouponDate(input.couponExpiresOn) || input.couponExpiresOn < weeklyKoreaDay() || input.couponStartsOn > input.couponExpiresOn) throw new Error("쿠폰·광고 등록 확인과 유효한 쿠폰 날짜를 입력해 주세요.");
+    if (input.confirmCoupon !== true || (!proof.couponOnly && input.confirmAdvertising !== true) || !validWeeklyCouponDate(input.couponStartsOn) || !validWeeklyCouponDate(input.couponExpiresOn) || input.couponExpiresOn < weeklyKoreaDay() || input.couponStartsOn > input.couponExpiresOn) throw new Error("쿠폰·광고 등록 확인과 유효한 쿠폰 날짜를 입력해 주세요.");
   } else if (input.confirmSubmitted !== true) throw new Error("단종 신청 완료를 확인해 주세요.");
   const rows = allSourceLines(board); const receiptKeys = proof.sourceKeys.filter(key => !key.startsWith("status::")); const sourceRuns = receiptKeys.map(key => workspace.runs.find(run => sourceKey(run) === key)).filter((run): run is WeeklyRun => Boolean(run));
   if (sourceRuns.length !== receiptKeys.length || sourceRuns.some((run, index) => { const row = rows.get(sourceKey(run)); return !row || row.state === "review" || receiptSourceFingerprint(row) !== proof.sourceFingerprints[index]; })) throw new Error("생성 후 쉽먼트 출처가 바뀌었습니다. 파일을 다시 생성해 주세요.");
@@ -335,5 +347,52 @@ export function completeLogisticsFollowUp(workspace: WeeklyWorkspace, board: Log
     else { const skuId = run.logisticsReceiptLine!.skuId; run.discontinueSubmittedSkuIds = [...new Set([...(run.discontinueSubmittedSkuIds || []), skuId])]; run.discontinueSubmittedAt ||= at; }
     run.completedAt ||= at; run.revision++; run.updatedAt = at;
   }
+  // 2026-12-08: 쿠폰만 처리완료하면 광고 대상은 '광고 미등록'으로 남겨 둔다(광고까지 끝난 것으로 보지 않는다).
+  if (input.kind === "marketing" && proof.couponOnly) {
+    const pending = new Map((workspace.logisticsFollowUp?.advertisingPending || []).map(item => [item.skuId, item]));
+    for (const run of sourceRuns) {
+      const skuId = run.logisticsReceiptLine!.skuId;
+      if (!pending.has(skuId)) pending.set(skuId, { skuId, productName: run.snapshot.couponItems.find(item => item.skuId === skuId)?.productName || "", at, outputKey: proof.outputKey });
+    }
+    workspace.logisticsFollowUp = { ...workspace.logisticsFollowUp, advertisingPending: [...pending.values()] };
+  }
   proof.completedAt = at; return proof;
 }
+/** 2026-12-08: 광고 미등록 SKU를 '광고 완료' 또는 '광고 안 함'으로 지운다(쿠폰 처리 이력은 건드리지 않는다). */
+export function clearAdvertisingPending(workspace: WeeklyWorkspace, skuIds: unknown) {
+  if (!Array.isArray(skuIds) || !skuIds.length || skuIds.length > 500 || skuIds.some(id => typeof id !== "string")) throw new Error("지울 광고 미등록 SKU를 확인해 주세요.");
+  const wanted = new Set(skuIds as string[]);
+  workspace.logisticsFollowUp = { ...workspace.logisticsFollowUp, advertisingPending: (workspace.logisticsFollowUp?.advertisingPending || []).filter(item => !wanted.has(item.skuId)) };
+}
+/**
+ * 2026-12-08: 광고 미등록 SKU 중 옵션ID가 연결된 것만 광고 등록 파일로 만든다(파일은 저장하지 않고 받기만 한다).
+ * 미연결·충돌 SKU는 목록에 그대로 남는다. 쿠폰·처리완료 이력은 바꾸지 않는다.
+ */
+export async function generateAdvertisingForPending(workspace: WeeklyWorkspace, deps: Partial<{ loadWeeklyAdvertisingSelection: typeof loadWeeklyAdvertisingSelection }> = {}) {
+  const services = { loadWeeklyAdvertisingSelection, ...deps };
+  const pending = workspace.logisticsFollowUp?.advertisingPending || [];
+  if (!pending.length) throw new Error("광고가 아직 안 된 SKU가 없습니다.");
+  const wanted = new Set(pending.map(item => item.skuId));
+  const runs = workspace.runs.filter(run => isMarketing(run) && wanted.has(run.logisticsReceiptLine!.skuId));
+  if (!runs.length) throw new Error("광고 미등록 SKU의 쿠폰 기록을 찾지 못했습니다.");
+  const run = transientRun(runs, "marketing");
+  const selection = await services.loadWeeklyAdvertisingSelection(run);
+  if (!selection.optionIds.length) throw new Error(`옵션ID가 연결된 SKU가 없어 광고 파일을 만들 수 없습니다. 미연결 ${selection.missingSkuIds.length}개 · 충돌 ${selection.conflictingSkuIds.length}개.`);
+  const files = await buildWeeklyAdvertisingFiles(selection.optionIds);
+  const zip = new JSZip();
+  for (const file of files) zip.file(file.fileName, file.buffer);
+  const fileName = `광고등록_${weeklyKoreaDay()}_${selection.resolved.length}개.zip`;
+  return { fileName, base64: await zip.generateAsync({ type: "base64", compression: "DEFLATE" }), advertisedSkuIds: selection.resolved.map(item => item.skuId), missingSkuIds: selection.missingSkuIds, conflictingSkuIds: selection.conflictingSkuIds };
+}
+/** 2026-12-08: '미연결 N개'의 원인을 SKU별로 풀어 보여 주는 점검(읽기 전용, 누를 때만 조회). */
+export async function checkAdvertisingLinks(workspace: WeeklyWorkspace, board: LogisticsReceiptBoard, deps: Partial<{ diagnose: typeof diagnoseAdvertisingLinks }> = {}) {
+  const services = { diagnose: diagnoseAdvertisingLinks, ...deps };
+  const response = logisticsFollowUpResponse(workspace, board);
+  const lines = response.queues.marketing.filter(line => !line.blockedReason);
+  const skuIds = [...new Set(lines.map(line => line.skuId))];
+  const names = new Map(lines.map(line => [line.skuId, line.productName]));
+  for (const item of workspace.logisticsFollowUp?.advertisingPending || []) { if (!skuIds.includes(item.skuId)) skuIds.push(item.skuId); if (!names.has(item.skuId)) names.set(item.skuId, item.productName); }
+  const items = await services.diagnose(skuIds);
+  return { items: items.map(item => ({ ...item, productName: names.get(item.skuId) || "" })) };
+}
+
