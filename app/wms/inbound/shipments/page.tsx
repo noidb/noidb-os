@@ -1870,15 +1870,11 @@ export default function ShipmentReceiptsPage() {
                   }}>체크한 항목 삭제 (광고 안 함)</button>
                 </div>
                 {adPendingList.map((item) => (
-                  <div className={styles.historyItem} key={item.skuId}>
-                    <label style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                      <input type="checkbox" checked={Boolean(adChecked[item.skuId])} onChange={(event) => setAdChecked((current) => ({ ...current, [item.skuId]: event.target.checked }))} />
-                    </label>
-                    <strong>
-                      {item.productName || "상품명 없음"}
-                      <small style={{ display: "block", fontWeight: 400 }}>SKU {item.skuId}</small>
-                    </strong>
-                    <button className={styles.button} disabled={busy} onClick={() => { if (window.confirm(`SKU ${item.skuId}를 '광고 안 함'으로 목록에서 지울까요? (쿠폰 처리 이력은 그대로 남습니다)`)) void followUpAction({ action: "clearAdvertising", skuIds: [item.skuId] }, `SKU ${item.skuId}를 광고 미등록 목록에서 지웠습니다.`); }}>광고 안 함</button>
+                  <div className={styles.historyItem} key={item.skuId} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 10px", padding: "4px 10px", marginBottom: "3px" }}>
+                    <input type="checkbox" checked={Boolean(adChecked[item.skuId])} onChange={(event) => setAdChecked((current) => ({ ...current, [item.skuId]: event.target.checked }))} />
+                    <strong style={{ flex: "1 1 180px", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={item.productName || ""}>{item.productName || "상품명 없음"}</strong>
+                    <small style={{ fontWeight: 400, whiteSpace: "nowrap" }}>SKU {item.skuId}</small>
+                    <button className={styles.button} style={{ padding: "4px 10px", minHeight: 0 }} disabled={busy} onClick={() => { if (window.confirm(`SKU ${item.skuId}를 '광고 안 함'으로 목록에서 지울까요? (쿠폰 처리 이력은 그대로 남습니다)`)) void followUpAction({ action: "clearAdvertising", skuIds: [item.skuId] }, `SKU ${item.skuId}를 광고 미등록 목록에서 지웠습니다.`); }}>광고 안 함</button>
                   </div>
                 ))}
                 <div className={styles.workActions}>
