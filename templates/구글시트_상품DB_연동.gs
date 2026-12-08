@@ -2825,7 +2825,8 @@ function reregistrationEligibility_(db, model, options) {
 function reregistrationColorToken_(value) {
   const text = String(value == null ? '' : value).trim().replace(/\s+/g, ' ').toUpperCase();
   if (!text) return '';
-  const aliases = { '실버':'SI', 'SILVER':'SI', 'SI':'SI', '골드':'GO', 'GOLD':'GO', 'GO':'GO',
+  const aliases = { '실버':'SI', 'SILVER':'SI', 'SI':'SI', '골드':'GO', 'GOLD':'GO', 'GO':'GO', '옐로골드':'GO', '옐로 골드':'GO', 'YELLOWGOLD':'GO', 'YELLOW GOLD':'GO', // 2026-12-08 사용자: 옐로골드도 골드
+    
     '로즈골드':'RG', '로즈 골드':'RG', 'ROSE GOLD':'RG', 'ROSEGOLD':'RG', 'RG':'RG',
     '블랙':'BK', 'BLACK':'BK', 'BK':'BK', '화이트':'WH', 'WHITE':'WH', 'WH':'WH',
     // 2026-10-23 사용자 지침: 색상 이름 ↔ 코드 (사이트 새 SKU 코드와 같음)
@@ -2912,7 +2913,7 @@ function reregistrationOptionEvidence_(model, values, columns) {
     color: color, size: size, titleColor: titleColor, titleSize: titleSize, tail: tail, tailColor: tailColor, conflict: conflict };
 }
 
-function reregistrationSemanticOption_(source, old, hasOtherSizes) {
+function reregistrationSemanticOption_(source, old, hasOtherSizes, fillBlankSize) {
   if (source.conflict || old.conflict || source.tail === null) return false;
   if (source.color && old.color && source.color !== old.color) return false;
   if (source.size && old.size && source.size !== old.size) return false;
@@ -2926,6 +2927,11 @@ function reregistrationSemanticOption_(source, old, hasOtherSizes) {
   const plainSize = value => value && value !== 'FREE' ? value : '';
   const oldColorAny = old.color || old.titleColor || old.tailColor;
   if (source.color && oldColorAny === source.color && plainSize(source.size) === plainSize(old.size || old.titleSize)) return true;
+  // 2026-12-08: 기존 행의 사이즈 근거가 전혀 없고(칸·상품명·SKU 끝 모두 공란) 새 옵션에만 사이즈가 있어도,
+  // 같은 색상이 새 옵션 중 한 개뿐이면 같은 옵션으로 본다(we011425: 기존 rose gold 사이즈 공란 vs 새 RG1621 16~21cm).
+  // 사이즈는 저장할 때 새 값으로 채워진다. 기존 같은 색상 행이 둘 이상이면 호출부가 그대로 멈춘다.
+  if (fillBlankSize && source.color && oldColorAny === source.color && plainSize(source.size)
+    && !plainSize(old.size) && !plainSize(old.titleSize) && !(old.tail && /\d/.test(old.tail))) return true;
   if (source.color !== 'SI' || !source.size || old.tail === null || !source.tail.startsWith('SI')) return false;
   if (old.color && old.color !== 'SI') return false;
   const sourceSizeCode = source.tail.slice(2);
@@ -3006,7 +3012,8 @@ function reregistrationOptionMatches_(model, existing, columns, newRows, sourceC
   sourceEvidence.forEach((item, index) => {
     if (matches[index]) return;
     // Check all same-model rows first. Removing reserved rows must not conceal ambiguity.
-    const candidates = oldEvidence.map((old, i) => reregistrationSemanticOption_(item, old, hasOtherSizes) ? i : -1).filter(i => i >= 0);
+    const fillBlankSize = Boolean(item.color) && sourceEvidence.filter(other => other.color === item.color).length === 1;
+    const candidates = oldEvidence.map((old, i) => reregistrationSemanticOption_(item, old, hasOtherSizes, fillBlankSize) ? i : -1).filter(i => i >= 0);
     if (candidates.length > 1) fail(index, '색상·사이즈가 같은 기존 옵션이 여러 행에 있어 자동 연결할 수 없습니다.', candidates);
     if (candidates.length === 1) { reserve(index, candidates[0], 'semantic'); return; }
     if (existing.length === 1 && newRows.length === 1) {
