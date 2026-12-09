@@ -193,8 +193,7 @@
   const popupNodes = () => [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [class*="modal" i], [class*="dialog" i], [class*="popup" i], [class*="alert" i]')].filter(el => visible(el) && txt(el).length > 1);
   let popupsBefore = new Set(), targetBtn = null, targetHit = false;
   // 체크·선택까지 하고, 누를 위치만 돌려준다(누르기는 확장이 '진짜 마우스 클릭'으로 한다).
-  async function prepare() {
-    const lines = [];
+  async function prepare(lines = []) {
     const idle = await waitIdle([], 120000);
     if (!idle.ok) return { ok: false, error: "쿠팡 '잠시만 기다려주세요' 로딩이 2분 넘게 안 끝남(체크 단계 전)", lines };
     // 04 법적 필수서류(맨 위 '상품 개별법령' 한 줄): 해당없음
@@ -244,10 +243,12 @@
     if (agree().some(([, el]) => !el?.checked)) { agree().forEach(([, el]) => clickInput(el)); await sleep(1000); state = buttonState(findButton("파일 검증하기")); }
     lines.push(`'파일 검증하기' 상태: ${state.ready ? "켜짐" : "꺼짐"} (${state.info})`);
     if (!state.ready) return { ok: false, error: "'파일 검증하기' 버튼이 켜지지 않음(업로드·동의 상태를 화면에서 확인해 주세요)", lines };
-    popupsBefore = new Set(popupNodes());
-    targetBtn = btn; targetHit = false;
-    btn.addEventListener("click", () => { targetHit = true; }, { capture: true, once: true });
-    return { ok: true, lines, point: centerOf(btn) };
+    // 1.4.12: 확장은 누르지 않는다. 사용자가 직접 누르도록 버튼을 빨간 테두리로 강조하고 안내만 띄운다.
+    btn.scrollIntoView({ block: "center" });
+    btn.style.outline = "4px solid #d93025"; btn.style.outlineOffset = "4px";
+    btn.addEventListener("click", () => { btn.style.outline = ""; showGuide(""); }, { once: true });
+    showGuide("② 자동 입력이 끝났습니다. 화면 맨 아래 빨간 테두리의 '파일 검증하기'를 직접 눌러 주세요.\n누르면 검증 후 실제 등록까지 진행됩니다.");
+    return { ok: true, lines };
   }
   // 누른 뒤 새로 뜬 쿠팡 안내창을 읽는다. '검증' 확인을 묻는 창이면 '확인' 버튼 위치도 돌려준다.
   function afterClick() {
@@ -289,7 +290,31 @@
     lines.push("목록을 40초 동안 새로고침해도 방금 올린 견적서가 안 보임");
     return { found: false, lines };
   }
+  // 쿠팡 화면 위쪽에 사용자가 할 일을 크게 띄운다(빈 글이면 지운다).
+  function showGuide(text) {
+    let box = document.getElementById("noidb-reg-guide");
+    if (!text) { box?.remove(); return; }
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "noidb-reg-guide";
+      box.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;max-width:720px;padding:14px 18px;border-radius:8px;background:#252525;color:#fff;font-size:15px;line-height:1.5;white-space:pre-line;box-shadow:0 4px 16px rgba(0,0,0,.3)";
+      document.body.appendChild(box);
+    }
+    box.textContent = `NOID-B 자동 입력: ${text}`;
+  }
+  // 체크 단계는 화면 쪽에서 혼자 진행하고, 확장은 진행 상황만 묻는다(오래 기다리는 한 번의 대화는 크롬이 끊었음).
+  let prepJob = null;
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message?.type === "NOIDB_REG_GUIDE") { showGuide(String(message.text || "")); sendResponse({ ok: true }); return false; }
+    if (message?.type === "NOIDB_REG_PREPARE_START") {
+      if (!prepJob || prepJob.done) {
+        const job = { done: false, lines: [], result: null };
+        prepJob = job;
+        prepare(job.lines).then(r => { job.result = r; }).catch(e => { job.result = { ok: false, error: String(e?.message || e), lines: job.lines }; }).finally(() => { job.done = true; });
+      }
+      sendResponse({ started: true }); return false;
+    }
+    if (message?.type === "NOIDB_REG_PREPARE_STATUS") { sendResponse(prepJob ? { done: prepJob.done, result: prepJob.result, lines: prepJob.lines.slice(-3) } : { done: true, result: null }); return false; }
     if (message?.type === "NOIDB_REG_MAP") { sendResponse(map()); return false; }
     if (message?.type === "NOIDB_REG_WAIT_IDLE") { waitIdle(Array.isArray(message.names) ? message.names : [], Number(message.limitMs) || 120000, message.strict === true).then(sendResponse); return true; }
     if (message?.type === "NOIDB_REG_QUOTE_ITEMS") { waitQuoteItems(Number(message.limitMs) || 40000).then(shown => sendResponse({ shown })); return true; }

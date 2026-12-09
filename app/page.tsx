@@ -1478,7 +1478,7 @@ export default function Home() {
     if (!base) return setAutoRegisterMessage("먼저 '폴더 경로 복사'를 한 번 눌러 상품DB 폴더 경로를 입력해 주세요(한 번만).");
     const requestId = `reg_${Date.now()}`;
     const names = registrationUploadReady.files.filter(path => !path.includes("/")).map(path => path.split("/").pop() || path);
-    setAutoRegisterMessage("확장에 요청을 보냈습니다. 쿠팡 화면이 새 탭으로 열립니다...");
+    setAutoRegisterMessage("확장에 요청을 보냈습니다. 쿠팡 화면이 새 창으로 열리면 견적서만 01 칸에 직접 끌어다 놓아 주세요...");
     window.postMessage({ type: "NOIDB_REGISTER_REQUEST", requestId, folder: `${base.replace(/[\\/]+$/, "")}\\${product.category}\\${model}`, model, files: names }, window.location.origin);
   };
 
@@ -4226,7 +4226,7 @@ export default function Home() {
             </div>
             <div className="registrationNextActions">
               <button type="button" className="secondaryButton" onClick={() => void copyModelFolderPath()}>폴더 경로 복사</button>
-              <button type="button" className="secondaryButton" onClick={startAutoRegister}>쿠팡에 자동 입력(검증까지)</button>
+              <button type="button" className="secondaryButton" onClick={startAutoRegister}>쿠팡에 자동 입력(검증 버튼은 직접)</button>
               <a href="https://supplier.coupang.com/qvt/registration" target="_blank" rel="noreferrer">Supplier Hub 대량상품등록 열기</a>
             </div>
             {autoRegisterMessage && <span className="registrationPathMessage">{autoRegisterMessage}</span>}
