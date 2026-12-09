@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NOID-B 서플라이허브 연결",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "description": "쿠팡 Supplier Hub의 주간 입고와 WIMS 전체 결과를 검증해 NOID-B로 전달합니다.",
   "permissions": ["storage", "debugger"],
   "host_permissions": ["https://supplier.coupang.com/*"],

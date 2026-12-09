@@ -35,6 +35,19 @@
     const at = document.elementFromPoint(x, y);
     return { x, y, hit: !!at && (zone.contains(at) || at.contains(zone)) };
   }
+  // 화면에 올라간 파일 줄(이름 옆 ⊗)의 지우기 버튼을 누른다
+  function clearFile(name) {
+    if (!name) return false;
+    const label = [...document.querySelectorAll("body *")].find(el => el.children.length === 0 && txt(el) === name && visible(el));
+    if (!label) return false;
+    let row = label.parentElement;
+    for (let i = 0; row && i < 5 && row.getBoundingClientRect().height < 70; i++) {
+      const btn = [...row.querySelectorAll('button, [role="button"], [class*="remove" i], [class*="delete" i], [class*="close" i], svg, i')].filter(el => !el.contains(label) && visible(el)).pop();
+      if (btn) { (btn.closest("button,[role=button]") || btn).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window })); return true; }
+      row = row.parentElement;
+    }
+    return false;
+  }
   function map() {
     const inputs = [...document.querySelectorAll('input[type="file"]')];
     const indexes = {}; const lines = [];
@@ -241,6 +254,7 @@
     if (message?.type === "NOIDB_REG_WAIT_IDLE") { waitIdle(Array.isArray(message.names) ? message.names : [], Number(message.limitMs) || 120000, message.strict === true).then(sendResponse); return true; }
     if (message?.type === "NOIDB_REG_QUOTE_ITEMS") { waitQuoteItems(Number(message.limitMs) || 40000).then(shown => sendResponse({ shown })); return true; }
     if (message?.type === "NOIDB_REG_REFIRE_QUOTE") { sendResponse({ ok: refireQuote(Number(message.index)) }); return false; }
+    if (message?.type === "NOIDB_REG_CLEAR_QUOTE") { sendResponse({ ok: clearFile(String(message.name || "")) }); return false; }
     if (message?.type === "NOIDB_REG_DROPZONE") { const p = dropzonePoint(Number(message.index)); sendResponse({ point: p && { x: p.x, y: p.y }, hit: !!p?.hit }); return false; }
     if (message?.type === "NOIDB_REG_MARK") { sendResponse({ now: performance.now() }); return false; }
     if (message?.type === "NOIDB_REG_NET") {

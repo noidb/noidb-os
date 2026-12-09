@@ -40,18 +40,13 @@ async function regAsk(tabId, message, tries = 40) {
   }
   return null;
 }
-// 이미 열린 대량등록 탭이 있으면 그대로 다시 쓰고, 없을 때만 새 탭을 연다.
+// 항상 '새 창'으로 연다(사용자 확인: 기존 창에 탭으로 열면 견적서를 올려도 공문 항목이 안 생기고, 새 창일 때는 생겼음).
+// 남아 있는 대량등록 탭은 닫고 시작한다.
 async function regOpenTab() {
   const found = await chrome.tabs.query({ url: `${REG_URL}*` }).catch(() => []);
-  const tab = found[0];
-  if (tab?.id != null) {
-    await chrome.tabs.update(tab.id, { active: true });
-    if (tab.windowId != null) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
-    // 새로고침하지 않는다: 사용자가 견적서를 먼저 직접 올려 둔 상태를 지우지 않기 위해(깨끗하게 하려면 사용자가 F5).
-    return tab.id;
-  }
-  const created = await chrome.tabs.create({ url: REG_URL, active: true });
-  return created.id;
+  for (const t of found) if (t.id != null) await chrome.tabs.remove(t.id).catch(() => undefined);
+  const win = await chrome.windows.create({ url: REG_URL, focused: true, type: "normal", state: "maximized" });
+  return win.tabs?.[0]?.id ?? (await chrome.tabs.query({ windowId: win.id }))[0].id;
 }
 // 주소 대신 '대량등록 화면이 실제로 응답하는지'로 판단한다. 로그인 화면이면 로그인을 기다렸다가 자동으로 이어 간다(최대 3분).
 async function regWaitReady(tabId, say) {
@@ -188,16 +183,21 @@ async function regRun(request, requesterTabId) {
         // 직접 올릴 때처럼 카테고리별 공문·서류 항목이 생겨야 다음으로 간다.
         await say("working", "견적서 분석(카테고리별 공문 항목 생성) 기다리는 중...", log);
         let shown = (await regWaitChunks(tabId, { type: "NOIDB_REG_QUOTE_ITEMS" }, 40000))?.shown;
-        if (!shown) {
-          log.push("견적서 올린 뒤 공문 항목이 안 생겨 변경 신호를 다시 보냄");
-          await regAsk(tabId, { type: "NOIDB_REG_REFIRE_QUOTE", index: map.indexes.quote }, 3);
-          shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 20000 }, 3))?.shown;
+        // 공문이 안 생기면 견적서 칸의 파일을 X로 지우고 다시 끌어다 놓는다(최대 2번).
+        for (let again = 1; again <= 2 && !shown; again++) {
+          const cleared = (await regAsk(tabId, { type: "NOIDB_REG_CLEAR_QUOTE", name: list[0] }, 3))?.ok;
+          log.push(`공문 항목이 안 생김 → 견적서 지우고 다시 놓기 ${again}차${cleared ? "" : "(지우기 버튼 못 찾음)"}`);
+          await regSleep(1500);
+          await regFocus(tabId);
+          const re = await regAsk(tabId, { type: "NOIDB_REG_DROPZONE", index: (await regAsk(tabId, { type: "NOIDB_REG_MAP" }, 3))?.indexes?.quote ?? index }, 3);
+          if (re?.point) await regDrop(tabId, re.point, list.map(join)).catch(e => log.push(`다시 놓기 오류: ${e?.message || e}`));
+          shown = (await regWaitChunks(tabId, { type: "NOIDB_REG_QUOTE_ITEMS" }, 30000))?.shown;
         }
         if (!shown) {
           const net = await regAsk(tabId, { type: "NOIDB_REG_NET", since: quoteMark }, 3);
           log.push(`진단: 견적서 올린 뒤 쿠팡 서버 호출 ${net?.paths?.length || 0}건${net?.paths?.length ? ` (${net.paths.join(", ")})` : ""}`);
           // 대안: 견적서만 사람이 직접 올리면, 확장이 알아채고 나머지를 이어서 한다.
-          await say("working", "쿠팡이 자동으로 올린 견적서로는 공문 항목을 만들지 않았습니다. 쿠팡 화면 01 견적서 칸의 파일을 X로 지우고, 같은 견적서를 직접 끌어다 올려 주세요. 올리면 확장이 알아채고 나머지를 이어서 합니다(최대 5분 기다림).", log);
+          await say("working", "자동으로 두 번 다시 놓아도 쿠팡이 공문 항목을 만들지 않았습니다. 쿠팡 화면 01 견적서 칸의 파일을 X로 지우고, 같은 견적서를 직접 끌어다 올려 주세요. 올리면 확장이 알아채고 나머지를 이어서 합니다(최대 5분 기다림).", log);
           shown = (await regWaitChunks(tabId, { type: "NOIDB_REG_QUOTE_ITEMS" }, 300000, sec => say("working", `견적서만 직접 올려 주세요(01 칸에 끌어다 놓기). 올리면 이어서 진행합니다. 기다린 시간 ${sec}초 / 최대 5분`, log)))?.shown;
           if (shown) log.push("견적서 직접 올림 확인 → 이어서 진행");
         }
