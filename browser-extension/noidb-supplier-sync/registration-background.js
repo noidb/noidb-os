@@ -83,7 +83,7 @@ async function regSetFiles(tabId, inputIndex, paths) {
 // 쿠팡 탭을 앞으로 가져오고 그 창에 초점을 준다(뒤에 있는 탭·창이면 쿠팡이 끌어놓기·분석을 제대로 처리하지 않았음).
 async function regFocus(tabId) {
   const tab = await chrome.tabs.update(tabId, { active: true }).catch(() => null);
-  if (tab?.windowId != null) await chrome.windows.update(tab.windowId, { focused: true, state: "normal" }).catch(() => chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined));
+  if (tab?.windowId != null) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined); // 창 크기(state)는 건드리지 않는다(1.4.8에서 최대화 창이 작아지던 원인)
 }
 // 파일 탐색기에서 끌어다 놓는 것과 같은 끌어놓기 동작(파일 경로 포함)
 async function regDrop(tabId, point, paths) {
@@ -121,12 +121,39 @@ function regDialogWatcher(tabId, log) {
   chrome.debugger.onEvent.addListener(on);
   return () => chrome.debugger.onEvent.removeListener(on);
 }
+// 진단: 쿠팡 견적서 관련 서버 응답(pre-parse, category-specific-guides 등)의 상태·크기·앞부분을 기록한다.
+function regNetWatcher(tabId, log, started) {
+  const pending = new Map(); const seen = [];
+  const on = (source, method, params) => {
+    if (source.tabId !== tabId) return;
+    if (method === "Network.responseReceived" && /\/qvt\/api\/v1\/quotation\//.test(params.response?.url || "")) {
+      let path = ""; try { path = new URL(params.response.url).pathname.replace("/qvt/api/v1/quotation/", ""); } catch { /* 무시 */ }
+      pending.set(params.requestId, { path, status: params.response.status });
+    }
+    if (method === "Network.loadingFinished" && pending.has(params.requestId)) {
+      const info = pending.get(params.requestId); pending.delete(params.requestId);
+      chrome.debugger.sendCommand({ tabId }, "Network.getResponseBody", { requestId: params.requestId }).then(r => {
+        const body = String(r?.body || "");
+        info.size = body.length; info.at = Math.round((Date.now() - started) / 1000);
+        seen.push(info);
+        log.push(`쿠팡 응답 ${info.path} ${info.status} ${body.length}자 (${info.at}초): ${body.replace(/\s+/g, " ").slice(0, 120)}`);
+      }).catch(() => { info.at = Math.round((Date.now() - started) / 1000); seen.push(info); log.push(`쿠팡 응답 ${info.path} ${info.status} (본문 못 읽음)`); });
+    }
+  };
+  chrome.debugger.onEvent.addListener(on);
+  return { seen, stop: () => chrome.debugger.onEvent.removeListener(on) };
+}
+async function regWaitGuides(net, fromCount, ms) {
+  const started = Date.now();
+  while (Date.now() - started < ms) { if (net.seen.slice(fromCount).some(x => /category-specific-guides/.test(x.path))) return true; await regSleep(300); }
+  return false;
+}
 async function regRun(request, requesterTabId) {
   const { requestId } = request;
   const say = (status, message, lines) => regStatus(requesterTabId, requestId, status, message, lines);
   const c = regClassify(request.files);
   const join = name => `${request.folder.replace(/[\\/]+$/, "")}\\${name}`;
-  let tabId = null, attached = false, stopWatch = () => undefined;
+  let tabId = null, attached = false, stopWatch = () => undefined, net = { seen: [], stop: () => undefined };
   try {
     await say("working", "쿠팡 대량등록 화면을 여는 중...");
     tabId = await regOpenTab();
@@ -140,6 +167,8 @@ async function regRun(request, requesterTabId) {
     const steps = [["quote", "견적서", [c.quote[0]]], ["image", "상품 이미지", c.images], ["label", "라벨", [c.label[0]]]];
     const log = [];
     stopWatch = regDialogWatcher(tabId, log);
+    await chrome.debugger.sendCommand({ tabId }, "Network.enable").catch(() => undefined);
+    net = regNetWatcher(tabId, log, Date.now());
     // 사용자가 견적서를 먼저 직접 올려 둔 경우(공문 항목이 이미 있음)는 견적서 칸을 건드리지 않는다.
     const already = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 1 }, 3))?.shown;
     if (already) log.push("견적서가 이미 올라가 공문 항목이 있어 견적서는 건너뜀");
@@ -180,24 +209,31 @@ async function regRun(request, requesterTabId) {
       }
       log.push(`${name} ${list.length}개 완료(${idle.waitedSec}초${idle.sawBusy ? ", 쿠팡 로딩 있었음" : ""})`);
       if (key === "quote") {
-        // 직접 올릴 때처럼 카테고리별 공문·서류 항목이 생겨야 다음으로 간다.
-        await say("working", "견적서 분석(카테고리별 공문 항목 생성) 기다리는 중...", log);
-        let shown = (await regWaitChunks(tabId, { type: "NOIDB_REG_QUOTE_ITEMS" }, 40000))?.shown;
-        // 공문이 안 생기면 견적서 칸의 파일을 X로 지우고 다시 끌어다 놓는다(최대 2번).
-        for (let again = 1; again <= 2 && !shown; again++) {
+        // 직접 올릴 때처럼 카테고리별 공문·서류 항목이 생겨야 다음으로 간다. 쿠팡은 보통 바로 만들므로 짧게 본다:
+        // 공문 자료 응답(category-specific-guides)을 최대 10초 기다리고, 응답 뒤 5초 안에 화면에 안 생길 때만 한 번 다시 놓는다.
+        await say("working", "견적서 분석(카테고리별 공문 항목 생성) 확인 중...", log);
+        const t0 = Date.now();
+        const gotGuides = await regWaitGuides(net, 0, 10000);
+        let shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 5000 }, 3))?.shown;
+        log.push(`1차: 공문 자료 응답 ${gotGuides ? "옴" : "안 옴"} / 화면 공문 항목 ${shown ? "생김" : "없음"} (${Math.round((Date.now() - t0) / 1000)}초)`);
+        if (!shown) {
+          const before = net.seen.length;
           const cleared = (await regAsk(tabId, { type: "NOIDB_REG_CLEAR_QUOTE", name: list[0] }, 3))?.ok;
-          log.push(`공문 항목이 안 생김 → 견적서 지우고 다시 놓기 ${again}차${cleared ? "" : "(지우기 버튼 못 찾음)"}`);
-          await regSleep(1500);
+          await regSleep(1000);
           await regFocus(tabId);
           const re = await regAsk(tabId, { type: "NOIDB_REG_DROPZONE", index: (await regAsk(tabId, { type: "NOIDB_REG_MAP" }, 3))?.indexes?.quote ?? index }, 3);
           if (re?.point) await regDrop(tabId, re.point, list.map(join)).catch(e => log.push(`다시 놓기 오류: ${e?.message || e}`));
-          shown = (await regWaitChunks(tabId, { type: "NOIDB_REG_QUOTE_ITEMS" }, 30000))?.shown;
+          const t1 = Date.now();
+          const fileShown = (await regAsk(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: list, limitMs: 5000, strict: true }, 3))?.ok === true;
+          const got2 = await regWaitGuides(net, before, 10000);
+          shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 5000 }, 3))?.shown;
+          log.push(`2차(지우기 ${cleared ? "됨" : "버튼 못 찾음"}): 파일 표시 ${fileShown ? "됨" : "안 됨"} / 공문 자료 응답 ${got2 ? "옴" : "안 옴"} / 화면 공문 항목 ${shown ? "생김" : "없음"} (${Math.round((Date.now() - t1) / 1000)}초)`);
         }
         if (!shown) {
-          const net = await regAsk(tabId, { type: "NOIDB_REG_NET", since: quoteMark }, 3);
-          log.push(`진단: 견적서 올린 뒤 쿠팡 서버 호출 ${net?.paths?.length || 0}건${net?.paths?.length ? ` (${net.paths.join(", ")})` : ""}`);
+          const calls = await regAsk(tabId, { type: "NOIDB_REG_NET", since: quoteMark }, 3);
+          log.push(`진단: 견적서 올린 뒤 쿠팡 서버 호출 ${calls?.paths?.length || 0}건${calls?.paths?.length ? ` (${calls.paths.join(", ")})` : ""}`);
           // 대안: 견적서만 사람이 직접 올리면, 확장이 알아채고 나머지를 이어서 한다.
-          await say("working", "자동으로 두 번 다시 놓아도 쿠팡이 공문 항목을 만들지 않았습니다. 쿠팡 화면 01 견적서 칸의 파일을 X로 지우고, 같은 견적서를 직접 끌어다 올려 주세요. 올리면 확장이 알아채고 나머지를 이어서 합니다(최대 5분 기다림).", log);
+          await say("working", "자동으로 다시 놓아도 쿠팡이 공문 항목을 만들지 않았습니다. 쿠팡 화면 01 견적서 칸의 파일을 X로 지우고, 같은 견적서를 직접 끌어다 올려 주세요. 올리면 확장이 알아채고 나머지를 이어서 합니다(최대 5분 기다림).", log);
           shown = (await regWaitChunks(tabId, { type: "NOIDB_REG_QUOTE_ITEMS" }, 300000, sec => say("working", `견적서만 직접 올려 주세요(01 칸에 끌어다 놓기). 올리면 이어서 진행합니다. 기다린 시간 ${sec}초 / 최대 5분`, log)))?.shown;
           if (shown) log.push("견적서 직접 올림 확인 → 이어서 진행");
         }
@@ -237,7 +273,7 @@ async function regRun(request, requesterTabId) {
   } catch (error) {
     await say("error", `자동 등록 중 오류: ${error?.message || error}`);
   } finally {
-    stopWatch();
+    stopWatch(); net.stop();
     if (attached) await chrome.debugger.detach({ tabId }).catch(() => undefined);
   }
 }
