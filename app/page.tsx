@@ -657,7 +657,14 @@ export default function Home() {
   const [autoRegisterMessage, setAutoRegisterMessage] = useState("");
   const [dbStatus, setDbStatus] = useState("");
   const [dbSavedFiles, setDbSavedFiles] = useState<string[]>([]);
-  const [registrationUploadReady, setRegistrationUploadReady] = useState<{ model: string; files: string[] } | null>(null);
+  const [registrationUploadReady, setRegistrationUploadReadyState] = useState<{ model: string; files: string[] } | null>(null);
+  // 2026-12-09 '전체 파일 저장' 결과를 임시저장에 함께 넣어, 새로고침 후 불러와도 '실제 등록파일 준비 완료' 카드가 다시 보이게 한다.
+  // 저장 직후 saveDraft가 바로 읽어야 해서 화면 값과 별도로 ref에도 즉시 담아 둔다.
+  const registrationUploadReadyRef = useRef<{ model: string; files: string[] } | null>(null);
+  const setRegistrationUploadReady = (value: { model: string; files: string[] } | null) => {
+    registrationUploadReadyRef.current = value;
+    setRegistrationUploadReadyState(value);
+  };
   const uploadPoolInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -2326,6 +2333,7 @@ export default function Home() {
       detailImages, detailHeader, detailFooter, detailPreview, sourcingUrls, sourcingUrlInputs, sourcingImages,
       uploadPool, title, tags, sourcingAnalysis,
       labelManufactureYearMonth, labelManufacturerName, labelImporterName, reregisterModelName, rocketNewModel, logoAppliedPreview,
+      registrationUploadReady: registrationUploadReadyRef.current?.model === model ? registrationUploadReadyRef.current : null,
     },
   });
 
@@ -2425,6 +2433,37 @@ export default function Home() {
     }
   };
 
+  /**
+   * 2026-12-09 임시저장에 '전체 파일 저장' 결과가 있으면 '실제 등록파일 준비 완료' 카드를 다시 띄운다.
+   * 저장폴더가 연결돼 있으면 카테고리/모델 폴더가 실제로 있는지 확인하고, 없으면 카드를 숨기고 안내한다.
+   */
+  const restoreRegistrationReady = (saved: unknown, category: string, draftModel: string) => {
+    const value = saved as { model?: unknown; files?: unknown } | null | undefined;
+    const files = Array.isArray(value?.files) ? value.files.filter((file): file is string => typeof file === "string") : [];
+    const readyModel = typeof value?.model === "string" ? value.model : "";
+    if (!readyModel || !files.length || readyModel.trim().toLowerCase() !== draftModel.trim().toLowerCase()) {
+      setRegistrationUploadReady(null);
+      return;
+    }
+    const ready = { model: readyModel, files };
+    setRegistrationUploadReady(ready);
+    setAutoRegisterMessage("");
+    setFolderPathMessage("");
+    if (!dbHandle || !category) return;
+    void (async () => {
+      try {
+        const folder = await (await dbHandle.getDirectoryHandle(category)).getDirectoryHandle(readyModel);
+        for await (const _entry of (folder as any).values()) return; // 파일이 하나라도 있으면 그대로 둔다.
+        throw new DOMException("empty", "NotFoundError");
+      } catch (error) {
+        if (!(error instanceof DOMException && (error.name === "NotFoundError" || error.name === "TypeMismatchError"))) return;
+        if (registrationUploadReadyRef.current !== ready) return;
+        setRegistrationUploadReady(null);
+        setDraftStatus(`${readyModel} 임시저장을 불러왔습니다. 저장폴더에 ${category}/${readyModel} 파일이 없어 '전체 파일 저장'을 다시 해주세요.`);
+      }
+    })();
+  };
+
   const loadDraft = (record: ProductDraftRecord) => {
     const data = record.data as any;
     Object.keys(variantUploadRevision.current).forEach(key => { variantUploadRevision.current[key] += 1; });
@@ -2471,6 +2510,7 @@ export default function Home() {
     setSourcingUrlInputs(Array.isArray(data.sourcingUrlInputs) ? data.sourcingUrlInputs : ["", "", ""]);
     setSourcingImages(Array.isArray(data.sourcingImages) ? data.sourcingImages : []);
     setUploadPool(Array.isArray(data.uploadPool) ? data.uploadPool : []);
+    restoreRegistrationReady(data.registrationUploadReady, String(data.product?.category || ""), String(data.product?.modelName || record.model || ""));
     setShowDrafts(false);
     setDraftStatus(data.cloudOnly
       ? `${record.model} 기본정보를 불러왔습니다. 다른 기기의 이미지는 다시 올려주세요.`
