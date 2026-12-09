@@ -50,51 +50,165 @@
     const missing = names.filter(n => !(document.body.innerText || "").includes(n));
     return { ok: false, waitedSec: Math.round(limitMs / 1000), busy: busy(), missing };
   }
+  // 화면에 보이는 라디오를 이름(name)별로 묶는다
+  function radioGroups() {
+    const groups = new Map();
+    for (const r of document.querySelectorAll('input[type="radio"]')) {
+      if (!r.name || !visible(r.closest("label") || r.parentElement)) continue;
+      if (!groups.has(r.name)) groups.set(r.name, []);
+      groups.get(r.name).push(r);
+    }
+    return groups;
+  }
+  function groupBox(list) {
+    let box = list[0].parentElement;
+    for (let i = 0; box && i < 8 && txt(box).length < 12; i++) box = box.parentElement;
+    for (let i = 0; box && i < 8 && !list.every(r => box.contains(r)); i++) box = box.parentElement;
+    return box;
+  }
+  // 사용자 확정(2026-12-09): '카테고리별 공문 또는 확약서 자동 생성'의 동의 질문(KC 사전확인서, 시험성적서 이행확약서 등)은 모두 '예'.
+  function pickAutoDocYes() {
+    const picked = [];
+    for (const list of radioGroups().values()) {
+      if (list.some(r => r.checked)) continue;
+      const box = groupBox(list);
+      if (!/자동\s*생성/.test(txt(box)) || !/동의하시겠습니까/.test(txt(box))) continue;
+      const yes = list.find(r => txt(r.closest("label") || r.parentElement) === "예");
+      if (yes && clickInput(yes)) picked.push(txt(box).split("?")[0].slice(0, 30));
+    }
+    return picked;
+  }
+  function unansweredGroups() {
+    const titles = [];
+    for (const list of radioGroups().values()) {
+      if (list.some(r => r.checked)) continue;
+      const box = groupBox(list);
+      titles.push((txt(box).split(/[?*]|\s{2}|▶/)[0] || "제목 모름").replace(/\s*(해당함|해당없음|예|아니오)\s*/g, " ").trim().slice(0, 40));
+    }
+    return titles;
+  }
+  // 견적서를 올린 뒤 쿠팡이 카테고리별 공문·서류 항목을 만들어 냈는지(직접 올릴 때 나타나는 그 항목)
+  function categoryItemsShown() { return /카테고리별\s*공문|확약서\s*자동\s*생성|귀금속\s*공문/.test(document.body.innerText || ""); }
+  async function waitQuoteItems(limitMs) {
+    const started = Date.now();
+    while (Date.now() - started < limitMs) { if (categoryItemsShown() && !busy()) return true; await sleep(1000); }
+    return categoryItemsShown();
+  }
+  // 견적서 칸에 change 이벤트를 한 번 더 보내 쿠팡의 견적서 분석을 다시 시도하게 한다.
+  function refireQuote(index) {
+    const el = document.querySelectorAll('input[type="file"]')[index];
+    if (!el?.files?.length) return false;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
   function clickInput(el) { if (el && !el.checked) el.click(); return !!el && el.checked; }
   function radioByLabel(group, label) {
     return [...document.querySelectorAll(`input[type="radio"]`)].find(r => (!group || r.name === group) && txt(r.closest("label") || r.parentElement) === label);
   }
-  async function finish() {
+  const visible = el => { if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
+  const findButton = label => [...document.querySelectorAll("button, a[role=button], [role=button]")].filter(visible).find(b => txt(b) === label);
+  // 버튼이 정말 눌릴 수 있는 상태인지(속성·클래스·투명도까지) 확인한다. 쿠팡은 disabled 속성 없이 흐린 모양으로만 막아 두기도 한다.
+  function buttonState(btn) {
+    if (!btn) return { ready: false, info: "버튼 없음" };
+    const st = getComputedStyle(btn);
+    const blocked = btn.disabled || btn.getAttribute("aria-disabled") === "true" || /disabled|inactive/i.test(String(btn.className)) || st.pointerEvents === "none" || Number(st.opacity) < 0.75;
+    return { ready: !blocked, info: `disabled=${btn.disabled}, class=${String(btn.className).slice(0, 80)}, 투명도=${st.opacity}` };
+  }
+  function centerOf(el) { el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }
+  const popupNodes = () => [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [class*="modal" i], [class*="dialog" i], [class*="popup" i], [class*="alert" i]')].filter(el => visible(el) && txt(el).length > 1);
+  let popupsBefore = new Set(), targetBtn = null, targetHit = false;
+  // 체크·선택까지 하고, 누를 위치만 돌려준다(누르기는 확장이 '진짜 마우스 클릭'으로 한다).
+  async function prepare() {
     const lines = [];
     const idle = await waitIdle([], 120000);
     if (!idle.ok) return { ok: false, error: "쿠팡 '잠시만 기다려주세요' 로딩이 2분 넘게 안 끝남(체크 단계 전)", lines };
-    // 04 법적 필수서류: 해당없음
-    const legalN = document.getElementById("undefined-N") || radioByLabel("", "해당없음");
+    // 04 법적 필수서류(맨 위 '상품 개별법령' 한 줄): 해당없음
+    const legalN = document.getElementById("undefined-N");
     lines.push(clickInput(legalN) ? "법적 필수서류: 해당없음 선택" : "법적 필수서류 '해당없음'을 못 찾음");
     // 로켓설치상품: 아니오
     const rocketN = document.getElementById("rocket-install-select-N");
     lines.push(clickInput(rocketN) ? "로켓설치상품: 아니오 선택" : "로켓설치상품 '아니오'를 못 찾음");
     await sleep(800);
-    // 공문 PDF 등: 견적서 카테고리에 따라 새로 생기는 '예' 라디오를 모두 선택(최대 30초, 4번 연속 새 항목이 없으면 끝)
-    const yesRadios = () => [...document.querySelectorAll('input[type="radio"]')].filter(r => r.name !== "rocket-install-select" && txt(r.closest("label") || r.parentElement) === "예");
-    let picked = 0, quiet = 0;
-    for (let i = 0; i < 30 && quiet < 4; i++) {
-      const fresh = yesRadios().filter(r => !r.checked);
-      if (fresh.length) { fresh.forEach(r => r.click()); picked += fresh.length; quiet = 0; } else if (picked > 0) quiet += 1;
+    // 견적서 카테고리에 따라 생긴 항목 중 '자동 생성 동의' 질문만 사용자가 정한 대로 '예'. 서류 해당함/해당없음(라이선스, 귀금속 공문 등)은 임의로 고르지 않는다.
+    // 그래도 안 고른 필수 항목이 있으면 '파일 검증하기'가 켜지지 않으므로, 목록을 알려 주고 사용자가 고른 뒤 직접 누르게 한다.
+    const yesPicked = pickAutoDocYes();
+    lines.push(yesPicked.length ? `공문·확약서 자동 생성 동의 '예' ${yesPicked.length}곳: ${yesPicked.join(" / ")}` : "공문·확약서 자동 생성 동의 질문 없음(또는 이미 선택됨)");
+    ["msrpAgreement", "labelContactAgreement"].forEach(id => clickInput(document.getElementById(id)));
+    await sleep(1500);
+    // 버튼이 켜졌으면 남은 선택 항목은 필수가 아닌 것이므로 그대로 진행, 안 켜졌고 안 고른 항목이 있으면 사용자에게 넘긴다.
+    let early = false;
+    for (let i = 0; i < 10 && !early; i++) { early = buttonState(findButton("파일 검증하기")).ready; if (!early) await sleep(1000); }
+    const open = early ? [] : unansweredGroups();
+    if (open.length) {
+      lines.push(`직접 골라야 할 항목 ${open.length}개: ${open.join(" / ")}`);
+      return { ok: false, needsUser: true, error: `쿠팡 화면 아래쪽 공문·서류 항목 ${open.length}개를 직접 고른 뒤 '파일 검증하기'를 눌러 주세요`, lines };
+    }
+    await waitIdle([], 60000);
+    // 동의 체크(누르기 직전에 다시 확인: 쿠팡이 화면을 다시 그리며 풀리는 경우가 있었음)
+    const agree = () => ["msrpAgreement", "labelContactAgreement"].map(id => [id, document.getElementById(id)]);
+    for (let round = 0; round < 3; round++) { agree().forEach(([, el]) => clickInput(el)); await sleep(700); }
+    const notChecked = agree().filter(([, el]) => !el?.checked).map(([id]) => id);
+    lines.push(notChecked.length ? `동의 체크가 안 됨: ${notChecked.join(", ")}` : "동의 체크 2곳 확인");
+    if (notChecked.length) return { ok: false, error: "동의 체크박스가 체크되지 않음", lines };
+    // 파일 검증하기 버튼이 정말 켜질 때까지(최대 90초)
+    let btn = null, state = null;
+    for (let i = 0; i < 90; i++) {
+      btn = findButton("파일 검증하기"); state = buttonState(btn); if (state.ready) break;
+      // 쿠팡이 분석을 마치며 화면을 다시 그리면 동의 체크가 풀릴 수 있어, 기다리는 동안 계속 다시 체크한다.
+      if (i % 3 === 2) { agree().forEach(([, el]) => clickInput(el)); pickAutoDocYes(); }
       await sleep(1000);
     }
-    lines.push(picked ? `견적서 카테고리 필수서류(공문 등) '예' ${picked}곳 선택(총 ${yesRadios().filter(r => r.checked).length}곳 선택됨)` : "'예' 항목이 30초 안에 나타나지 않아 건드리지 않음(해당 없는 카테고리이거나 화면 모양이 다를 수 있음)");
-    // 동의 체크
-    for (const id of ["msrpAgreement", "labelContactAgreement"]) {
-      const el = document.getElementById(id);
-      lines.push(clickInput(el) ? `동의 체크: ${id}` : `동의 체크박스를 못 찾음: ${id}`);
+    if (agree().some(([, el]) => !el?.checked)) { agree().forEach(([, el]) => clickInput(el)); await sleep(1000); state = buttonState(findButton("파일 검증하기")); }
+    lines.push(`'파일 검증하기' 상태: ${state.ready ? "켜짐" : "꺼짐"} (${state.info})`);
+    if (!state.ready) return { ok: false, error: "'파일 검증하기' 버튼이 켜지지 않음(업로드·동의 상태를 화면에서 확인해 주세요)", lines };
+    popupsBefore = new Set(popupNodes());
+    targetBtn = btn; targetHit = false;
+    btn.addEventListener("click", () => { targetHit = true; }, { capture: true, once: true });
+    return { ok: true, lines, point: centerOf(btn) };
+  }
+  // 누른 뒤 새로 뜬 쿠팡 안내창을 읽는다. '검증' 확인을 묻는 창이면 '확인' 버튼 위치도 돌려준다.
+  function afterClick() {
+    // 마우스 클릭이 버튼에 안 닿았으면(화면 확대 배율 등) 스크립트 클릭으로 한 번 더 누른다.
+    let fallback = false;
+    if (targetBtn && !targetHit) { targetBtn.click(); fallback = true; targetHit = true; }
+    const fresh = popupNodes().filter(el => !popupsBefore.has(el) && ![...popupsBefore].some(p => p.contains(el)));
+    const top = fresh.filter(el => !fresh.some(o => o !== el && o.contains(el)));
+    const texts = top.map(el => txt(el).slice(0, 200));
+    let confirm = null;
+    for (const el of top) {
+      if (!/검증/.test(txt(el)) || /삭제|취소하시/.test(txt(el))) continue;
+      const b = [...el.querySelectorAll("button")].filter(visible).find(x => /^(확인|예|검증하기|검증 요청)$/.test(txt(x)));
+      if (b) { confirm = { point: centerOf(b), label: txt(b) }; break; }
     }
-    // 파일 검증하기
-    const findBtn = () => [...document.querySelectorAll("button")].find(b => txt(b) === "파일 검증하기");
-    let btn = null;
-    for (let i = 0; i < 90; i++) { btn = findBtn(); if (btn && !btn.disabled) break; await sleep(1000); }
-    if (!btn || btn.disabled) { lines.push("'파일 검증하기' 버튼이 켜지지 않았습니다(업로드·동의 상태를 화면에서 확인해 주세요)."); return { ok: false, error: "검증 버튼이 켜지지 않음", lines }; }
-    btn.click();
-    lines.push("'파일 검증하기'를 눌렀습니다.");
-    await sleep(8000);
-    const around = txt(document.body).split(/(?<=[.!?다요])\s/).filter(s => /검증|오류|실패|성공|완료|진행/.test(s) && s.length < 160).slice(0, 8);
-    around.forEach(s => lines.push(`화면: ${s}`));
-    return { ok: true, lines };
+    return { texts, confirm, busy: busy(), fallback };
+  }
+  // '검증 진행상태' 목록을 열어(새로고침 포함) 방금 올린 견적서가 새로 들어왔는지 확인한다.
+  async function verify(quoteName, sinceMs) {
+    const esc = quoteName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`${esc}\\s*(\\d{4}-\\d{2}-\\d{2})\\s*(\\d{2}:\\d{2}:\\d{2})([^\\n]*\\n?[^\\n]*)`, "g");
+    const lines = [];
+    for (let i = 0; i < 8; i++) {
+      if (i === 0) { const open = findButton("검증 진행상태 확인하기"); if (open) open.click(); else return { found: false, lines: ["'검증 진행상태 확인하기' 버튼을 못 찾음"] }; }
+      else { const r = findButton("새로고침"); if (r) r.click(); }
+      await sleep(i === 0 ? 3000 : 5000);
+      const body = document.body.innerText || "";
+      for (const m of body.matchAll(re)) {
+        const t = new Date(`${m[1]}T${m[2]}`).getTime();
+        if (t >= sinceMs - 180000) return { found: true, row: `${quoteName} ${m[1]} ${m[2]} ${txt({ innerText: m[3] })}`.trim(), lines };
+      }
+    }
+    lines.push("목록을 40초 동안 새로고침해도 방금 올린 견적서가 안 보임");
+    return { found: false, lines };
   }
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.type === "NOIDB_REG_MAP") { sendResponse(map()); return false; }
     if (message?.type === "NOIDB_REG_WAIT_IDLE") { waitIdle(Array.isArray(message.names) ? message.names : [], Number(message.limitMs) || 120000).then(sendResponse); return true; }
-    if (message?.type === "NOIDB_REG_FINISH") { finish().then(sendResponse).catch(e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
+    if (message?.type === "NOIDB_REG_QUOTE_ITEMS") { waitQuoteItems(Number(message.limitMs) || 40000).then(shown => sendResponse({ shown })); return true; }
+    if (message?.type === "NOIDB_REG_REFIRE_QUOTE") { sendResponse({ ok: refireQuote(Number(message.index)) }); return false; }
+    if (message?.type === "NOIDB_REG_PREPARE") { prepare().then(sendResponse).catch(e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
+    if (message?.type === "NOIDB_REG_AFTER_CLICK") { sendResponse(afterClick()); return false; }
+    if (message?.type === "NOIDB_REG_VERIFY") { verify(String(message.quoteName || ""), Number(message.since) || Date.now()).then(sendResponse).catch(e => sendResponse({ found: false, lines: [String(e?.message || e)] })); return true; }
     return false;
   });
 })();

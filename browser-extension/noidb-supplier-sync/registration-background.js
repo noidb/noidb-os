@@ -85,12 +85,30 @@ async function regSetFiles(tabId, inputIndex, paths) {
   if (!nodeId) throw new Error("업로드 칸을 찾지 못했습니다.");
   await chrome.debugger.sendCommand(target, "DOM.setFileInputFiles", { nodeId, files: paths });
 }
+// 화면 좌표를 '진짜 마우스 클릭'으로 누른다(쿠팡이 스크립트 클릭을 무시하는 경우 대비).
+async function regClick(tabId, point) {
+  const base = { x: point.x, y: point.y, button: "left", clickCount: 1 };
+  await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { ...base, type: "mouseMoved", button: "none" });
+  await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { ...base, type: "mousePressed" });
+  await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { ...base, type: "mouseReleased" });
+}
+// 쿠팡이 브라우저 기본 알림창(alert/confirm)을 띄우면 내용을 기록하고 닫는다. '검증' 확인 질문만 '확인', 나머지 질문은 '취소'.
+function regDialogWatcher(tabId, log) {
+  const on = (source, method, params) => {
+    if (source.tabId !== tabId || method !== "Page.javascriptDialogOpening") return;
+    const accept = params.type === "alert" || (/검증/.test(params.message || "") && !/삭제|취소/.test(params.message || ""));
+    log.push(`쿠팡 알림창(${params.type}): ${String(params.message || "").slice(0, 200)} → ${accept ? "확인" : "취소"}`);
+    chrome.debugger.sendCommand({ tabId }, "Page.handleJavaScriptDialog", { accept }).catch(() => undefined);
+  };
+  chrome.debugger.onEvent.addListener(on);
+  return () => chrome.debugger.onEvent.removeListener(on);
+}
 async function regRun(request, requesterTabId) {
   const { requestId } = request;
   const say = (status, message, lines) => regStatus(requesterTabId, requestId, status, message, lines);
   const c = regClassify(request.files);
   const join = name => `${request.folder.replace(/[\\/]+$/, "")}\\${name}`;
-  let tabId = null, attached = false;
+  let tabId = null, attached = false, stopWatch = () => undefined;
   try {
     await say("working", "쿠팡 대량등록 화면을 여는 중...");
     tabId = await regOpenTab();
@@ -100,8 +118,10 @@ async function regRun(request, requesterTabId) {
     await chrome.debugger.attach({ tabId }, "1.3");
     attached = true;
     await chrome.debugger.sendCommand({ tabId }, "DOM.enable");
+    await chrome.debugger.sendCommand({ tabId }, "Page.enable").catch(() => undefined);
     const steps = [["quote", "견적서", [c.quote[0]]], ["image", "상품 이미지", c.images], ["label", "라벨", [c.label[0]]]];
     const log = [];
+    stopWatch = regDialogWatcher(tabId, log);
     for (const [key, name, list] of steps) {
       await say("working", `${name} ${list.length}개 올리는 중...`, log);
       await regSetFiles(tabId, map.indexes[key], list.map(join));
@@ -115,15 +135,56 @@ async function regRun(request, requesterTabId) {
         return;
       }
       log.push(`${name} ${list.length}개 완료(${idle.waitedSec}초${idle.sawBusy ? ", 쿠팡 로딩 있었음" : ""})`);
+      if (key === "quote") {
+        // 직접 올릴 때처럼 카테고리별 공문·서류 항목이 생겨야 다음으로 간다. 안 생기면 다시 알리고, 그래도 안 되면 같은 파일로 한 번 더 올린다.
+        await say("working", "견적서 분석(카테고리별 공문 항목 생성) 기다리는 중...", log);
+        let shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 40000 }, 3))?.shown;
+        if (!shown) {
+          log.push("견적서 올린 뒤 공문 항목이 안 생겨 변경 신호를 다시 보냄");
+          await regAsk(tabId, { type: "NOIDB_REG_REFIRE_QUOTE", index: map.indexes.quote }, 3);
+          shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 30000 }, 3))?.shown;
+        }
+        if (!shown) {
+          log.push("견적서를 같은 파일로 한 번 더 올림");
+          await regSetFiles(tabId, map.indexes.quote, list.map(join));
+          shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 40000 }, 3))?.shown;
+        }
+        if (!shown) {
+          await say("error", "실패: 견적서를 올렸지만 쿠팡이 카테고리별 공문·서류 항목을 만들지 않았습니다(직접 올릴 때는 생기는 항목). 쿠팡 탭을 F5로 새로고침한 뒤 견적서만 직접 올려 보고 결과를 알려 주세요.", log);
+          return;
+        }
+        log.push("견적서 분석 완료: 카테고리별 공문·서류 항목 생김");
+      }
     }
-    await chrome.debugger.detach({ tabId }).catch(() => undefined);
-    attached = false;
-    await say("working", "체크·선택 후 '파일 검증하기'를 누르는 중...");
-    const fin = await regAsk(tabId, { type: "NOIDB_REG_FINISH" }, 3);
-    await say(fin?.ok ? "done" : "error", fin?.ok ? "검증을 눌렀습니다. 쿠팡 화면에서 결과를 확인해 주세요(최종 제출은 직접)." : `멈췄습니다: ${fin?.error || "응답 없음"}`, [...log, ...(fin?.lines || [])]);
+    // 체크·선택 → 버튼이 진짜 켜졌는지 확인 → 진짜 마우스 클릭 → 안내창 처리 → '검증 진행상태' 목록에서 새 건 확인
+    await say("working", "체크·선택 중...", log);
+    const prep = await regAsk(tabId, { type: "NOIDB_REG_PREPARE" }, 3);
+    log.push(...(prep?.lines || []));
+    if (prep?.needsUser) { await say("done", `거의 끝났습니다. ${prep.error}(확장은 이 항목을 임의로 고르지 않습니다).`, log); return; }
+    if (!prep?.ok) { await say("error", `검증 전에 멈췄습니다: ${prep?.error || "응답 없음"}`, log); return; }
+    await chrome.debugger.sendCommand({ tabId }, "Page.enable").catch(() => undefined);
+    await say("working", "'파일 검증하기'를 누르는 중...", log);
+    const since = Date.now();
+    await regClick(tabId, prep.point);
+    log.push("'파일 검증하기' 클릭함");
+    for (let i = 0; i < 4; i++) {
+      await regSleep(2500);
+      const after = await regAsk(tabId, { type: "NOIDB_REG_AFTER_CLICK" }, 3);
+      if (after?.fallback) log.push("마우스 클릭이 버튼에 안 닿아 스크립트로 다시 누름");
+      (after?.texts || []).forEach(t => { if (!log.includes(`쿠팡 안내창: ${t}`)) log.push(`쿠팡 안내창: ${t}`); });
+      if (after?.confirm) { await regClick(tabId, after.confirm.point); log.push(`안내창 '${after.confirm.label}' 누름`); continue; }
+      if (!after?.busy && i >= 1) break;
+    }
+    await regAsk(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: [], limitMs: 60000 }, 3);
+    await say("working", "쿠팡 '검증 진행상태' 목록에서 접수됐는지 확인하는 중(최대 40초)...", log);
+    const check = await regAsk(tabId, { type: "NOIDB_REG_VERIFY", quoteName: c.quote[0], since }, 3);
+    log.push(...(check?.lines || []));
+    if (check?.found) await say("done", `검증 접수 확인됨: ${check.row}. 결과는 '검증 진행상태'에서 확인하세요(최종 제출은 직접).`, log);
+    else await say("error", "실패: '파일 검증하기'를 눌렀지만 쿠팡 '검증 진행상태' 목록에 이번 견적서가 없습니다. 쿠팡 화면의 빨간 안내 문구를 확인하고 이 상태 문구를 캡처해 보내 주세요.", log);
   } catch (error) {
     await say("error", `자동 등록 중 오류: ${error?.message || error}`);
   } finally {
+    stopWatch();
     if (attached) await chrome.debugger.detach({ tabId }).catch(() => undefined);
   }
 }
