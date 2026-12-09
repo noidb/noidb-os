@@ -40,6 +40,43 @@ async function regAsk(tabId, message, tries = 40) {
   }
   return null;
 }
+// 이미 열린 대량등록 탭이 있으면 다시 쓰고(새로고침해 깨끗한 상태로), 없을 때만 새 탭을 연다.
+async function regOpenTab() {
+  const found = await chrome.tabs.query({ url: `${REG_URL}*` }).catch(() => []);
+  const tab = found[0];
+  if (tab?.id != null) {
+    await chrome.tabs.update(tab.id, { active: true });
+    if (tab.windowId != null) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
+    await chrome.tabs.reload(tab.id);
+    return tab.id;
+  }
+  const created = await chrome.tabs.create({ url: REG_URL, active: true });
+  return created.id;
+}
+// 주소 대신 '대량등록 화면이 실제로 응답하는지'로 판단한다. 로그인 화면이면 로그인을 기다렸다가 자동으로 이어 간다(최대 3분).
+async function regWaitReady(tabId, say) {
+  const started = Date.now();
+  let askedLogin = false, firstAnswer = 0, moved = 0, last = null;
+  while (Date.now() - started < 180000) {
+    let tab;
+    try { tab = await chrome.tabs.get(tabId); } catch { return { ok: false, error: "쿠팡 탭이 닫혀서 멈췄습니다." }; }
+    let res = null;
+    try { res = await chrome.tabs.sendMessage(tabId, { type: "NOIDB_REG_MAP" }); } catch { /* 대량등록 화면이 아니거나 아직 로딩 중 */ }
+    if (res?.ok) return res;
+    if (res) { last = res; firstAnswer ||= Date.now(); if (Date.now() - firstAnswer > 30000) return res; }
+    const url = tab.url || tab.pendingUrl || "";
+    // 로그인 후 쿠팡이 다른 화면(메인 등)으로 보냈으면 대량등록 화면으로 다시 보낸다.
+    if (tab.status === "complete" && url.startsWith("https://supplier.coupang.com/") && !url.startsWith(REG_URL) && moved < 3) {
+      moved += 1;
+      await chrome.tabs.update(tabId, { url: REG_URL }).catch(() => undefined);
+    } else if (!res && !askedLogin && Date.now() - started > 8000) {
+      askedLogin = true;
+      await say("working", "쿠팡 로그인 화면이면 열린 탭에서 로그인해 주세요. 로그인이 끝나면 다시 누르지 않아도 자동으로 이어서 입력합니다(최대 3분 대기).");
+    }
+    await regSleep(1000);
+  }
+  return last || { ok: false, error: "3분 안에 쿠팡 대량등록 화면이 열리지 않았습니다. 쿠팡 로그인 상태를 확인한 뒤 다시 눌러 주세요." };
+}
 async function regSetFiles(tabId, inputIndex, paths) {
   const target = { tabId };
   const doc = await chrome.debugger.sendCommand(target, "DOM.getDocument", { depth: 0 });
@@ -56,13 +93,10 @@ async function regRun(request, requesterTabId) {
   let tabId = null, attached = false;
   try {
     await say("working", "쿠팡 대량등록 화면을 여는 중...");
-    const tab = await chrome.tabs.create({ url: REG_URL, active: true });
-    tabId = tab.id;
+    tabId = await regOpenTab();
     await regWaitTab(tabId);
-    const info = await chrome.tabs.get(tabId);
-    if (!info.url || !info.url.startsWith(REG_URL)) { await say("error", "쿠팡 로그인이 필요합니다. 열린 탭에서 로그인한 뒤 다시 눌러 주세요."); return; }
-    const map = await regAsk(tabId, { type: "NOIDB_REG_MAP" });
-    if (!map || !map.ok) { await say("error", `업로드 칸을 찾지 못해 멈췄습니다: ${map?.error || "화면이 준비되지 않음"}`, map?.lines); return; }
+    const map = await regWaitReady(tabId, say);
+    if (!map.ok) { await say("error", map.lines ? `업로드 칸을 찾지 못해 멈췄습니다: ${map.error}` : map.error, map.lines); return; }
     await chrome.debugger.attach({ tabId }, "1.3");
     attached = true;
     await chrome.debugger.sendCommand({ tabId }, "DOM.enable");
