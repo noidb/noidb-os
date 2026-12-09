@@ -45,6 +45,23 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   const [generatingInvoice, setGeneratingInvoice] = useState(false);
   const [invoiceMessage, setInvoiceMessage] = useState<string | null>(null);
   const [invoiceError, setInvoiceError] = useState<string | null>(null);
+  // 2026-12-09: 'hanjinprint' 연결이 이 컴퓨터에 없으면 링크를 눌러도 아무 일도 안 일어난다. 몇 초 뒤에도 화면이 그대로면 설치 안내·일반 크롬 대체 열기를 보여 준다.
+  const [hanjinOpenHint, setHanjinOpenHint] = useState(false);
+  const hanjinOpenTimerRef = useRef<number | null>(null);
+  useEffect(() => () => { if (hanjinOpenTimerRef.current !== null) window.clearTimeout(hanjinOpenTimerRef.current); }, []);
+  function handleHanjinPrintClick() {
+    setHanjinOpenHint(false);
+    if (hanjinOpenTimerRef.current !== null) window.clearTimeout(hanjinOpenTimerRef.current);
+    let left = false;
+    const onLeave = () => { left = true; };
+    window.addEventListener("blur", onLeave, { once: true });
+    document.addEventListener("visibilitychange", onLeave, { once: true });
+    hanjinOpenTimerRef.current = window.setTimeout(() => {
+      window.removeEventListener("blur", onLeave);
+      document.removeEventListener("visibilitychange", onLeave);
+      if (!left && document.visibilityState === "visible" && document.hasFocus()) setHanjinOpenHint(true);
+    }, 4000);
+  }
 
   const [postalCodeDrafts, setPostalCodeDrafts] = useState<Record<string, string>>({});
   const [savingPostalCode, setSavingPostalCode] = useState(false);
@@ -839,13 +856,22 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
             {confirming ? "기록 중..." : generatingInvoice ? "생성 중..." : confirmedCount !== purchaseOrderNumbers.length ? `발주확정 기록 + 송장파일 생성 (${purchaseOrderNumbers.length - confirmedCount}건)` : invoiceGeneratedForAll ? "송장파일 다시 생성" : "이 날짜 송장파일 한 번에 생성"}
           </button>
           {/* 일반 크롬에서는 한진 오즈뷰어 오류가 나서, 컴퓨터에 등록한 'hanjinprint' 주소로 전용 크롬(전용 사용자 폴더·확장 끔)을 연다(2026-10-21). 2026-11-03: 연결 명령의 %LOCALAPPDATA%를 윈도우가 연결 주소 실행 때 잘못 읽어 일반 크롬에 탭만 생기는 문제가 있어, 설치 파일(.cmd)이 실제 폴더 주소를 적어 등록하도록 바꿨다. */}
-          <a href="hanjinprint:open" style={{ ...wmsPrimaryButton, width: "100%", background: "#f2dfd8", color: "#7f4032", border: "1px solid #dfbdb2", textDecoration: "none", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" }}>
+          <a href="hanjinprint:open" onClick={handleHanjinPrintClick} style={{ ...wmsPrimaryButton, width: "100%", background: "#f2dfd8", color: "#7f4032", border: "1px solid #dfbdb2", textDecoration: "none", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" }}>
             송장출력 하러가기
           </a>
         </div>
         <p style={{ margin: "6px 0 0", fontSize: "11px", color: wmsColors.muted, textAlign: "right" }}>
           '송장출력 하러가기'가 안 열리거나 일반 크롬에서 열리는 컴퓨터는 <a href="/downloads/hanjin-print-chrome-setup.cmd" download style={{ color: wmsColors.muted }}>한진 전용 크롬 연결 파일</a>을 받아 한 번 실행해 주세요.
         </p>
+        {hanjinOpenHint && (
+          <div style={{ marginTop: "6px", padding: "8px 10px", borderRadius: "8px", background: "#fff7f4", border: "1px solid #dfbdb2", fontSize: "12px", color: "#7f4032", lineHeight: 1.6 }}>
+            한진 전용 크롬이 열리지 않았나요? 크롬 위쪽에 &apos;열기&apos; 창이 보이면 &apos;항상 허용&apos;에 체크하고 &apos;열기&apos;를 눌러 주세요. 창이 안 보이면 이 컴퓨터에 아직 연결이 안 된 것이니 <a href="/downloads/hanjin-print-chrome-setup.cmd" download style={{ color: "#7f4032", fontWeight: 700 }}>한진 전용 크롬 연결 파일</a>을 받아 한 번 실행한 뒤 다시 눌러 주세요.
+            <div style={{ marginTop: "4px", display: "flex", gap: "10px", justifyContent: "flex-end" }}>
+              <a href="https://focus.hanjin.com/" target="_blank" rel="noreferrer" onClick={() => setHanjinOpenHint(false)} style={{ color: "#7f4032" }}>일반 크롬으로 열기(오류가 날 수 있음)</a>
+              <button type="button" onClick={() => setHanjinOpenHint(false)} style={{ background: "none", border: "none", color: wmsColors.muted, cursor: "pointer", fontSize: "12px", padding: 0 }}>닫기</button>
+            </div>
+          </div>
+        )}
       </ShipmentWorkflowStepCard>
 
       <ShipmentWorkflowStepCard step={3} title="한진 결과 연결 · 쉽먼트 업로드파일" subtitle="한진 결과는 PO·날짜·센터 일치 검증 후 자동 연결됩니다. 쉽먼트 파일은 실제 다운로드한 확정수량 양식을 정확히 찾을 때만 생성됩니다." status={shipmentGeneratedForAll ? "done" : invoiceGeneratedForAll ? "current" : "blocked"}>
