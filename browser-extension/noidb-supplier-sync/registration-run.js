@@ -101,14 +101,27 @@
     return box;
   }
   // 사용자 확정(2026-12-09): '카테고리별 공문 또는 확약서 자동 생성'의 동의 질문(KC 사전확인서, 시험성적서 이행확약서 등)은 모두 '예'.
-  function pickAutoDocYes() {
+  // 한 항목씩: '예'를 누르고 → 쿠팡이 그 문서를 다 만들(로딩이 사라질) 때까지 기다린 뒤 → 다음 항목. 이미 고른 항목은 다시 누르지 않는다.
+  // 같은 항목은 최대 2번까지만 누른다(문서 생성 중에 다시 누르면 생성이 처음부터 다시 시작돼 로딩이 길어졌음).
+  const yesClicks = new Map();
+  async function pickAutoDocYes(lines) {
     const picked = [];
-    for (const list of radioGroups().values()) {
+    for (const [name, list] of radioGroups()) {
       if (list.some(r => r.checked)) continue;
       const box = groupBox(list);
       if (!/자동\s*생성/.test(txt(box)) || !/동의하시겠습니까/.test(txt(box))) continue;
+      const title = txt(box).split("?")[0].slice(0, 30);
+      const count = yesClicks.get(name) || 0;
+      if (count >= 2) { lines?.push(`'${title}' 이미 ${count}번 눌러서 더 누르지 않음`); continue; }
+      if (busy()) await waitIdle([], 20000);
       const yes = list.find(r => txt(r.closest("label") || r.parentElement) === "예");
-      if (yes && clickInput(yes)) picked.push(txt(box).split("?")[0].slice(0, 30));
+      if (!yes || !clickInput(yes)) continue;
+      yesClicks.set(name, count + 1);
+      const t = Date.now();
+      await sleep(800);
+      const idle = await waitIdle([], 15000);
+      const sec = Math.round((Date.now() - t) / 1000);
+      picked.push(`${title}(${count + 1}번째 클릭, 문서 생성 ${idle.ok ? `${sec}초` : "15초 넘게 로딩 중"})`);
     }
     return picked;
   }
@@ -153,7 +166,14 @@
     return [...document.querySelectorAll(`input[type="radio"]`)].find(r => (!group || r.name === group) && txt(r.closest("label") || r.parentElement) === label);
   }
   const visible = el => { if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
-  const findButton = label => [...document.querySelectorAll("button, a[role=button], [role=button]")].filter(visible).find(b => txt(b) === label);
+  // 글자 사이 띄어쓰기·줄바꿈은 무시하고 찾는다. 보이는 버튼을 먼저, 없으면 화면 밖에 있는 것도.
+  const findButton = label => {
+    const want = label.replace(/\s+/g, "");
+    const all = [...document.querySelectorAll("button, a, [role=button], [class*='btn' i]")].filter(b => (b.innerText || b.textContent || "").replace(/\s+/g, "") === want);
+    // 진짜 <button>을 먼저(바깥 감싸는 칸을 버튼으로 착각하지 않게)
+    all.sort((a, b) => (b.tagName === "BUTTON") - (a.tagName === "BUTTON"));
+    return all.find(visible) || all[0] || null;
+  };
   // 버튼이 정말 눌릴 수 있는 상태인지(속성·클래스·투명도까지) 확인한다. 쿠팡은 disabled 속성 없이 흐린 모양으로만 막아 두기도 한다.
   function buttonState(btn) {
     if (!btn) return { ready: false, info: "버튼 없음" };
@@ -180,7 +200,7 @@
     // 그래도 안 고른 필수 항목이 있으면 '파일 검증하기'가 켜지지 않으므로, 목록을 알려 주고 사용자가 고른 뒤 직접 누르게 한다.
     const noPicked = pickAllNotApplicable();
     if (noPicked.length) lines.push(`법적 필수서류 '해당없음' ${noPicked.length}곳: ${noPicked.join(" / ")}`);
-    const yesPicked = pickAutoDocYes();
+    const yesPicked = await pickAutoDocYes(lines);
     lines.push(yesPicked.length ? `공문·확약서 자동 생성 동의 '예' ${yesPicked.length}곳: ${yesPicked.join(" / ")}` : "공문·확약서 자동 생성 동의 질문 없음(또는 이미 선택됨)");
     ["msrpAgreement", "labelContactAgreement"].forEach(id => clickInput(document.getElementById(id)));
     await sleep(1500);
@@ -204,7 +224,13 @@
     for (let i = 0; i < 90; i++) {
       btn = findButton("파일 검증하기"); state = buttonState(btn); if (state.ready) break;
       // 쿠팡이 분석을 마치며 화면을 다시 그리면 동의 체크가 풀릴 수 있어, 기다리는 동안 계속 다시 체크한다.
-      if (i % 3 === 2) { agree().forEach(([, el]) => clickInput(el)); pickAllNotApplicable(); pickAutoDocYes(); }
+      // 단, 쿠팡이 문서를 만드는 중(로딩 중)에는 아무것도 건드리지 않는다.
+      if (i % 5 === 4 && !busy()) {
+        const off = agree().filter(([, el]) => el && !el.checked).map(([id]) => id);
+        if (off.length) { lines.push(`기다리는 중 동의 체크 풀림 → 다시 체크: ${off.join(", ")}`); agree().forEach(([, el]) => clickInput(el)); }
+        const again = await pickAutoDocYes(lines);
+        if (again.length) lines.push(`기다리는 중 '예'가 풀려 다시 누름: ${again.join(" / ")}`);
+      }
       await sleep(1000);
     }
     if (agree().some(([, el]) => !el?.checked)) { agree().forEach(([, el]) => clickInput(el)); await sleep(1000); state = buttonState(findButton("파일 검증하기")); }
@@ -237,7 +263,13 @@
     const re = new RegExp(`${esc}\\s*(\\d{4}-\\d{2}-\\d{2})\\s*(\\d{2}:\\d{2}:\\d{2})([^\\n]*\\n?[^\\n]*)`, "g");
     const lines = [];
     for (let i = 0; i < 8; i++) {
-      if (i === 0) { const open = findButton("검증 진행상태 확인하기"); if (open) open.click(); else return { found: false, lines: ["'검증 진행상태 확인하기' 버튼을 못 찾음"] }; }
+      if (i === 0) {
+        // 검증 클릭 직후 쿠팡 안내창이 버튼을 가리고 있을 수 있어 최대 15초 찾아본다.
+        let open = null;
+        for (let k = 0; k < 15 && !open; k++) { open = findButton("검증 진행상태 확인하기"); if (!open) await sleep(1000); }
+        if (!open) return { found: false, lines: ["'검증 진행상태 확인하기' 버튼을 못 찾음", `화면 버튼들: ${[...document.querySelectorAll("button")].map(b => txt(b)).filter(Boolean).slice(-12).join(" | ")}`] };
+        open.scrollIntoView({ block: "center" }); open.click();
+      }
       else { const r = findButton("새로고침"); if (r) r.click(); }
       await sleep(i === 0 ? 3000 : 5000);
       const body = document.body.innerText || "";
@@ -254,6 +286,12 @@
     if (message?.type === "NOIDB_REG_WAIT_IDLE") { waitIdle(Array.isArray(message.names) ? message.names : [], Number(message.limitMs) || 120000, message.strict === true).then(sendResponse); return true; }
     if (message?.type === "NOIDB_REG_QUOTE_ITEMS") { waitQuoteItems(Number(message.limitMs) || 40000).then(shown => sendResponse({ shown })); return true; }
     if (message?.type === "NOIDB_REG_REFIRE_QUOTE") { sendResponse({ ok: refireQuote(Number(message.index)) }); return false; }
+    if (message?.type === "NOIDB_REG_ERRORS") {
+      // 화면의 빨간 글씨 안내(오류 문구)를 모은다
+      const red = [...document.querySelectorAll("body *")].filter(el => el.children.length === 0 && visible(el) && txt(el).length > 3 && txt(el).length < 120 && (() => { const m = getComputedStyle(el).color.match(/\d+/g) || []; return +m[0] > 180 && +m[1] < 90 && +m[2] < 90; })()).map(el => txt(el));
+      sendResponse({ texts: [...new Set(red)].filter(t => !/위 내용에 동의하지 않는 경우/.test(t)).slice(0, 6) }); return false;
+    }
+    if (message?.type === "NOIDB_REG_BUTTON_POINT") { const b = findButton("파일 검증하기"); const st = buttonState(b); sendResponse({ ready: st.ready, point: b && st.ready ? centerOf(b) : null }); return false; }
     if (message?.type === "NOIDB_REG_CLEAR_QUOTE") { sendResponse({ ok: clearFile(String(message.name || "")) }); return false; }
     if (message?.type === "NOIDB_REG_DROPZONE") { const p = dropzonePoint(Number(message.index)); sendResponse({ point: p && { x: p.x, y: p.y }, hit: !!p?.hit }); return false; }
     if (message?.type === "NOIDB_REG_MARK") { sendResponse({ now: performance.now() }); return false; }
