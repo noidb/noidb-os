@@ -91,7 +91,7 @@
   function categoryItemsShown() { return /카테고리별\s*공문|확약서\s*자동\s*생성|귀금속\s*공문/.test(document.body.innerText || ""); }
   async function waitQuoteItems(limitMs) {
     const started = Date.now();
-    while (Date.now() - started < limitMs) { if (categoryItemsShown() && !busy()) return true; await sleep(1000); }
+    do { if (categoryItemsShown() && !busy()) return true; if (limitMs > 1) await sleep(1000); } while (Date.now() - started < limitMs);
     return categoryItemsShown();
   }
   // 견적서 칸에 change 이벤트를 한 번 더 보내 쿠팡의 견적서 분석을 다시 시도하게 한다.
@@ -206,6 +206,13 @@
     if (message?.type === "NOIDB_REG_WAIT_IDLE") { waitIdle(Array.isArray(message.names) ? message.names : [], Number(message.limitMs) || 120000).then(sendResponse); return true; }
     if (message?.type === "NOIDB_REG_QUOTE_ITEMS") { waitQuoteItems(Number(message.limitMs) || 40000).then(shown => sendResponse({ shown })); return true; }
     if (message?.type === "NOIDB_REG_REFIRE_QUOTE") { sendResponse({ ok: refireQuote(Number(message.index)) }); return false; }
+    if (message?.type === "NOIDB_REG_MARK") { sendResponse({ now: performance.now() }); return false; }
+    if (message?.type === "NOIDB_REG_NET") {
+      // 진단: 견적서를 올린 뒤 쿠팡 페이지가 서버에 보낸 요청 주소(경로만, 최근 6개)
+      const since = Number(message.since) || 0;
+      const paths = performance.getEntriesByType("resource").filter(e => e.startTime >= since && /xmlhttprequest|fetch/.test(e.initiatorType)).map(e => { try { return new URL(e.name).pathname.slice(0, 60); } catch { return "?"; } });
+      sendResponse({ paths: [...new Set(paths)].slice(-6) }); return false;
+    }
     if (message?.type === "NOIDB_REG_PREPARE") { prepare().then(sendResponse).catch(e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
     if (message?.type === "NOIDB_REG_AFTER_CLICK") { sendResponse(afterClick()); return false; }
     if (message?.type === "NOIDB_REG_VERIFY") { verify(String(message.quoteName || ""), Number(message.since) || Date.now()).then(sendResponse).catch(e => sendResponse({ found: false, lines: [String(e?.message || e)] })); return true; }

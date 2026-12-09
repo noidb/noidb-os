@@ -122,7 +122,13 @@ async function regRun(request, requesterTabId) {
     const steps = [["quote", "견적서", [c.quote[0]]], ["image", "상품 이미지", c.images], ["label", "라벨", [c.label[0]]]];
     const log = [];
     stopWatch = regDialogWatcher(tabId, log);
+    // 사용자가 견적서를 먼저 직접 올려 둔 경우(공문 항목이 이미 있음)는 견적서 칸을 건드리지 않는다.
+    const already = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 1 }, 3))?.shown;
+    if (already) log.push("견적서가 이미 올라가 공문 항목이 있어 견적서는 건너뜀");
+    let quoteMark = 0;
     for (const [key, name, list] of steps) {
+      if (key === "quote" && already) continue;
+      if (key === "quote") quoteMark = (await regAsk(tabId, { type: "NOIDB_REG_MARK" }, 3))?.now || 0;
       await say("working", `${name} ${list.length}개 올리는 중...`, log);
       await regSetFiles(tabId, map.indexes[key], list.map(join));
       await regSleep(1500);
@@ -136,21 +142,24 @@ async function regRun(request, requesterTabId) {
       }
       log.push(`${name} ${list.length}개 완료(${idle.waitedSec}초${idle.sawBusy ? ", 쿠팡 로딩 있었음" : ""})`);
       if (key === "quote") {
-        // 직접 올릴 때처럼 카테고리별 공문·서류 항목이 생겨야 다음으로 간다. 안 생기면 다시 알리고, 그래도 안 되면 같은 파일로 한 번 더 올린다.
+        // 직접 올릴 때처럼 카테고리별 공문·서류 항목이 생겨야 다음으로 간다.
         await say("working", "견적서 분석(카테고리별 공문 항목 생성) 기다리는 중...", log);
         let shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 40000 }, 3))?.shown;
         if (!shown) {
           log.push("견적서 올린 뒤 공문 항목이 안 생겨 변경 신호를 다시 보냄");
           await regAsk(tabId, { type: "NOIDB_REG_REFIRE_QUOTE", index: map.indexes.quote }, 3);
-          shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 30000 }, 3))?.shown;
+          shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 20000 }, 3))?.shown;
         }
         if (!shown) {
-          log.push("견적서를 같은 파일로 한 번 더 올림");
-          await regSetFiles(tabId, map.indexes.quote, list.map(join));
-          shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 40000 }, 3))?.shown;
+          const net = await regAsk(tabId, { type: "NOIDB_REG_NET", since: quoteMark }, 3);
+          log.push(`진단: 견적서 올린 뒤 쿠팡 서버 호출 ${net?.paths?.length || 0}건${net?.paths?.length ? ` (${net.paths.join(", ")})` : ""}`);
+          // 대안: 견적서만 사람이 직접 올리면, 확장이 알아채고 나머지를 이어서 한다.
+          await say("working", "쿠팡이 자동으로 올린 견적서로는 공문 항목을 만들지 않았습니다. 쿠팡 화면 01 견적서 칸의 파일을 X로 지우고, 같은 견적서를 직접 끌어다 올려 주세요. 올리면 확장이 알아채고 나머지를 이어서 합니다(최대 5분 기다림).", log);
+          shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 300000 }, 3))?.shown;
+          if (shown) log.push("견적서 직접 올림 확인 → 이어서 진행");
         }
         if (!shown) {
-          await say("error", "실패: 견적서를 올렸지만 쿠팡이 카테고리별 공문·서류 항목을 만들지 않았습니다(직접 올릴 때는 생기는 항목). 쿠팡 탭을 F5로 새로고침한 뒤 견적서만 직접 올려 보고 결과를 알려 주세요.", log);
+          await say("error", "실패: 5분 안에 카테고리별 공문·서류 항목이 생기지 않았습니다. 쿠팡 탭을 F5로 새로고침한 뒤 견적서를 직접 먼저 올리고 '쿠팡에 자동 입력'을 다시 눌러 주세요.", log);
           return;
         }
         log.push("견적서 분석 완료: 카테고리별 공문·서류 항목 생김");
