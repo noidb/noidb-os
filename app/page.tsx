@@ -672,6 +672,11 @@ export default function Home() {
       if (event.source !== window || event.origin !== window.location.origin || event.data?.type !== "NOIDB_REGISTER_STATUS") return;
       const lines = Array.isArray(event.data.lines) ? ` · ${event.data.lines.join(" / ")}` : "";
       setAutoRegisterMessage(`${event.data.status === "error" ? "오류: " : ""}${String(event.data.message || "")}${lines}`);
+      // 확장이 PC에서 파일을 못 찾았으면 저장된 상품DB 폴더 경로가 틀린 것이므로 지워서, 다음 '폴더 경로 복사' 때 다시 입력받는다.
+      if (/could not be found|NotFoundError/i.test(lines)) {
+        try { localStorage.removeItem(PRODUCT_DB_PATH_KEY); } catch { /* 무시 */ }
+        setAutoRegisterMessage("PC에서 이 모델 폴더의 파일을 찾지 못했습니다. 저장된 상품DB 폴더 경로가 실제와 달라 지웠습니다. 쿠팡 창을 닫고, 파일 탐색기에서 상품이미지DB 폴더를 열어 주소칸을 복사한 뒤 '폴더 경로 복사'를 눌러 붙여넣고 다시 '쿠팡에 자동 입력'을 눌러 주세요.");
+      }
     };
     window.addEventListener("message", onRegisterStatus);
     return () => window.removeEventListener("message", onRegisterStatus);
