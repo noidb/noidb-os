@@ -31,7 +31,9 @@
     if (!zone) return null;
     zone.scrollIntoView({ block: "center" });
     const r = zone.getBoundingClientRect();
-    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+    const at = document.elementFromPoint(x, y);
+    return { x, y, hit: !!at && (zone.contains(at) || at.contains(zone)) };
   }
   function map() {
     const inputs = [...document.querySelectorAll('input[type="file"]')];
@@ -45,8 +47,11 @@
     if (!/잠시만\s*기다려/.test(document.body.innerText || "")) return false;
     return [...document.querySelectorAll("body *")].some(el => {
       if (el.children.length > 3 || !/잠시만\s*기다려/.test(el.textContent || "")) return false;
-      const r = el.getBoundingClientRect(); const st = getComputedStyle(el);
-      return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none" && Number(st.opacity) !== 0;
+      const r = el.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0) || r.bottom < 0 || r.top > innerHeight) return false;
+      // 부모 중 하나라도 숨김·투명이면 실제로 보이는 로딩이 아니다(쿠팡이 숨겨 둔 로딩 문구를 로딩 중으로 착각하지 않게).
+      for (let n = el; n && n !== document.body; n = n.parentElement) { const st = getComputedStyle(n); if (st.visibility === "hidden" || st.display === "none" || Number(st.opacity) === 0) return false; }
+      return true;
     });
   }
   // 로딩이 사라지고(1.5초 연속) 올린 파일 이름이 화면에 보일 때까지 기다린다(최대 limitMs, 이름은 10초 뒤부터 필수 아님).
@@ -57,7 +62,9 @@
       const body = document.body.innerText || "";
       const shown = names.every(n => body.includes(n));
       // 파일 이름이 화면에 안 나오는 칸도 있을 수 있어, 10초가 지나면 로딩만 없으면 다음으로 넘어간다.
-      calm = !b && (shown || (!strict && Date.now() - started > 10000)) ? calm + 1 : 0;
+      // 파일 이름이 이미 보이는데 로딩 문구만 20초 넘게 남아 있으면, 남은 표시로 보고 넘어간다.
+      const lingering = b && shown && names.length > 0 && Date.now() - started > 20000;
+      calm = (!b || lingering) && (shown || (!strict && Date.now() - started > 10000)) ? calm + 1 : 0;
       if (calm >= 3) return { ok: true, waitedSec: Math.round((Date.now() - started) / 1000), sawBusy };
       await sleep(500);
     }
@@ -96,10 +103,10 @@
   function pickAllNotApplicable() {
     const picked = [];
     for (const list of radioGroups().values()) {
-      if (list.some(r => r.checked)) continue;
       const labels = list.map(r => txt(r.closest("label") || r.parentElement));
       if (!labels.includes("해당함") || !labels.includes("해당없음")) continue;
       const no = list[labels.indexOf("해당없음")];
+      if (no.checked) continue; // 쿠팡이 처음부터 '해당함'을 골라 둔 칸도 '해당없음'으로 바꾼다.
       if (clickInput(no)) picked.push((txt(groupBox(list)).split(/\s{2}|▶|해당함/)[0] || "").trim().slice(0, 20));
     }
     return picked;
@@ -117,7 +124,7 @@
   function categoryItemsShown() { return /카테고리별\s*공문|확약서\s*자동\s*생성|귀금속\s*공문/.test(document.body.innerText || ""); }
   async function waitQuoteItems(limitMs) {
     const started = Date.now();
-    do { if (categoryItemsShown() && !busy()) return true; if (limitMs > 1) await sleep(1000); } while (Date.now() - started < limitMs);
+    do { if (categoryItemsShown()) return true; if (limitMs > 1) await sleep(1000); } while (Date.now() - started < limitMs);
     return categoryItemsShown();
   }
   // 견적서 칸에 change 이벤트를 한 번 더 보내 쿠팡의 견적서 분석을 다시 시도하게 한다.
@@ -234,7 +241,7 @@
     if (message?.type === "NOIDB_REG_WAIT_IDLE") { waitIdle(Array.isArray(message.names) ? message.names : [], Number(message.limitMs) || 120000, message.strict === true).then(sendResponse); return true; }
     if (message?.type === "NOIDB_REG_QUOTE_ITEMS") { waitQuoteItems(Number(message.limitMs) || 40000).then(shown => sendResponse({ shown })); return true; }
     if (message?.type === "NOIDB_REG_REFIRE_QUOTE") { sendResponse({ ok: refireQuote(Number(message.index)) }); return false; }
-    if (message?.type === "NOIDB_REG_DROPZONE") { sendResponse({ point: dropzonePoint(Number(message.index)) }); return false; }
+    if (message?.type === "NOIDB_REG_DROPZONE") { const p = dropzonePoint(Number(message.index)); sendResponse({ point: p && { x: p.x, y: p.y }, hit: !!p?.hit }); return false; }
     if (message?.type === "NOIDB_REG_MARK") { sendResponse({ now: performance.now() }); return false; }
     if (message?.type === "NOIDB_REG_NET") {
       // 진단: 견적서를 올린 뒤 쿠팡 페이지가 서버에 보낸 요청 주소(경로만, 최근 6개)
