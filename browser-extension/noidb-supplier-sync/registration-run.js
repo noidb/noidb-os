@@ -37,16 +37,24 @@
   }
   // 화면에 올라간 파일 줄(이름 옆 ⊗)의 지우기 버튼을 누른다
   function clearFile(name) {
-    if (!name) return false;
-    const label = [...document.querySelectorAll("body *")].find(el => el.children.length === 0 && txt(el) === name && visible(el));
-    if (!label) return false;
-    let row = label.parentElement;
-    for (let i = 0; row && i < 5 && row.getBoundingClientRect().height < 70; i++) {
-      const btn = [...row.querySelectorAll('button, [role="button"], [class*="remove" i], [class*="delete" i], [class*="close" i], svg, i')].filter(el => !el.contains(label) && visible(el)).pop();
-      if (btn) { (btn.closest("button,[role=button]") || btn).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window })); return true; }
-      row = row.parentElement;
+    if (!name) return { ok: false, how: "이름 없음" };
+    // 파일 이름이 들어 있는 가장 작은 요소(아이콘 글자가 섞여 있어도 찾게 '포함'으로 찾는다)
+    const holders = [...document.querySelectorAll("body *")].filter(el => visible(el) && (el.innerText || "").includes(name) && (el.innerText || "").length < name.length + 40);
+    holders.sort((x, y) => (x.innerText || "").length - (y.innerText || "").length);
+    const label = holders[0];
+    if (!label) return { ok: false, how: "파일 줄을 못 찾음" };
+    let row = label;
+    for (let i = 0; row && i < 6; i++, row = row.parentElement) {
+      if (row.getBoundingClientRect().height > 80) break;
+      const cands = [...row.querySelectorAll("*")].filter(el => !el.contains(label) && !label.contains(el) && visible(el) && !/파일명\s*복사/.test(txt(el)) && (getComputedStyle(el).cursor === "pointer" || el.tagName === "BUTTON" || el.tagName === "svg" || /cancel|close|clear|highlight_off|remove|delete/i.test(`${el.className?.baseVal ?? el.className} ${txt(el)}`)));
+      const btn = cands.filter(el => !cands.some(o => o !== el && el.contains(o))).pop();
+      if (btn) {
+        const target = btn.closest("button,[role=button]") || btn;
+        for (const type of ["mousedown", "mouseup", "click"]) target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+        return { ok: true, how: `${target.tagName.toLowerCase()} ${String(target.className?.baseVal ?? target.className).slice(0, 30)} ${txt(target).slice(0, 15)}`.trim() };
+      }
     }
-    return false;
+    return { ok: false, how: "지우기(⊗) 버튼을 못 찾음" };
   }
   function map() {
     const inputs = [...document.querySelectorAll('input[type="file"]')];
@@ -292,7 +300,7 @@
       sendResponse({ texts: [...new Set(red)].filter(t => !/위 내용에 동의하지 않는 경우/.test(t)).slice(0, 6) }); return false;
     }
     if (message?.type === "NOIDB_REG_BUTTON_POINT") { const b = findButton("파일 검증하기"); const st = buttonState(b); sendResponse({ ready: st.ready, point: b && st.ready ? centerOf(b) : null }); return false; }
-    if (message?.type === "NOIDB_REG_CLEAR_QUOTE") { sendResponse({ ok: clearFile(String(message.name || "")) }); return false; }
+    if (message?.type === "NOIDB_REG_CLEAR_QUOTE") { sendResponse(clearFile(String(message.name || ""))); return false; }
     if (message?.type === "NOIDB_REG_DROPZONE") { const p = dropzonePoint(Number(message.index)); sendResponse({ point: p && { x: p.x, y: p.y }, hit: !!p?.hit }); return false; }
     if (message?.type === "NOIDB_REG_MARK") { sendResponse({ now: performance.now() }); return false; }
     if (message?.type === "NOIDB_REG_NET") {

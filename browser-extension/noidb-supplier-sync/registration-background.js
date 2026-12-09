@@ -196,11 +196,7 @@ async function regRun(request, requesterTabId) {
         // 견적서는 사람이 끌어다 놓는 것과 같은 '진짜 파일 끌어놓기'로 올린다(파일 칸에 바로 넣으면 쿠팡이 공문 항목을 안 만들었음).
         // 쿠팡 탭이 앞에 보이고 창에 초점이 있어야 끌어놓기가 먹힌다. 디버깅 안내줄이 생기며 화면이 밀리는 것도 기다린 뒤 위치를 잰다.
         await regFocus(tabId);
-        // 새 창이 막 열린 직후엔 쿠팡이 처음 화면 자료(공문 안내)를 아직 받는 중이다. 그 전에 놓으면 첫 업로드가 무시됐음 → 그 응답을 최대 20초 기다린다.
-        const initT = Date.now();
-        while (Date.now() - initT < 20000 && !net.seen.some(x => /category-specific-guides/.test(x.path))) await regSleep(300);
-        log.push(`쿠팡 첫 화면 준비 ${net.seen.some(x => /category-specific-guides/.test(x.path)) ? "확인" : "응답 못 봄"}(${Math.round((Date.now() - initT) / 1000)}초)`);
-        await regSleep(1000);
+        await regSleep(1500);
         quoteNetMark = net.seen.length;
         let dropped = false;
         for (let attempt = 1; attempt <= 3 && !dropped; attempt++) {
@@ -229,22 +225,23 @@ async function regRun(request, requesterTabId) {
         // 직접 올릴 때처럼 카테고리별 공문·서류 항목이 생겨야 다음으로 간다. 쿠팡은 보통 바로 만들므로 짧게 본다:
         // 공문 자료 응답(category-specific-guides)을 최대 10초 기다리고, 응답 뒤 5초 안에 화면에 안 생길 때만 한 번 다시 놓는다.
         await say("working", "견적서 분석(카테고리별 공문 항목 생성) 확인 중...", log);
-        const t0 = Date.now();
-        const g1 = await regWaitGuides(net, quoteNetMark, 60000);
-        let shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 8000 }, 3))?.shown;
-        log.push(`1차: 견적서 분석·공문 자료 응답 ${g1.ok ? `옴(${g1.sec}초)` : "60초 안에 안 옴"} / 화면 공문 항목 ${shown ? "생김" : "없음"} (${Math.round((Date.now() - t0) / 1000)}초)`);
-        if (!shown) {
-          const before = net.seen.length;
-          const cleared = (await regAsk(tabId, { type: "NOIDB_REG_CLEAR_QUOTE", name: list[0] }, 3))?.ok;
-          await regSleep(1000);
-          await regFocus(tabId);
-          const re = await regAsk(tabId, { type: "NOIDB_REG_DROPZONE", index: (await regAsk(tabId, { type: "NOIDB_REG_MAP" }, 3))?.indexes?.quote ?? index }, 3);
-          if (re?.point) await regDrop(tabId, re.point, list.map(join)).catch(e => log.push(`다시 놓기 오류: ${e?.message || e}`));
-          const t1 = Date.now();
-          const fileShown = (await regAsk(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: list, limitMs: 5000, strict: true }, 3))?.ok === true;
-          const got2 = (await regWaitGuides(net, before, 60000)).ok;
-          shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 5000 }, 3))?.shown;
-          log.push(`2차(지우기 ${cleared ? "됨" : "버튼 못 찾음"}): 파일 표시 ${fileShown ? "됨" : "안 됨"} / 공문 자료 응답 ${got2 ? "옴" : "안 옴"} / 화면 공문 항목 ${shown ? "생김" : "없음"} (${Math.round((Date.now() - t1) / 1000)}초)`);
+        // 기록상 '첫 번째로 놓은 견적서'는 쿠팡이 공문 항목을 안 만들고, 바로 한 번 더 놓으면 1초 만에 생겼음(사용자 직접 시험도 같음).
+        // 그래서 8초 안에 안 생기면 기다리지 않고 바로 다시 놓는다(최대 3번, 매번 결과 기록).
+        let shown = false;
+        for (let attempt = 1; attempt <= 3 && !shown; attempt++) {
+          const t = Date.now(), mark = net.seen.length;
+          if (attempt > 1) {
+            // 견적서 칸은 한 파일만 받으므로, 있던 파일을 ⊗로 지우고 놓는다(사용자가 손으로 지우고 다시 올렸을 때 공문이 생겼음).
+            const cl = await regAsk(tabId, { type: "NOIDB_REG_CLEAR_QUOTE", name: list[0] }, 3);
+            log.push(`견적서 지우기: ${cl?.ok ? `됨(${cl.how})` : cl?.how || "응답 없음"}`);
+            await regSleep(1200);
+            await regFocus(tabId);
+            const re = await regAsk(tabId, { type: "NOIDB_REG_DROPZONE", index: (await regAsk(tabId, { type: "NOIDB_REG_MAP" }, 3))?.indexes?.quote ?? index }, 3);
+            if (re?.point) await regDrop(tabId, re.point, list.map(join)).catch(e => log.push(`다시 놓기 오류: ${e?.message || e}`));
+          }
+          shown = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: attempt === 3 ? 30000 : 8000 }, 3))?.shown;
+          const resp = net.seen.slice(attempt === 1 ? quoteNetMark : mark).map(x => x.path.split("/").pop()).join(",");
+          log.push(`견적서 ${attempt}번째 놓기: 공문 항목 ${shown ? "생김" : "없음"} (${Math.round((Date.now() - t) / 1000)}초, ${resp ? `쿠팡이 처리함: ${resp}` : "쿠팡 서버 호출 없음 = 쿠팡이 이 놓기를 무시함"})`);
         }
         if (!shown) {
           const calls = await regAsk(tabId, { type: "NOIDB_REG_NET", since: quoteMark }, 3);
