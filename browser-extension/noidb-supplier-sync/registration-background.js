@@ -114,10 +114,39 @@ async function regRun(request, requesterTabId) {
     await regWaitTab(tabId);
     const map = await regWaitReady(tabId, say);
     if (!map.ok) { await say("error", map.lines ? `업로드 칸을 찾지 못해 멈췄습니다: ${map.error}` : map.error, map.lines); return; }
-    // 1) 견적서: 사용자가 직접 01 칸에 끌어다 놓는다. 공문 항목이 생기면 자동으로 이어 간다(최대 10분).
-    const already = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 1 }, 3))?.shown;
+    // 1) 견적서: 먼저 자동으로 넣어 보고, 안 되면 사용자가 직접 01 칸에 끌어다 놓는다. 공문 항목이 생기면 자동으로 이어 간다(최대 10분).
+    let already = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 1 }, 3))?.shown;
+    await chrome.debugger.attach({ tabId }, "1.3");
+    attached = true;
+    await chrome.debugger.sendCommand({ tabId }, "DOM.enable");
     if (already) log.push("견적서가 이미 올라가 있어 바로 이어서 진행");
     else {
+      // 1.4.14: 견적서도 메모리 복사본으로 먼저 자동으로 넣어 본다. 10초 안에 공문 항목이 안 생기면 끌어놓기로 한 번 더,
+      // 그래도 안 되면 칸을 비우고 사용자에게 직접 놓아 달라고 한다.
+      await say("working", "견적서 자동으로 넣는 중...");
+      await guide("자동 입력 중입니다. 끝날 때까지 화면을 건드리지 말아 주세요.");
+      const qIndex = map.indexes.quote;
+      if ((await regAsk(tabId, { type: "NOIDB_REG_SCRATCH" }, 3))?.ok) {
+        await regSetFiles(tabId, -1, [join(c.quote[0])]);
+        const qc = await regAsk(tabId, { type: "NOIDB_REG_COPY_FILES", index: qIndex }, 3);
+        log.push(`견적서 자동: ${qc?.ok ? `메모리 복사본으로 넣음(${qc.kb}KB)` : `복사 실패(${qc?.error || "응답 없음"})`}`);
+        if (qc?.ok) {
+          already = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 10000 }, 3))?.shown;
+          if (!already) {
+            const dq = await regAsk(tabId, { type: "NOIDB_REG_DROP_COPY", index: qIndex }, 3);
+            log.push(`견적서 자동: 공문 항목 없음 → 끌어놓기로 다시 넣음(${dq?.ok ? "됨" : dq?.error || "응답 없음"})`);
+            already = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 10000 }, 3))?.shown;
+          }
+          if (already) log.push("견적서 자동 성공(카테고리별 공문·서류 항목 생김)");
+          else {
+            const cl = await regAsk(tabId, { type: "NOIDB_REG_CLEAR_QUOTE_SLOT", index: qIndex, name: c.quote[0] }, 3);
+            log.push(`견적서 자동 실패 → 칸 비우기: ${cl?.how || "응답 없음"}`);
+            await regSleep(1000);
+          }
+        }
+      }
+    }
+    if (!already) {
       const ask = `쿠팡 새 창의 01 견적서 칸에 '${c.quote[0]}' 파일을 직접 끌어다 놓아 주세요. 파일 위치: ${folder}`;
       await regFocus(tabId);
       await guide(`① ${ask}\n올리면 나머지(이미지·라벨·체크)는 자동으로 채웁니다.`);
@@ -126,10 +155,7 @@ async function regRun(request, requesterTabId) {
       log.push("견적서 올림 확인(카테고리별 공문·서류 항목 생김)");
     }
     await guide("자동 입력 중입니다. 끝날 때까지 화면을 건드리지 말아 주세요.");
-    // 2) 이미지·라벨: 파일 칸에 바로 넣는다(이 두 칸은 이 방식으로 늘 성공했음).
-    await chrome.debugger.attach({ tabId }, "1.3");
-    attached = true;
-    await chrome.debugger.sendCommand({ tabId }, "DOM.enable");
+    // 2) 이미지·라벨
     for (const [key, name, list] of [["image", "상품 이미지", c.images], ["label", "라벨", [c.label[0]]]]) {
       await say("working", `${name} ${list.length}개 올리는 중...`);
       const fresh = await regAsk(tabId, { type: "NOIDB_REG_MAP" }, 3);

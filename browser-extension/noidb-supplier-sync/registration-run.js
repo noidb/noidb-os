@@ -325,6 +325,25 @@
     for (const type of ["dragenter", "dragover", "drop"]) zone.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: lastCopy }));
     return { ok: true };
   }
+  // 견적서 자동 넣기가 실패했을 때 칸을 비운다: ⊗ 버튼(파일 줄 옆 글자 없는 버튼) → 그래도 남으면 칸의 파일을 빈 목록으로.
+  function clearQuoteSlot(index, name) {
+    const input = document.querySelectorAll('input[type="file"]')[index];
+    let how = "";
+    const first = clearFile(name);
+    if (first.ok) how = `⊗ 누름(${first.how})`;
+    else if (input) {
+      let sec = input.parentElement;
+      for (let i = 0; sec && i < 14 && !KEYS.quote.test(txt(sec)); i++) sec = sec.parentElement;
+      const btn = sec && [...sec.querySelectorAll("button")].find(b => visible(b) && !txt(b) && !b.contains(input));
+      if (btn) { btn.click(); how = "칸 옆 지우기 버튼 누름"; }
+    }
+    if (input && (!how || (document.body.innerText || "").includes(name))) {
+      input.files = new DataTransfer().files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      how = `${how ? `${how} + ` : ""}칸 파일 비움`;
+    }
+    return { ok: true, how: how || "지울 것 없음" };
+  }
   // 쿠팡 화면 위쪽에 사용자가 할 일을 크게 띄운다(빈 글이면 지운다).
   function showGuide(text) {
     let box = document.getElementById("noidb-reg-guide");
@@ -340,6 +359,7 @@
   // 체크 단계는 화면 쪽에서 혼자 진행하고, 확장은 진행 상황만 묻는다(오래 기다리는 한 번의 대화는 크롬이 끊었음).
   let prepJob = null;
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message?.type === "NOIDB_REG_CLEAR_QUOTE_SLOT") { sendResponse(clearQuoteSlot(Number(message.index), String(message.name || ""))); return false; }
     if (message?.type === "NOIDB_REG_SCRATCH") { sendResponse(makeScratch()); return false; }
     if (message?.type === "NOIDB_REG_COPY_FILES") { copyFiles(Number(message.index)).then(sendResponse).catch(e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
     if (message?.type === "NOIDB_REG_DROP_COPY") { sendResponse(dropCopy(Number(message.index))); return false; }

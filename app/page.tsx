@@ -1478,7 +1478,7 @@ export default function Home() {
     if (!base) return setAutoRegisterMessage("먼저 '폴더 경로 복사'를 한 번 눌러 상품DB 폴더 경로를 입력해 주세요(한 번만).");
     const requestId = `reg_${Date.now()}`;
     const names = registrationUploadReady.files.filter(path => !path.includes("/")).map(path => path.split("/").pop() || path);
-    setAutoRegisterMessage("확장에 요청을 보냈습니다. 쿠팡 화면이 새 창으로 열리면 견적서만 01 칸에 직접 끌어다 놓아 주세요...");
+    setAutoRegisterMessage("확장에 요청을 보냈습니다. 쿠팡 화면이 새 창으로 열립니다. 견적서를 자동으로 못 넣으면 쿠팡 화면 위 안내대로 직접 놓아 주세요...");
     window.postMessage({ type: "NOIDB_REGISTER_REQUEST", requestId, folder: `${base.replace(/[\\/]+$/, "")}\\${product.category}\\${model}`, model, files: names }, window.location.origin);
   };
 
