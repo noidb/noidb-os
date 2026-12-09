@@ -19,6 +19,20 @@
     }
     return null;
   }
+  // 업로드 칸(input)이 속한 '파일을 여기에 옮기거나…' 끌어놓기 영역의 화면 좌표
+  function dropzonePoint(index) {
+    const input = document.querySelectorAll('input[type="file"]')[index];
+    if (!input) return null;
+    let node = input.parentElement, zone = null;
+    for (let i = 0; node && i < 8 && !zone; i++, node = node.parentElement) {
+      zone = [...node.querySelectorAll("*")].filter(el => /파일을\s*여기에\s*옮기거나/.test(el.textContent || "") && visible(el)).pop() || null;
+      if (zone) { let z = zone; while (z.parentElement && node.contains(z.parentElement) && z.parentElement !== node && z.parentElement.getBoundingClientRect().height < 120) z = z.parentElement; zone = z; }
+    }
+    if (!zone) return null;
+    zone.scrollIntoView({ block: "center" });
+    const r = zone.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  }
   function map() {
     const inputs = [...document.querySelectorAll('input[type="file"]')];
     const indexes = {}; const lines = [];
@@ -36,14 +50,14 @@
     });
   }
   // 로딩이 사라지고(1.5초 연속) 올린 파일 이름이 화면에 보일 때까지 기다린다(최대 limitMs, 이름은 10초 뒤부터 필수 아님).
-  async function waitIdle(names = [], limitMs = 120000) {
+  async function waitIdle(names = [], limitMs = 120000, strict = false) {
     const started = Date.now(); let calm = 0, sawBusy = false;
     while (Date.now() - started < limitMs) {
       const b = busy(); if (b) sawBusy = true;
       const body = document.body.innerText || "";
       const shown = names.every(n => body.includes(n));
       // 파일 이름이 화면에 안 나오는 칸도 있을 수 있어, 10초가 지나면 로딩만 없으면 다음으로 넘어간다.
-      calm = !b && (shown || Date.now() - started > 10000) ? calm + 1 : 0;
+      calm = !b && (shown || (!strict && Date.now() - started > 10000)) ? calm + 1 : 0;
       if (calm >= 3) return { ok: true, waitedSec: Math.round((Date.now() - started) / 1000), sawBusy };
       await sleep(500);
     }
@@ -75,6 +89,18 @@
       if (!/자동\s*생성/.test(txt(box)) || !/동의하시겠습니까/.test(txt(box))) continue;
       const yes = list.find(r => txt(r.closest("label") || r.parentElement) === "예");
       if (yes && clickInput(yes)) picked.push(txt(box).split("?")[0].slice(0, 30));
+    }
+    return picked;
+  }
+  // 사용자 확정(2026-12-09): 04 법적 필수서류의 '해당함/해당없음' 항목(상품 개별법령, 라이선스, 귀금속 공문, 병행수입면장, 품질보증서 등)은 모두 '해당없음'.
+  function pickAllNotApplicable() {
+    const picked = [];
+    for (const list of radioGroups().values()) {
+      if (list.some(r => r.checked)) continue;
+      const labels = list.map(r => txt(r.closest("label") || r.parentElement));
+      if (!labels.includes("해당함") || !labels.includes("해당없음")) continue;
+      const no = list[labels.indexOf("해당없음")];
+      if (clickInput(no)) picked.push((txt(groupBox(list)).split(/\s{2}|▶|해당함/)[0] || "").trim().slice(0, 20));
     }
     return picked;
   }
@@ -132,6 +158,8 @@
     await sleep(800);
     // 견적서 카테고리에 따라 생긴 항목 중 '자동 생성 동의' 질문만 사용자가 정한 대로 '예'. 서류 해당함/해당없음(라이선스, 귀금속 공문 등)은 임의로 고르지 않는다.
     // 그래도 안 고른 필수 항목이 있으면 '파일 검증하기'가 켜지지 않으므로, 목록을 알려 주고 사용자가 고른 뒤 직접 누르게 한다.
+    const noPicked = pickAllNotApplicable();
+    if (noPicked.length) lines.push(`법적 필수서류 '해당없음' ${noPicked.length}곳: ${noPicked.join(" / ")}`);
     const yesPicked = pickAutoDocYes();
     lines.push(yesPicked.length ? `공문·확약서 자동 생성 동의 '예' ${yesPicked.length}곳: ${yesPicked.join(" / ")}` : "공문·확약서 자동 생성 동의 질문 없음(또는 이미 선택됨)");
     ["msrpAgreement", "labelContactAgreement"].forEach(id => clickInput(document.getElementById(id)));
@@ -156,7 +184,7 @@
     for (let i = 0; i < 90; i++) {
       btn = findButton("파일 검증하기"); state = buttonState(btn); if (state.ready) break;
       // 쿠팡이 분석을 마치며 화면을 다시 그리면 동의 체크가 풀릴 수 있어, 기다리는 동안 계속 다시 체크한다.
-      if (i % 3 === 2) { agree().forEach(([, el]) => clickInput(el)); pickAutoDocYes(); }
+      if (i % 3 === 2) { agree().forEach(([, el]) => clickInput(el)); pickAllNotApplicable(); pickAutoDocYes(); }
       await sleep(1000);
     }
     if (agree().some(([, el]) => !el?.checked)) { agree().forEach(([, el]) => clickInput(el)); await sleep(1000); state = buttonState(findButton("파일 검증하기")); }
@@ -203,9 +231,10 @@
   }
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.type === "NOIDB_REG_MAP") { sendResponse(map()); return false; }
-    if (message?.type === "NOIDB_REG_WAIT_IDLE") { waitIdle(Array.isArray(message.names) ? message.names : [], Number(message.limitMs) || 120000).then(sendResponse); return true; }
+    if (message?.type === "NOIDB_REG_WAIT_IDLE") { waitIdle(Array.isArray(message.names) ? message.names : [], Number(message.limitMs) || 120000, message.strict === true).then(sendResponse); return true; }
     if (message?.type === "NOIDB_REG_QUOTE_ITEMS") { waitQuoteItems(Number(message.limitMs) || 40000).then(shown => sendResponse({ shown })); return true; }
     if (message?.type === "NOIDB_REG_REFIRE_QUOTE") { sendResponse({ ok: refireQuote(Number(message.index)) }); return false; }
+    if (message?.type === "NOIDB_REG_DROPZONE") { sendResponse({ point: dropzonePoint(Number(message.index)) }); return false; }
     if (message?.type === "NOIDB_REG_MARK") { sendResponse({ now: performance.now() }); return false; }
     if (message?.type === "NOIDB_REG_NET") {
       // 진단: 견적서를 올린 뒤 쿠팡 페이지가 서버에 보낸 요청 주소(경로만, 최근 6개)

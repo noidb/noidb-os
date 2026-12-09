@@ -40,14 +40,14 @@ async function regAsk(tabId, message, tries = 40) {
   }
   return null;
 }
-// 이미 열린 대량등록 탭이 있으면 다시 쓰고(새로고침해 깨끗한 상태로), 없을 때만 새 탭을 연다.
+// 이미 열린 대량등록 탭이 있으면 그대로 다시 쓰고, 없을 때만 새 탭을 연다.
 async function regOpenTab() {
   const found = await chrome.tabs.query({ url: `${REG_URL}*` }).catch(() => []);
   const tab = found[0];
   if (tab?.id != null) {
     await chrome.tabs.update(tab.id, { active: true });
     if (tab.windowId != null) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
-    await chrome.tabs.reload(tab.id);
+    // 새로고침하지 않는다: 사용자가 견적서를 먼저 직접 올려 둔 상태를 지우지 않기 위해(깨끗하게 하려면 사용자가 F5).
     return tab.id;
   }
   const created = await chrome.tabs.create({ url: REG_URL, active: true });
@@ -84,6 +84,14 @@ async function regSetFiles(tabId, inputIndex, paths) {
   const nodeId = found.nodeIds[inputIndex];
   if (!nodeId) throw new Error("업로드 칸을 찾지 못했습니다.");
   await chrome.debugger.sendCommand(target, "DOM.setFileInputFiles", { nodeId, files: paths });
+}
+// 파일 탐색기에서 끌어다 놓는 것과 같은 끌어놓기 동작(파일 경로 포함)
+async function regDrop(tabId, point, paths) {
+  const data = { items: [], files: paths, dragOperationsMask: 1 };
+  for (const type of ["dragEnter", "dragOver", "drop"]) {
+    await chrome.debugger.sendCommand({ tabId }, "Input.dispatchDragEvent", { type, x: point.x, y: point.y, data });
+    await regSleep(150);
+  }
 }
 // 화면 좌표를 '진짜 마우스 클릭'으로 누른다(쿠팡이 스크립트 클릭을 무시하는 경우 대비).
 async function regClick(tabId, point) {
@@ -130,14 +138,28 @@ async function regRun(request, requesterTabId) {
       if (key === "quote" && already) continue;
       if (key === "quote") quoteMark = (await regAsk(tabId, { type: "NOIDB_REG_MARK" }, 3))?.now || 0;
       await say("working", `${name} ${list.length}개 올리는 중...`, log);
-      await regSetFiles(tabId, map.indexes[key], list.map(join));
+      // 견적서를 올리면 쿠팡이 04 칸 아래에 업로드 칸을 새로 만들기 때문에, 올릴 때마다 칸 위치를 다시 찾는다.
+      const fresh = await regAsk(tabId, { type: "NOIDB_REG_MAP" }, 3);
+      const index = fresh?.ok ? fresh.indexes[key] : map.indexes[key];
+      log.push(`${name} 칸: ${index}번째 업로드 칸${fresh?.ok ? "" : "(다시 찾기 실패, 처음 위치 사용)"}`);
+      if (key === "quote") {
+        // 견적서는 사람이 끌어다 놓는 것과 같은 '진짜 파일 끌어놓기'로 올린다(파일 칸에 바로 넣으면 쿠팡이 공문 항목을 안 만들었음).
+        const dz = await regAsk(tabId, { type: "NOIDB_REG_DROPZONE", index }, 3);
+        let dropped = false;
+        if (dz?.point) {
+          await regDrop(tabId, dz.point, list.map(join)).then(() => { dropped = true; }).catch(e => log.push(`끌어놓기 실패: ${e?.message || e}`));
+          if (dropped) dropped = (await regAsk(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: list, limitMs: 20000, strict: true }, 3))?.ok === true;
+          log.push(dropped ? "견적서: 끌어놓기로 올림" : "견적서: 끌어놓기가 안 먹혀 파일 칸에 직접 넣음");
+        } else log.push("견적서: 끌어놓기 영역을 못 찾아 파일 칸에 직접 넣음");
+        if (!dropped) await regSetFiles(tabId, index, list.map(join));
+      } else await regSetFiles(tabId, index, list.map(join));
       await regSleep(1500);
       // 쿠팡이 이 파일을 다 받아 처리할 때까지(로딩 사라짐 + 파일 이름 표시) 기다린 뒤 다음 칸으로 간다. 겹쳐 올리면 쿠팡 로딩이 멈춘 채 안 풀릴 수 있다.
       await say("working", `${name} 쿠팡 처리 기다리는 중(최대 2분)...`, log);
-      const idle = await regAsk(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: list, limitMs: 120000 }, 3);
+      const idle = await regAsk(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: list, limitMs: 120000, strict: key !== "quote" }, 3);
       if (!idle?.ok) {
         log.push(`${name}: 2분 기다려도 처리 안 끝남${idle?.busy ? "(쿠팡 '잠시만 기다려주세요' 로딩 계속)" : ""}${idle?.missing?.length ? ` / 화면에 안 보이는 파일: ${idle.missing.slice(0, 5).join(", ")}` : ""}`);
-        await say("error", `${name} 올린 뒤 쿠팡 처리가 끝나지 않아 멈췄습니다. 쿠팡 탭을 F5로 새로고침하고 다시 눌러 주세요. 계속 같으면 이 문구를 알려 주세요.`, log);
+        await say("error", `${name}가 쿠팡 화면에 올라가지 않았거나 처리가 끝나지 않아 멈췄습니다. 쿠팡 탭을 F5로 새로고침하고 다시 눌러 주세요. 계속 같으면 이 문구를 알려 주세요.`, log);
         return;
       }
       log.push(`${name} ${list.length}개 완료(${idle.waitedSec}초${idle.sawBusy ? ", 쿠팡 로딩 있었음" : ""})`);
