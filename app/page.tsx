@@ -4231,7 +4231,7 @@ export default function Home() {
             </div>
             <div className="registrationNextActions">
               <button type="button" className="secondaryButton" onClick={() => void copyModelFolderPath()}>폴더 경로 복사</button>
-              <button type="button" className="secondaryButton" onClick={startAutoRegister}>쿠팡에 자동 입력(검증 버튼은 직접)</button>
+              <button type="button" className="secondaryButton" onClick={startAutoRegister}>쿠팡에 자동 입력(검증까지)</button>
               <a href="https://supplier.coupang.com/qvt/registration" target="_blank" rel="noreferrer">Supplier Hub 대량상품등록 열기</a>
             </div>
             {autoRegisterMessage && <span className="registrationPathMessage">{autoRegisterMessage}</span>}

@@ -243,12 +243,12 @@
     if (agree().some(([, el]) => !el?.checked)) { agree().forEach(([, el]) => clickInput(el)); await sleep(1000); state = buttonState(findButton("파일 검증하기")); }
     lines.push(`'파일 검증하기' 상태: ${state.ready ? "켜짐" : "꺼짐"} (${state.info})`);
     if (!state.ready) return { ok: false, error: "'파일 검증하기' 버튼이 켜지지 않음(업로드·동의 상태를 화면에서 확인해 주세요)", lines };
-    // 1.4.12: 확장은 누르지 않는다. 사용자가 직접 누르도록 버튼을 빨간 테두리로 강조하고 안내만 띄운다.
-    btn.scrollIntoView({ block: "center" });
-    btn.style.outline = "4px solid #d93025"; btn.style.outlineOffset = "4px";
-    btn.addEventListener("click", () => { btn.style.outline = ""; showGuide(""); }, { once: true });
-    showGuide("② 자동 입력이 끝났습니다. 화면 맨 아래 빨간 테두리의 '파일 검증하기'를 직접 눌러 주세요.\n누르면 검증 후 실제 등록까지 진행됩니다.");
-    return { ok: true, lines };
+    // 1.4.16: 확장이 직접 누른다(사용자 결정 2026-12-09). 누르는 위치만 돌려주고, 누르기는 확장이 진짜 마우스 클릭으로 한다.
+    popupsBefore = new Set(popupNodes());
+    targetBtn = btn; targetHit = false;
+    btn.addEventListener("click", () => { targetHit = true; }, { capture: true, once: true });
+    showGuide("자동 입력이 끝나 '파일 검증하기'를 누릅니다. 화면을 건드리지 말아 주세요.");
+    return { ok: true, lines, point: centerOf(btn) };
   }
   // 누른 뒤 새로 뜬 쿠팡 안내창을 읽는다. '검증' 확인을 묻는 창이면 '확인' 버튼 위치도 돌려준다.
   function afterClick() {

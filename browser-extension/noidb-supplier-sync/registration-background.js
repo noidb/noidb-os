@@ -96,6 +96,24 @@ async function regWaitChunks(tabId, message, totalMs, tick) {
     if (tick) await tick(Math.round((Date.now() - started) / 1000));
   }
 }
+// 화면 좌표를 '진짜 마우스 클릭'으로 누른다(쿠팡이 스크립트 클릭을 무시하는 경우 대비).
+async function regClick(tabId, point) {
+  const base = { x: point.x, y: point.y, button: "left", clickCount: 1 };
+  await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { ...base, type: "mouseMoved", button: "none" });
+  await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { ...base, type: "mousePressed" });
+  await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { ...base, type: "mouseReleased" });
+}
+// 쿠팡이 브라우저 기본 알림창(alert/confirm)을 띄우면 내용을 기록하고 닫는다. '검증' 확인 질문만 '확인', 나머지 질문은 '취소'.
+function regDialogWatcher(tabId, log) {
+  const on = (source, method, params) => {
+    if (source.tabId !== tabId || method !== "Page.javascriptDialogOpening") return;
+    const accept = params.type === "alert" || (/검증/.test(params.message || "") && !/삭제|취소/.test(params.message || ""));
+    log.push(`쿠팡 알림창(${params.type}): ${String(params.message || "").slice(0, 200)} → ${accept ? "확인" : "취소"}`);
+    chrome.debugger.sendCommand({ tabId }, "Page.handleJavaScriptDialog", { accept }).catch(() => undefined);
+  };
+  chrome.debugger.onEvent.addListener(on);
+  return () => chrome.debugger.onEvent.removeListener(on);
+}
 // 1.4.12 (2026-12-09 사용자 결정): 쿠팡은 확장이 놓은 첫 견적서와 확장이 누른 '파일 검증하기'를 받아들이지 않았다.
 // 그래서 견적서 끌어놓기와 '파일 검증하기'(검증이 끝나면 실제 등록까지 진행됨)는 사용자가 직접 하고,
 // 확장은 그 사이의 이미지·라벨 업로드와 해당없음·예·동의 체크를 모두 채운다.
@@ -130,6 +148,12 @@ async function regRun(request, requesterTabId) {
         await regSetFiles(tabId, -1, [join(c.quote[0])]);
         const qc = await regAsk(tabId, { type: "NOIDB_REG_COPY_FILES", index: qIndex }, 3);
         log.push(`견적서 자동: ${qc?.ok ? `메모리 복사본으로 넣음(${qc.kb}KB)` : `복사 실패(${qc?.error || "응답 없음"})`}`);
+        // 파일을 PC에서 못 찾음 = 사이트에 저장된 상품DB 폴더 경로가 실제와 다름. 이 경로로는 이미지·라벨도 실패하므로 여기서 멈춘다.
+        if (/could not be found|NotFound/i.test(qc?.error || "")) {
+          await guide("");
+          await say("error", `PC에서 '${folder}' 폴더의 파일을 찾지 못했습니다. 사이트의 상품DB 폴더 경로가 실제와 다릅니다. 쿠팡 창을 닫고, 사이트에서 '폴더 경로 복사'를 눌러 G:\내 드라이브\★전체제품사진\상품이미지DB 를 입력한 뒤 다시 눌러 주세요.`);
+          return;
+        }
         if (qc?.ok) {
           already = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 10000 }, 3))?.shown;
           if (!already) {
@@ -204,9 +228,33 @@ async function regRun(request, requesterTabId) {
     if (!prep) { await say("error", "체크 단계에서 쿠팡 화면의 답이 끊겼습니다(쿠팡 창이 새로고침됐거나 닫혔을 수 있음). 쿠팡 창 상태를 확인하고 다시 눌러 주세요."); return; }
     if (prep.needsUser) { await say("done", `거의 끝났습니다. ${prep.error}(확장은 이 항목을 임의로 고르지 않습니다).`); return; }
     if (!prep.ok) { await say("error", `검증 전에 멈췄습니다: ${prep.error}`); return; }
-    // 4) '파일 검증하기'는 사용자가 직접 누른다(검증이 끝나면 실제 등록까지 진행됨).
+    // 4) '파일 검증하기'를 확장이 진짜 마우스 클릭으로 누른다(사용자 결정 2026-12-09: 검증이 끝나면 실제 등록까지 진행됨). 안내창은 '검증' 확인만 승인한다.
     await regFocus(tabId);
-    await say("done", "자동 입력 완료. 쿠팡 창 맨 아래 빨간 테두리의 '파일 검증하기'를 직접 눌러 주세요. 누르면 검증 후 실제 등록까지 진행됩니다.");
+    await chrome.debugger.attach({ tabId }, "1.3");
+    attached = true;
+    await chrome.debugger.sendCommand({ tabId }, "Page.enable").catch(() => undefined);
+    const stopWatch = regDialogWatcher(tabId, log);
+    const since = Date.now();
+    await say("working", "'파일 검증하기'를 누르는 중...");
+    await regClick(tabId, prep.point);
+    log.push("'파일 검증하기' 클릭함");
+    for (let i = 0; i < 4; i++) {
+      await regSleep(2500);
+      const after = await regAsk(tabId, { type: "NOIDB_REG_AFTER_CLICK" }, 3);
+      if (after?.fallback) log.push("마우스 클릭이 버튼에 안 닿아 스크립트로 다시 누름");
+      (after?.texts || []).forEach(t => { if (!log.includes(`쿠팡 안내창: ${t}`)) log.push(`쿠팡 안내창: ${t}`); });
+      if (after?.confirm) { await regClick(tabId, after.confirm.point); log.push(`안내창 '${after.confirm.label}' 누름`); continue; }
+      if (!after?.busy && i >= 1) break;
+    }
+    stopWatch();
+    await chrome.debugger.detach({ tabId }).catch(() => undefined);
+    attached = false;
+    await guide("");
+    await say("working", "쿠팡 '검증 진행상태' 목록에서 접수됐는지 확인하는 중(최대 40초)...");
+    const check = await regAsk(tabId, { type: "NOIDB_REG_VERIFY", quoteName: c.quote[0], since }, 3);
+    log.push(...(check?.lines || []));
+    if (check?.found) await say("done", `검증 접수 확인됨: ${check.row}. 검증이 끝나면 자동으로 등록됩니다. 결과는 쿠팡 '검증 진행상태'에서 확인하세요.`);
+    else await say("error", "'파일 검증하기'를 눌렀지만 쿠팡 '검증 진행상태' 목록에 이번 견적서가 안 보입니다. 쿠팡 화면의 빨간 안내 문구를 확인하고 이 상태 문구를 알려 주세요.");
   } catch (error) {
     if (tabId != null) await guide("").catch(() => undefined);
     await say("error", `자동 입력 중 오류: ${error?.message || error}`);
