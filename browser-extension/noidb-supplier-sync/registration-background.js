@@ -101,16 +101,26 @@ async function regRun(request, requesterTabId) {
     attached = true;
     await chrome.debugger.sendCommand({ tabId }, "DOM.enable");
     const steps = [["quote", "견적서", [c.quote[0]]], ["image", "상품 이미지", c.images], ["label", "라벨", [c.label[0]]]];
+    const log = [];
     for (const [key, name, list] of steps) {
-      await say("working", `${name} ${list.length}개 올리는 중...`);
+      await say("working", `${name} ${list.length}개 올리는 중...`, log);
       await regSetFiles(tabId, map.indexes[key], list.map(join));
-      await regSleep(key === "image" ? 4000 : 2000);
+      await regSleep(1500);
+      // 쿠팡이 이 파일을 다 받아 처리할 때까지(로딩 사라짐 + 파일 이름 표시) 기다린 뒤 다음 칸으로 간다. 겹쳐 올리면 쿠팡 로딩이 멈춘 채 안 풀릴 수 있다.
+      await say("working", `${name} 쿠팡 처리 기다리는 중(최대 2분)...`, log);
+      const idle = await regAsk(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: list, limitMs: 120000 }, 3);
+      if (!idle?.ok) {
+        log.push(`${name}: 2분 기다려도 처리 안 끝남${idle?.busy ? "(쿠팡 '잠시만 기다려주세요' 로딩 계속)" : ""}${idle?.missing?.length ? ` / 화면에 안 보이는 파일: ${idle.missing.slice(0, 5).join(", ")}` : ""}`);
+        await say("error", `${name} 올린 뒤 쿠팡 처리가 끝나지 않아 멈췄습니다. 쿠팡 탭을 F5로 새로고침하고 다시 눌러 주세요. 계속 같으면 이 문구를 알려 주세요.`, log);
+        return;
+      }
+      log.push(`${name} ${list.length}개 완료(${idle.waitedSec}초${idle.sawBusy ? ", 쿠팡 로딩 있었음" : ""})`);
     }
     await chrome.debugger.detach({ tabId }).catch(() => undefined);
     attached = false;
     await say("working", "체크·선택 후 '파일 검증하기'를 누르는 중...");
     const fin = await regAsk(tabId, { type: "NOIDB_REG_FINISH" }, 3);
-    await say(fin?.ok ? "done" : "error", fin?.ok ? "검증을 눌렀습니다. 쿠팡 화면에서 결과를 확인해 주세요(최종 제출은 직접)." : `멈췄습니다: ${fin?.error || "응답 없음"}`, fin?.lines);
+    await say(fin?.ok ? "done" : "error", fin?.ok ? "검증을 눌렀습니다. 쿠팡 화면에서 결과를 확인해 주세요(최종 제출은 직접)." : `멈췄습니다: ${fin?.error || "응답 없음"}`, [...log, ...(fin?.lines || [])]);
   } catch (error) {
     await say("error", `자동 등록 중 오류: ${error?.message || error}`);
   } finally {

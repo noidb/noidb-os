@@ -26,12 +26,38 @@
     for (const need of ["quote", "image", "label"]) if (!(need in indexes)) return { ok: false, error: `'${need}' 업로드 칸을 찾지 못했습니다.`, lines };
     return { ok: true, indexes, lines };
   }
+  // 쿠팡이 업로드·검사 중에 띄우는 '잠시만 기다려주세요' 로딩이 화면에 보이는지
+  function busy() {
+    if (!/잠시만\s*기다려/.test(document.body.innerText || "")) return false;
+    return [...document.querySelectorAll("body *")].some(el => {
+      if (el.children.length > 3 || !/잠시만\s*기다려/.test(el.textContent || "")) return false;
+      const r = el.getBoundingClientRect(); const st = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none" && Number(st.opacity) !== 0;
+    });
+  }
+  // 로딩이 사라지고(1.5초 연속) 올린 파일 이름이 화면에 보일 때까지 기다린다(최대 limitMs, 이름은 10초 뒤부터 필수 아님).
+  async function waitIdle(names = [], limitMs = 120000) {
+    const started = Date.now(); let calm = 0, sawBusy = false;
+    while (Date.now() - started < limitMs) {
+      const b = busy(); if (b) sawBusy = true;
+      const body = document.body.innerText || "";
+      const shown = names.every(n => body.includes(n));
+      // 파일 이름이 화면에 안 나오는 칸도 있을 수 있어, 10초가 지나면 로딩만 없으면 다음으로 넘어간다.
+      calm = !b && (shown || Date.now() - started > 10000) ? calm + 1 : 0;
+      if (calm >= 3) return { ok: true, waitedSec: Math.round((Date.now() - started) / 1000), sawBusy };
+      await sleep(500);
+    }
+    const missing = names.filter(n => !(document.body.innerText || "").includes(n));
+    return { ok: false, waitedSec: Math.round(limitMs / 1000), busy: busy(), missing };
+  }
   function clickInput(el) { if (el && !el.checked) el.click(); return !!el && el.checked; }
   function radioByLabel(group, label) {
     return [...document.querySelectorAll(`input[type="radio"]`)].find(r => (!group || r.name === group) && txt(r.closest("label") || r.parentElement) === label);
   }
   async function finish() {
     const lines = [];
+    const idle = await waitIdle([], 120000);
+    if (!idle.ok) return { ok: false, error: "쿠팡 '잠시만 기다려주세요' 로딩이 2분 넘게 안 끝남(체크 단계 전)", lines };
     // 04 법적 필수서류: 해당없음
     const legalN = document.getElementById("undefined-N") || radioByLabel("", "해당없음");
     lines.push(clickInput(legalN) ? "법적 필수서류: 해당없음 선택" : "법적 필수서류 '해당없음'을 못 찾음");
@@ -67,6 +93,7 @@
   }
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.type === "NOIDB_REG_MAP") { sendResponse(map()); return false; }
+    if (message?.type === "NOIDB_REG_WAIT_IDLE") { waitIdle(Array.isArray(message.names) ? message.names : [], Number(message.limitMs) || 120000).then(sendResponse); return true; }
     if (message?.type === "NOIDB_REG_FINISH") { finish().then(sendResponse).catch(e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
     return false;
   });
