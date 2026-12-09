@@ -290,6 +290,41 @@
     lines.push("목록을 40초 동안 새로고침해도 방금 올린 견적서가 안 보임");
     return { found: false, lines };
   }
+  // 1.4.13: 확장 전용 임시 칸 → 메모리 복사본 → 쿠팡 칸. 경로로 연결된 파일은 제출 때 크롬이 못 읽는 경우가 있었다(ERR_FILE_NOT_FOUND).
+  let lastCopy = null;
+  function makeScratch() {
+    document.getElementById("noidb-scratch-file")?.remove();
+    const el = document.createElement("input");
+    el.type = "file"; el.multiple = true; el.id = "noidb-scratch-file"; el.style.display = "none";
+    document.documentElement.appendChild(el);
+    return { ok: true };
+  }
+  async function copyFiles(index) {
+    const scratch = document.getElementById("noidb-scratch-file");
+    const target = document.querySelectorAll('input[type="file"]')[index];
+    if (!scratch?.files?.length) return { ok: false, error: "임시 칸에 파일이 없음" };
+    if (!target) return { ok: false, error: "쿠팡 업로드 칸을 못 찾음" };
+    const dt = new DataTransfer(); let bytes = 0;
+    for (const f of scratch.files) {
+      const buf = await f.arrayBuffer();
+      bytes += buf.byteLength;
+      dt.items.add(new File([buf], f.name, { type: f.type || "application/octet-stream", lastModified: Date.now() }));
+    }
+    scratch.remove();
+    lastCopy = dt;
+    target.files = dt.files;
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+    target.dispatchEvent(new Event("change", { bubbles: true }));
+    return { ok: true, count: dt.files.length, kb: Math.round(bytes / 1024) };
+  }
+  function dropCopy(index) {
+    if (!lastCopy) return { ok: false, error: "복사본 없음" };
+    const p = dropzonePoint(index);
+    const zone = p && document.elementFromPoint(p.x, p.y);
+    if (!zone) return { ok: false, error: "끌어놓기 영역 못 찾음" };
+    for (const type of ["dragenter", "dragover", "drop"]) zone.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: lastCopy }));
+    return { ok: true };
+  }
   // 쿠팡 화면 위쪽에 사용자가 할 일을 크게 띄운다(빈 글이면 지운다).
   function showGuide(text) {
     let box = document.getElementById("noidb-reg-guide");
@@ -305,6 +340,9 @@
   // 체크 단계는 화면 쪽에서 혼자 진행하고, 확장은 진행 상황만 묻는다(오래 기다리는 한 번의 대화는 크롬이 끊었음).
   let prepJob = null;
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message?.type === "NOIDB_REG_SCRATCH") { sendResponse(makeScratch()); return false; }
+    if (message?.type === "NOIDB_REG_COPY_FILES") { copyFiles(Number(message.index)).then(sendResponse).catch(e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
+    if (message?.type === "NOIDB_REG_DROP_COPY") { sendResponse(dropCopy(Number(message.index))); return false; }
     if (message?.type === "NOIDB_REG_GUIDE") { showGuide(String(message.text || "")); sendResponse({ ok: true }); return false; }
     if (message?.type === "NOIDB_REG_PREPARE_START") {
       if (!prepJob || prepJob.done) {

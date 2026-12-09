@@ -76,7 +76,8 @@ async function regSetFiles(tabId, inputIndex, paths) {
   const target = { tabId };
   const doc = await chrome.debugger.sendCommand(target, "DOM.getDocument", { depth: 0 });
   const found = await chrome.debugger.sendCommand(target, "DOM.querySelectorAll", { nodeId: doc.root.nodeId, selector: 'input[type="file"]' });
-  const nodeId = found.nodeIds[inputIndex];
+  // inputIndex -1 = 확장 전용 임시 칸(#noidb-scratch-file)
+  const nodeId = inputIndex === -1 ? (await chrome.debugger.sendCommand(target, "DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#noidb-scratch-file" })).nodeId : found.nodeIds[inputIndex];
   if (!nodeId) throw new Error("업로드 칸을 찾지 못했습니다.");
   await chrome.debugger.sendCommand(target, "DOM.setFileInputFiles", { nodeId, files: paths });
 }
@@ -133,9 +134,22 @@ async function regRun(request, requesterTabId) {
       await say("working", `${name} ${list.length}개 올리는 중...`);
       const fresh = await regAsk(tabId, { type: "NOIDB_REG_MAP" }, 3);
       const index = fresh?.ok ? fresh.indexes[key] : map.indexes[key];
-      await regSetFiles(tabId, index, list.map(join));
+      // 1.4.13: 파일 경로를 쿠팡 칸에 바로 넣으면, 나중에 '파일 검증하기' 제출 때 크롬이 그 파일을 못 읽어(ERR_FILE_NOT_FOUND) 쿠팡 화면이 잠겼다.
+      // 그래서 확장 전용 임시 칸에 넣고 → 화면에서 파일 내용을 메모리로 복사해 → 그 복사본을 쿠팡 칸에 넣는다(사용자가 직접 고른 것과 같은 상태).
+      const scratch = await regAsk(tabId, { type: "NOIDB_REG_SCRATCH" }, 3);
+      if (!scratch?.ok) throw new Error("임시 업로드 칸을 만들지 못했습니다.");
+      await regSetFiles(tabId, -1, list.map(join));
+      const copied = await regAsk(tabId, { type: "NOIDB_REG_COPY_FILES", index }, 3);
+      log.push(`${name}: ${copied?.ok ? `메모리 복사본 ${copied.count}개(${copied.kb}KB)로 넣음${copied.how ? `, ${copied.how}` : ""}` : `복사 실패(${copied?.error || "응답 없음"})`}`);
+      if (!copied?.ok) { await guide(""); await say("error", `${name}를 자동으로 넣지 못했습니다. 쿠팡 창에서 ${name}를 직접 올린 뒤 '쿠팡에 자동 입력'을 다시 눌러 주세요.`); return; }
       await regSleep(1500);
-      const idle = await regWaitChunks(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: list, strict: true }, 120000, sec => say("working", `${name} 쿠팡 처리 기다리는 중... ${sec}초`));
+      let idle = await regWaitChunks(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: list, strict: true }, 15000);
+      if (!idle?.ok) {
+        // 칸에 넣는 방식이 안 먹으면 같은 복사본을 끌어놓기로 한 번 더 넣는다.
+        const dropped = await regAsk(tabId, { type: "NOIDB_REG_DROP_COPY", index }, 3);
+        log.push(`${name}: 화면에 안 보여 끌어놓기로 다시 넣음(${dropped?.ok ? "됨" : dropped?.error || "응답 없음"})`);
+        idle = await regWaitChunks(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: list, strict: true }, 105000, sec => say("working", `${name} 쿠팡 처리 기다리는 중... ${sec}초`));
+      }
       if (!idle?.ok) {
         log.push(`${name}: 2분 기다려도 처리 안 끝남${idle?.missing?.length ? ` / 화면에 안 보이는 파일: ${idle.missing.slice(0, 5).join(", ")}` : ""}`);
         await guide("");
