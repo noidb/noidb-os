@@ -782,7 +782,7 @@ export default function ProductCatalogPage() {
   useEffect(() => { setGroupLimit(100); }, [status, query]);
 
   async function toHits(found: LocalPhoto[], selectedIds: Set<string>): Promise<PhotoHit[]> {
-    // 사진 종류 확인(파일 앞부분 읽기)을 한 장씩 차례로 하면 MYBOX 폴더에서 수십 장이 줄줄이 기다린다 → 8장씩 동시에.
+    // 사진 종류 확인(파일 앞부분 읽기)을 한 장씩 차례로 하면 구글드라이브 폴더에서 수십 장이 줄줄이 기다린다 → 8장씩 동시에.
     const hits: PhotoHit[] = new Array(found.length);
     let next = 0;
     const worker = async () => {
@@ -925,7 +925,7 @@ export default function ProductCatalogPage() {
     const hasFolders = link.folders.length > 0;
     let found: LocalPhoto[] = [];
     let grouped = false;
-    // 2026-11-04 연결표 폴더가 없으면 MYBOX 전체를 훑기 전에 ★전체제품사진/01/_제품별/모델명 폴더를 이름으로 바로 연다(몇 초).
+    // 2026-11-04 연결표 폴더가 없으면 사진 폴더 전체를 훑기 전에 ★전체제품사진/01/_제품별/모델명 폴더를 이름으로 바로 연다(몇 초).
     // 찾으면 1차로 보여 주고, 더 필요하면 '더 보기'로 전체 검색을 한다.
     if (!hasFolders) {
       const direct = await openModelFolderDirect([modelName]).catch(() => []);
@@ -1094,7 +1094,7 @@ export default function ProductCatalogPage() {
   }
 
   /**
-   * 2026-10-23 불필요한 사진을 MYBOX 동기화 폴더에서 바로 삭제한다(MYBOX에서도 지워짐).
+   * 2026-10-23 불필요한 사진을 구글드라이브 동기화 폴더에서 바로 삭제한다(구글드라이브에서도 지워짐).
    * 수정 권한은 클릭 직후에만 받을 수 있어 확인창보다 먼저 요청한다.
    */
   async function deletePhotos(model: string, ids: string[]) {

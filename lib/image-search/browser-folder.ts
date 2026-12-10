@@ -121,7 +121,7 @@ export const FOLDER_TIER_LABELS: Record<FolderTier, string> = {
 };
 
 /**
- * 상품 연결표의 확정 폴더(예: N:\개인\★전체제품사진\we00290)를 전체 검색 없이 바로 연다.
+ * 상품 연결표의 확정 폴더(예: G:\내 드라이브\★전체제품사진\we00290)를 전체 검색 없이 바로 연다.
  * 연결한 폴더가 경로의 어느 단계인지 모르므로, 긴 경로부터 줄여가며 처음 열리는 위치를 쓴다.
  * 확정 폴더가 여러 모델을 담은 묶음 폴더(grouped)이면 tier로 나눠 연다:
  * 1차 = modelKeys와 맞는 하위 폴더, 2차 = 모델번호 없는 사진·폴더, 3차 = 다른 모델번호 하위 폴더.
@@ -176,7 +176,7 @@ export async function openPhotoFolders(folderPaths: string[], modelKeys: string[
       break;
     }
   }
-  // MYBOX 통합 후 예전 확정 경로가 사라졌다면, 새 분류 위치의 정확한 모델 폴더만 확인한다.
+  // 폴더 통합 후 예전 확정 경로가 사라졌다면, 새 분류 위치의 정확한 모델 폴더만 확인한다.
   // 복합 촬영 자료는 해당 모델명이 붙은 하위 폴더가 있을 때만 연다.
   if (tier === 1 && !found.length && root.name === "★전체제품사진") {
     const exactNames = new Set(modelKeys.map(key => key.trim().toLowerCase()).filter(Boolean));
@@ -209,7 +209,7 @@ export async function openPhotoFolders(folderPaths: string[], modelKeys: string[
 
 /**
  * 2026-11-04 속도 개선: ★전체제품사진/01/_제품별/모델명 폴더를 이름으로 바로 열어 그 안(_통합원본_xx 등 하위 폴더 포함) 사진을 읽는다.
- * MYBOX 전체를 훑지 않으므로 몇 초면 끝난다. 폴더가 없으면 빈 목록을 돌려주고, 호출한 쪽이 전체 검색으로 넘어간다.
+ * 사진 폴더 전체를 훑지 않으므로 몇 초면 끝난다. 폴더가 없으면 빈 목록을 돌려주고, 호출한 쪽이 전체 검색으로 넘어간다.
  * 연결한 폴더가 ★전체제품사진이든 그 위 폴더든 모두 처리한다. 대소문자(WH011195/wh011195)는 둘 다 시도한다.
  */
 export async function openModelFolderDirect(modelNames: string[], existing: LocalPhoto[] = []): Promise<LocalPhoto[]> {
@@ -268,7 +268,7 @@ export async function openSavedPhotos(saved: { id: string; matchedBy: string[] }
 
 /**
  * 크게 보기용: 연결 폴더에서 원본을 지금 다시 읽어 새 사진 주소(blob URL)를 만든다.
- * 폴더를 열 때 받아 둔 파일 사본은 그 뒤 원본이 바뀌거나(MYBOX 동기화 등) 권한이 끊기면 읽히지 않아 빈 화면이 된다.
+ * 폴더를 열 때 받아 둔 파일 사본은 그 뒤 원본이 바뀌거나(구글드라이브 동기화 등) 권한이 끊기면 읽히지 않아 빈 화면이 된다.
  * 목록 작은 사진은 저장해 둔 것이라 그대로 보이므로, 크게 보기만 안 열리는 증상이 생겼다(2026-11-13).
  * 읽기까지 끝낸 뒤 만들어서, 읽기에 실패하면 null을 돌려준다.
  */
@@ -357,7 +357,7 @@ const WORK_STAGE_FOLDER = /^(1000(x1000|px)?|보정|보정원본|원본|상세|�
 const SAME_MODEL_PARENT_LABEL = "같은 모델번호 상위 폴더";
 
 /**
- * 사진 폴더 전체 검색용 경로 목록. MYBOX 폴더를 한 칸씩 열어 보며 찾으면 폴더가 수천 개라 매번 오래 걸린다.
+ * 사진 폴더 전체 검색용 경로 목록. 구글드라이브 폴더를 한 칸씩 열어 보며 찾으면 폴더가 수천 개라 매번 오래 걸린다.
  * 폴더를 한 번 훑어(8개씩 동시에) 사진 경로만 이 브라우저에 저장해 두고, 검색은 저장된 목록에서 한다.
  * 24시간이 지났거나 "다시 검색"을 누르면 새로 훑는다. 사진을 못 찾았는데 목록이 10분 넘게 묵었으면 한 번 새로 훑고 다시 찾는다.
  */
@@ -402,7 +402,7 @@ function rebuildTreeIndex(root: FileSystemDirectoryHandle): Promise<TreeIndex> {
 
 /**
  * 2026-10-20 속도 개선: 저장된 목록이 있으면 오래됐어도 바로 쓰고, 24시간이 지났으면 뒤에서 새로 훑는다
- * (예전에는 하루에 한 번·사진을 못 찾을 때마다 MYBOX 전체를 다 훑을 때까지 기다려 몇 분씩 걸렸다).
+ * (예전에는 하루에 한 번·사진을 못 찾을 때마다 사진 폴더 전체를 다 훑을 때까지 기다려 몇 분씩 걸렸다).
  * 목록이 아예 없을 때(처음 한 번)와 "다시 검색"만 끝까지 기다린다.
  */
 async function treeIndex(root: FileSystemDirectoryHandle, refresh: boolean): Promise<TreeIndex> {
@@ -669,8 +669,8 @@ export async function loadPreparedDetail(model: string): Promise<PreparedDetail 
 }
 
 /**
- * 2026-10-23 사진선택에서 불필요한 사진을 MYBOX 동기화 폴더에서 바로 삭제한다(사용자 선택: 삭제대기 폴더 없이 바로 삭제).
- * 동기화 폴더에서 지운 파일은 MYBOX에서도 지워진다. 윈도우 휴지통에는 남지 않는다.
+ * 2026-10-23 사진선택에서 불필요한 사진을 구글드라이브 동기화 폴더에서 바로 삭제한다(사용자 선택: 삭제대기 폴더 없이 바로 삭제).
+ * 동기화 폴더에서 지운 파일은 구글드라이브에서도 지워진다. 윈도우 휴지통에는 남지 않는다.
  * 사진 폴더는 원래 읽기 전용으로 연결돼 있어, 처음 삭제할 때 한 번 '수정 허용'을 받아야 한다
  * — 그래서 이 함수는 반드시 버튼 클릭 직후(확인창 띄우기 전)에 불러야 한다.
  */
@@ -744,7 +744,7 @@ export async function findNewProductFolders(query: string, options: { wide?: boo
   if (options.wide) {
     await walk(root, [], 0, 4);
   } else {
-    // MYBOX는 폴더를 열 때마다 느려서, 이름에 '신상'이 들어간 폴더(신상등록대기·신상 등, 2단계 안)만 먼저 깊게 찾는다.
+    // 구글드라이브는 폴더를 열 때마다 느려서, 이름에 '신상'이 들어간 폴더(신상등록대기·신상 등, 2단계 안)만 먼저 깊게 찾는다.
     const starts: [string[], FileSystemDirectoryHandle][] = [];
     for (const [name, entry] of await subfolders(root)) {
       if (name === "01") continue;
@@ -818,7 +818,7 @@ export async function loadWaitingFolders(): Promise<WaitingFolders | undefined> 
 
 export async function refreshWaitingFolders(): Promise<WaitingFolders> {
   const root = await connectedRoot();
-  // 연결한 폴더 바로 아래를 먼저 보고, 없으면 한 단계 아래까지만 찾는다(MYBOX는 폴더를 열 때마다 느림).
+  // 연결한 폴더 바로 아래를 먼저 보고, 없으면 한 단계 아래까지만 찾는다(구글드라이브는 폴더를 열 때마다 느림).
   let basePath: string[] | null = null;
   let base: FileSystemDirectoryHandle | null = null;
   try { base = await root.getDirectoryHandle(WAITING_FOLDER); basePath = [WAITING_FOLDER]; } catch { /* 아래에서 계속 찾는다 */ }

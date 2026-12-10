@@ -4,7 +4,7 @@ import { normalizeSkuId } from "@/lib/wms/sku-normalize";
 
 /**
  * 상품 연결표(구글시트) 읽기 전용 API. 모델명·SKU ID로 "사진폴더(확정)" 경로만 돌려준다.
- * GET만 존재한다 (쓰기 없음). 연결표는 staging/build_link_table.py 결과를 올린 별도 시트이며,
+ * GET만 존재한다 (쓰기 없음). 연결표는 별도로 만들어 올린 별도 시트이며,
  * 기존 "노이드비 상품DB"와는 다른 스프레드시트다.
  */
 export const runtime = "nodejs";

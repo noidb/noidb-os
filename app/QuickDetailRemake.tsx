@@ -69,7 +69,7 @@ type Props = {
   modelName: string;
   incomingFile: File | null;
   incomingToken: number;
-  /** 2026-11-30 재등록 상품에서 사진선택 때 골라 둔 MYBOX 상세페이지 후보. 있으면 1번 칸에 "기존상세페이지 사용" 버튼이 보인다. */
+  /** 2026-11-30 재등록 상품에서 사진선택 때 골라 둔 기존 상세페이지 후보. 있으면 1번 칸에 "기존상세페이지 사용" 버튼이 보인다. */
   preparedDetail?: { name: string; file: File } | null;
   onComplete: (result: { dataUrl: string; sections: QuickDetailSection[]; logoApplied?: boolean }) => void;
   /** slotKey가 있으면 그 사진은 목록이 아니라 해당 칸(같은 칸)으로 들어간다. */
