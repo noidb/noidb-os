@@ -12,7 +12,7 @@ import { wmsColors } from "@/lib/wms/ui-tokens";
 
 /** 경로 복사에 쓰는 앞부분. 사진 폴더가 있는 위치가 PC마다 다르면 '기준 경로 바꾸기'로 고친다. */
 const ROOT_KEY = "noidb-photo-root-windows-path";
-const DEFAULT_ROOT = "N:\\개인\\★전체제품사진";
+const DEFAULT_ROOT = "G:\\내 드라이브\\★전체제품사진";
 
 function windowsRoot() {
   try { return window.localStorage.getItem(ROOT_KEY) || DEFAULT_ROOT; } catch { return DEFAULT_ROOT; }

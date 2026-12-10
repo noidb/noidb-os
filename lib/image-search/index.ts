@@ -9,7 +9,7 @@ export type ImageHit = { id: string; path: string; rootId: string; rootLabel: st
 
 const indexPath = path.join(os.homedir(), ".noidb", "image-search-index.json");
 const roots: SearchRoot[] = [
-  { id: "mybox", label: "N:\\개인\\★전체제품사진 (MYBOX)", path: "N:\\개인\\★전체제품사진", enabled: true, kind: "mybox" },
+  { id: "mybox", label: "G:\\내 드라이브\\★전체제품사진 (구글드라이브)", path: "G:\\내 드라이브\\★전체제품사진", enabled: true, kind: "mybox" },
   { id: "mybox-thumbnails", label: "N:\\개인\\썸네일모음 (MYBOX)", path: "N:\\개인\\썸네일모음", enabled: true, kind: "mybox" },
   { id: "mybox-photo-work", label: "N:\\개인\\중요!! ★사진작업★ (MYBOX)", path: "N:\\개인\\중요!! ★사진작업★", enabled: true, kind: "mybox" },
 ];
