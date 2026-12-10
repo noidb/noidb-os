@@ -65,6 +65,8 @@ async function connectedRoot() {
 }
 
 const LEGACY_MODEL_PARENT = "_제품별";
+/** 상품DB(등록 저장) 폴더 이름. ★전체제품사진 안에 있다. */
+const DB_FOLDER_NAME = "상품등록자동저장";
 
 /** 01/모델명 안의 '수정'·'도매꾹' 폴더는 사이트가 만든 결과물이라 사진 검색 대상에서 뺀다(원본 폴더만 검색). */
 function isEditOutputFolder(prefix: string, name: string) {
@@ -262,6 +264,22 @@ export async function openModelFolderDirect(modelNames: string[], existing: Loca
       await collect(dir, [root.name, ...segments, dir.name].join("/"));
     }
     if (found.length) break;
+  }
+  // 2026-12-10 사진을 01에서 상품등록자동저장\카테고리\모델명\원본 으로 모은 모델: 그 원본 폴더를 이름으로 바로 연다(카테고리 폴더 수십 개만 확인).
+  if (!found.length) {
+    for (const segments of [[DB_FOLDER_NAME], ["★전체제품사진", DB_FOLDER_NAME]]) {
+      const dbDir = await descend(root, segments).catch(() => null);
+      if (!dbDir) continue;
+      for await (const [categoryName, category] of (dbDir as any).entries()) {
+        if (category.kind !== "directory" || categoryName.startsWith(".")) continue;
+        for (const name of names) {
+          const modelDir = await (category as FileSystemDirectoryHandle).getDirectoryHandle(name).catch(() => null);
+          const originals = modelDir ? await modelDir.getDirectoryHandle("원본").catch(() => null) : null;
+          if (modelDir && originals) await collect(originals, [root.name, ...segments, categoryName, modelDir.name, "원본"].join("/"));
+        }
+      }
+      if (found.length) break;
+    }
   }
   return found.sort((a, b) => a.id.localeCompare(b.id, "ko"));
 }
