@@ -1664,7 +1664,8 @@ function VendorOrderLineCard({
       if (images.length > 1) { setImageSaveError("한 상품에는 사진 한 장씩 끌어 놓아 주세요."); return; }
       if (images[0]) void pastePhoto(images[0]); else setImageSaveError("웹 링크 대신 이미지 파일을 끌어 놓거나 복사해 주세요.");
     }} style={{ ...wmsOuterCard, padding: "12px", marginBottom: "10px", height: compact ? "100%" : undefined, boxSizing: "border-box", display: compact ? "flex" : undefined, flexDirection: compact ? "column" : undefined, outline: imageDragActive ? `3px solid ${wmsColors.green}` : undefined, outlineOffset: imageDragActive ? "2px" : undefined }}>
-      <VendorOrderCardPreview line={line} vendorName={line.vendorName} orderDate={orderDate} onEditImage={editView ? () => setImageEditOpen(true) : undefined} />
+      {/* 2026-12-10: 주문완료한 줄(입고 결과 화면)에서도 사진 수정 버튼이 보이게 복구 */}
+      <VendorOrderCardPreview line={line} vendorName={line.vendorName} orderDate={orderDate} onEditImage={editable ? () => setImageEditOpen(true) : undefined} />
       {copyMessage ? <p role="status" style={{ margin: "8px 0 0", fontSize: 12, fontWeight: 700, color: wmsColors.muted }}>{copyMessage}</p>
         : <p style={{ margin: "8px 0 0", fontSize: 12, color: wmsColors.muted }}>{editView ? "클릭 후 Ctrl+C 복사 · 사진은 끌어 놓거나 Ctrl+V" : "클릭 후 Ctrl+C 복사"}</p>}
       {imageSaving && <p role="status">사진 저장 중…</p>}
