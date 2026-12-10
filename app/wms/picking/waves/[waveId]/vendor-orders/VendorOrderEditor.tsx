@@ -411,10 +411,19 @@ export default function VendorOrdersPage({ params, sharedSnapshot, historyView =
     setDirty(true);
   }
 
-  async function savePastedPhoto(lineId: string, imageUrl: string) {
+  async function savePastedPhoto(lineId: string, imageUrl: string, shownLine?: VendorOrderDraftLine) {
     await assertCurrentWorkspace();
     const currentLines = linesRef.current;
     const current = currentLines.find(line => line.id === lineId);
+    // 2026-12-10: 전송완료(발주중) 묶음의 줄은 편집용 목록(linesRef)에 없어 '저장할 상품을 못 찾았습니다'가 났다. 화면에 보이는 줄 기준으로 서버에 바로 저장한다.
+    if (!current && shownLine) {
+      const sentResponse = await fetch("/api/wms/vendor-orders/queue", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "saveLineImage", lineId, imageUrl, expectedImageUrl: shownLine.imageUrl || "" }) });
+      const sentData = await sentResponse.json();
+      if (!sentResponse.ok || !sentData.success || !sentData.line) throw new Error(sentData.error || "사진을 저장하지 못했습니다.");
+      handleSentLineSaved(sentData.line);
+      return;
+    }
     if (!current) throw new Error("사진을 저장할 상품을 찾지 못했습니다.");
     const baseline = lineBaselines.current.get(lineId);
     if (!baseline) {
@@ -1179,7 +1188,7 @@ export default function VendorOrdersPage({ params, sharedSnapshot, historyView =
                       onDelay={() => void saveReceivingDelay({ line, sent: status === "sent", previous: status === "sent" ? sentDelay(line) : receivingDelays.summaries.get(normalizeSkuId(line.skuId)) })}
                       onChange={patch => updateLine(line.id, patch)}
                       onPhotoWork={active => setPhotoWorkCount(count => Math.max(0, count + (active ? 1 : -1)))}
-                      onSavePhoto={url => savePastedPhoto(line.id, url)}
+                      onSavePhoto={url => savePastedPhoto(line.id, url, line)}
                       onChangeVendor={name => changeVendor(line.id, name)}
                       onStep={delta => stepQuantity(line, delta)}
                       onAddOptions={canAddToVendor && variantSkuIds.has(normalizeSkuId(line.skuId)) ? () => void beginVariantAdd(line) : undefined}
