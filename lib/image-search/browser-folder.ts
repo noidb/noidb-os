@@ -68,11 +68,6 @@ const LEGACY_MODEL_PARENT = "_제품별";
 /** 상품DB(등록 저장) 폴더 이름. ★전체제품사진 안에 있다. */
 const DB_FOLDER_NAME = "상품등록자동저장";
 
-/** 01/모델명 안의 '수정'·'도매꾹' 폴더는 사이트가 만든 결과물이라 사진 검색 대상에서 뺀다(원본 폴더만 검색). */
-function isEditOutputFolder(prefix: string, name: string) {
-  return (name === "수정" || name === "도매꾹") && /\/01(\/_제품별)?\/[^/]+$/.test(prefix);
-}
-
 const IMAGE_FILE = /\.(jpe?g|png|webp)$/i;
 
 async function descend(root: FileSystemDirectoryHandle, segments: string[]) {
@@ -156,7 +151,6 @@ export async function openPhotoFolders(folderPaths: string[], modelKeys: string[
   async function collect(dir: FileSystemDirectoryHandle, prefix: string) {
     for await (const [name, entry] of (dir as any).entries()) {
       if (name.startsWith(".")) continue;
-      if (entry.kind === "directory" && isEditOutputFolder(prefix, name)) continue;
       if (entry.kind === "directory") await collect(entry, `${prefix}/${name}`);
       else await add(entry, `${prefix}/${name}`, name);
     }
@@ -244,7 +238,7 @@ export async function openModelFolderDirect(modelNames: string[], existing: Loca
     for (const [name, entry] of entries) {
       if (existing.length + found.length >= MAX_PHOTOS) return;
       const id = `${prefix}/${name}`;
-      if (entry.kind === "directory") { if (!isEditOutputFolder(prefix, name)) await collect(entry, id); continue; }
+      if (entry.kind === "directory") { await collect(entry, id); continue; }
       if (!IMAGE_FILE.test(name) || existingIds.has(id)) continue;
       let file: File;
       try { file = await entry.getFile() as File; } catch { noteScanIssue(id, "파일을 읽지 못함"); continue; }
@@ -265,7 +259,7 @@ export async function openModelFolderDirect(modelNames: string[], existing: Loca
     }
     if (found.length) break;
   }
-  // 2026-12-10 사진을 01에서 상품등록자동저장\카테고리\모델명\원본 으로 모은 모델: 그 원본 폴더를 이름으로 바로 연다(카테고리 폴더 수십 개만 확인).
+  // 2026-12-10 사진을 01에서 상품등록자동저장\카테고리\모델명\원본 으로 모은 모델: 그 모델 폴더의 원본·수정·도매꾹 폴더를 이름으로 바로 연다(카테고리 폴더 수십 개만 확인).
   if (!found.length) {
     for (const segments of [[DB_FOLDER_NAME], ["★전체제품사진", DB_FOLDER_NAME]]) {
       const dbDir = await descend(root, segments).catch(() => null);
@@ -274,8 +268,11 @@ export async function openModelFolderDirect(modelNames: string[], existing: Loca
         if (category.kind !== "directory" || categoryName.startsWith(".")) continue;
         for (const name of names) {
           const modelDir = await (category as FileSystemDirectoryHandle).getDirectoryHandle(name).catch(() => null);
-          const originals = modelDir ? await modelDir.getDirectoryHandle("원본").catch(() => null) : null;
-          if (modelDir && originals) await collect(originals, [root.name, ...segments, categoryName, modelDir.name, "원본"].join("/"));
+          if (!modelDir) continue;
+          for (const sub of ["원본", "수정", "도매꾹"]) {
+            const subDir = await modelDir.getDirectoryHandle(sub).catch(() => null);
+            if (subDir) await collect(subDir, [root.name, ...segments, categoryName, modelDir.name, sub].join("/"));
+          }
         }
       }
       if (found.length) break;
