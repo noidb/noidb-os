@@ -1038,7 +1038,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
         <div className={styles.stepHead}><span>1</span><h3>상세페이지</h3></div>
         {/* 2026-12-02 [기존상세페이지 사용]을 위로 올리고(연한 핑크), 올리기 박스와 같은 폭·높이(56px)로 맞춤 */}
         {preparedDetail && (
-          <button type="button" className="softPinkButton" style={{ width: "100%", flex: "1 1 0", minHeight: 56, marginBottom: 10, boxSizing: "border-box", fontSize: 16, fontWeight: 900 }} disabled={busy} title={`MYBOX 후보: ${preparedDetail.name}`}
+          <button type="button" className="softPinkButton" style={{ width: "100%", flex: "1 1 0", minHeight: 56, marginBottom: 10, boxSizing: "border-box", fontSize: 16, fontWeight: 900 }} disabled={busy} title={`기존 상세페이지 후보: ${preparedDetail.name}`}
             onClick={() => void startUpload(preparedDetail.file)}>기존상세페이지 사용</button>
         )}
         <label className={`${styles.quickUpload} ${dragging ? styles.quickUploadDragging : ""}`} style={{ width: "100%", flex: "1 1 0", minHeight: 56, padding: "6px 8px", gap: 2, boxSizing: "border-box" }} title={sourceName || "클릭해서 선택하거나, 끌어다 놓거나, 마우스를 올리고 Ctrl+V로 붙여넣으세요"}

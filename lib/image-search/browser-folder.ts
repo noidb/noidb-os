@@ -57,7 +57,7 @@ export async function photoFolderName() {
 
 async function connectedRoot() {
   const root = await read<FileSystemDirectoryHandle>("root");
-  if (!root) throw new Error("먼저 ‘사진 원본 폴더 연결’을 눌러 MYBOX 동기화 폴더를 선택해주세요.");
+  if (!root) throw new Error("먼저 ‘사진 원본 폴더 연결’을 눌러 구글드라이브 동기화 폴더를 선택해주세요.");
   if (await root.queryPermission({ mode: "read" }) !== "granted" && await root.requestPermission({ mode: "read" }) !== "granted") {
     throw new Error("사진 폴더 읽기 권한이 필요합니다. 사진 원본 폴더를 다시 연결해주세요.");
   }
@@ -676,7 +676,7 @@ export async function loadPreparedDetail(model: string): Promise<PreparedDetail 
  */
 export async function requestPhotoDeletePermission() {
   const root = await read<FileSystemDirectoryHandle>("root");
-  if (!root) throw new Error("먼저 ‘사진 원본 폴더 연결’을 눌러 MYBOX 동기화 폴더를 선택해주세요.");
+  if (!root) throw new Error("먼저 ‘사진 원본 폴더 연결’을 눌러 구글드라이브 동기화 폴더를 선택해주세요.");
   if (await root.queryPermission({ mode: "readwrite" }) === "granted") return root;
   if (await root.requestPermission({ mode: "readwrite" }) === "granted") return root;
   throw new Error("사진을 삭제하려면 크롬 창에서 ‘수정 허용’을 눌러주세요.");

@@ -985,7 +985,7 @@ export default function ProductCatalogPage() {
       if (stopped()) return;
       const analysisId = hits.some(hit => hit.selected && hit.id === previous?.analysisId) ? previous!.analysisId : "";
       const recovered = found.some(photo => photo.matchedBy.includes("1차 · 이동된 모델 폴더"));
-      const note = recovered ? "MYBOX 통합 후 이동된 모델 폴더에서 사진을 찾았습니다. 제품DB의 확정 폴더 경로는 옛 경로입니다." : hasFolders && !found.length ? "1차 확정 폴더에서 사진을 찾지 못했습니다. 아래 버튼으로 범위를 넓혀 주세요." : undefined;
+      const note = recovered ? "폴더 통합 후 이동된 모델 폴더에서 사진을 찾았습니다. 제품DB의 확정 폴더 경로는 옛 경로입니다." : hasFolders && !found.length ? "1차 확정 폴더에서 사진을 찾지 못했습니다. 아래 버튼으로 범위를 넓혀 주세요." : undefined;
       setPhotoStates(current => ({ ...current, [key]: { loading: false, hits, analysisId, level, grouped, hasFolders, hiddenIds: previous?.hiddenIds || [], visualGroups: previous?.visualGroups || {}, photoDecisions: previous?.photoDecisions || {}, source: recovered ? "1차 · 이동된 모델 폴더" : levelSource(level, hasFolders), note } }));
     } catch (cause) {
       if (stopped()) return;
@@ -1104,7 +1104,7 @@ export default function ProductCatalogPage() {
     let root: FileSystemDirectoryHandle;
     try { root = await requestPhotoDeletePermission(); } catch (error) { window.alert(error instanceof Error ? error.message : "사진 삭제 권한을 받지 못했습니다."); return; }
     const names = targets.slice(0, 5).map(hit => `· ${hit.fileName}`).join("\n") + (targets.length > 5 ? `\n외 ${targets.length - 5}장` : "");
-    if (!window.confirm(`사진 ${targets.length}장을 MYBOX에서 삭제합니다.\n\n${names}\n\n삭제할까요?`)) return;
+    if (!window.confirm(`사진 ${targets.length}장을 구글드라이브에서 삭제합니다.\n\n${names}\n\n삭제할까요?`)) return;
     setDeletingPhotos(model);
     try {
       const { deleted, failed } = await deletePhotoFiles(root, targets.map(hit => hit.id));
@@ -1673,7 +1673,7 @@ export default function ProductCatalogPage() {
                        {hit.identity.kind !== "detail" && <button type="button" className={isAnalysis ? "softSageButton" : "softApricotButton"} onClick={() => setAnalysisPhoto(group.modelName, hit.id)} disabled={isAnalysis || brokenPhotoIds.has(hit.id) || Boolean(photos.hiddenIds?.includes(hit.id))} title="AI 분석에 이 사진을 씁니다" style={{ width: "100%", marginTop: 3, minHeight: 26, padding: "2px 0", borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: isAnalysis ? "default" : "pointer" }}>{isAnalysis ? "★ 분석용" : "분석용으로"}</button>}
                        {brokenPhotoIds.has(hit.id) && <div style={{ color: wmsColors.warnText }}>미리보기를 열지 못해 선택을 막았습니다.</div>}
                        <div>{hit.fileName}</div><div style={{ color: wmsColors.muted }}>{hit.identity.folder ? <button type="button" onClick={() => void openPhotoFolderOf(group.modelName, hit.id)} title="이 사진이 있는 폴더를 이 PC 탐색기로 엽니다." style={{ border: 0, background: "none", padding: 0, font: "inherit", color: "inherit", textAlign: "left", textDecoration: "underline", textUnderlineOffset: 2, cursor: "pointer", overflowWrap: "anywhere" }}>{hit.identity.folder}</button> : null} · {hit.identity.width && hit.identity.height ? `${hit.identity.width}×${hit.identity.height}` : "크기 미확인"}</div>
-                       <button type="button" onClick={() => void deletePhotos(group.modelName, [hit.id])} disabled={Boolean(deletingPhotos)} title="이 사진을 MYBOX에서 삭제합니다" style={{ width: "100%", marginTop: 3, padding: "3px 0", border: `1px solid ${wmsColors.warnSoftBorder}`, borderRadius: 6, background: wmsColors.warnSoft, color: wmsColors.warnText, fontSize: 11, fontWeight: 700, cursor: deletingPhotos ? "wait" : "pointer" }}>삭제</button>
+                       <button type="button" onClick={() => void deletePhotos(group.modelName, [hit.id])} disabled={Boolean(deletingPhotos)} title="이 사진을 구글드라이브에서 삭제합니다" style={{ width: "100%", marginTop: 3, padding: "3px 0", border: `1px solid ${wmsColors.warnSoftBorder}`, borderRadius: 6, background: wmsColors.warnSoft, color: wmsColors.warnText, fontSize: 11, fontWeight: 700, cursor: deletingPhotos ? "wait" : "pointer" }}>삭제</button>
                        {photos.hiddenIds?.includes(hit.id) && <button type="button" onClick={() => hidePhoto(group.modelName, hit.id, false)} style={{ border: 0, background: "none", color: wmsColors.warnText, padding: 0, cursor: "pointer", textAlign: "left" }}>다시 사용</button>}
                     </div>;
                 };
@@ -1818,7 +1818,7 @@ export default function ProductCatalogPage() {
 
       <div style={{ marginBottom: 14 }}>
         <button type="button" onClick={() => void connectPhotoFolder().then(name => { setFolderName(name); setFolderMessage(""); }).catch(error => { if (error?.name !== "AbortError") setFolderMessage(error instanceof Error ? error.message : "사진 폴더 연결 실패"); })}>사진 원본 폴더 연결</button>
-        <span style={{ marginLeft: 8, fontSize: 12 }}>{folderName ? `연결: ${folderName}` : "PC에서 MYBOX 동기화 사진 폴더를 한 번 선택해주세요."}</span><span style={{ marginLeft: 12 }}><FolderInstallLink /></span>
+        <span style={{ marginLeft: 8, fontSize: 12 }}>{folderName ? `연결: ${folderName}` : "PC에서 구글드라이브 동기화 사진 폴더를 한 번 선택해주세요."}</span><span style={{ marginLeft: 12 }}><FolderInstallLink /></span>
         {folderMessage && <p role="status">{folderMessage}</p>}
         {openRegistrationHref && <a href={openRegistrationHref} target="_blank" rel="noopener" onClick={() => setOpenRegistrationHref("")} style={{ display: "inline-block", margin: "4px 0", padding: "8px 16px", fontWeight: 800, textDecoration: "none", border: "1px solid currentColor", borderRadius: 8 }}>등록 화면 열기</a>}
       </div>
@@ -1948,7 +1948,7 @@ export default function ProductCatalogPage() {
         <div style={{ display: "grid", gap: 10 }}>
           {(MODEL_LIST_STATUSES.has(status) || reregistrationGroups.length > 0) && <section style={{ border: `2px solid ${wmsColors.warnSoftBorder}`, background: wmsColors.warnSoft, borderRadius: 14, padding: 16, marginBottom: 2 }}>
             <div style={{ color: wmsColors.warnText, fontWeight: 900, fontSize: 16 }}>{status === "reregister" ? "실적저조 SKU · 재등록 작업 묶음" : status === "other-rereg" ? "그 외 재등록 SKU · 재등록 작업 묶음" : status === "stopped" ? "판매중지 SKU · 재등록 작업 묶음" : status === "rocket-new" ? "Wing 등록검토 · Wing에만 있는 상품" : "모델별 목록"} · {reregistrationGroups.length}개 모델</div>
-            {status === "rocket-new" && <p style={{ margin: "6px 0 10px", fontSize: 12, color: wmsColors.ink }}>쿠팡 Wing에만 있고 로켓(Supplier Hub)에는 없는 상품입니다. 로켓에 같은 상품이나 같은 모델이 있는 것은 중복 반려를 막으려고 뺐어요. 오래돼 등록하지 않을 상품은 "삭제"로 목록에서 빼세요(쿠팡·Wing 상품은 그대로). 사진검색은 MYBOX 사진 폴더 전체에서 모델명으로 찾아서 처음 한 번은 오래 걸릴 수 있어요.</p>}
+            {status === "rocket-new" && <p style={{ margin: "6px 0 10px", fontSize: 12, color: wmsColors.ink }}>쿠팡 Wing에만 있고 로켓(Supplier Hub)에는 없는 상품입니다. 로켓에 같은 상품이나 같은 모델이 있는 것은 중복 반려를 막으려고 뺐어요. 오래돼 등록하지 않을 상품은 "삭제"로 목록에서 빼세요(쿠팡·Wing 상품은 그대로). 사진검색은 구글드라이브 사진 폴더 전체에서 모델명으로 찾아서 처음 한 번은 오래 걸릴 수 있어요.</p>}
             {!manualExclusions && <p style={{ fontSize: 12 }}>재등록 제외 목록을 확인하는 중입니다. 확인 전에는 등록 준비를 할 수 없습니다.</p>}
             {manualExclusions && Object.values(manualExclusions).filter(entry => !query || clean(`${entry.modelName} ${allModelGroups.get(clean(entry.modelName))?.productName || ""}`).includes(clean(query))).length > 0 && <div style={{ margin: "8px 0 12px", padding: 12, border: `1px solid ${wmsColors.border}`, borderRadius: 8, background: "#fff" }}>
               <strong style={{ fontSize: 12 }}>재등록 제외 모델</strong>
@@ -2110,7 +2110,7 @@ export default function ProductCatalogPage() {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 260px))", gap: 8 }}>
                 {newFolders?.loading
                   ? <><span style={{ display: "flex", alignItems: "center", fontWeight: 700, color: wmsColors.ink }}>{newFolders.wide ? "전체 사진 폴더 찾는 중…" : "신상 폴더 찾는 중…"}</span><button type="button" className="softApricotButton" onClick={() => newFolderAbort.current?.abort()} style={{ minHeight: 40, borderRadius: 8, fontWeight: 700, cursor: "pointer" }}>찾기 멈춤</button></>
-                  : <><button type="button" className="softSageButton" onClick={() => void searchNewProductFolders(query)} style={{ minHeight: 40, borderRadius: 8, fontWeight: 700, cursor: "pointer" }}>신상 폴더에서 &apos;{query.trim()}&apos; 찾기</button><button type="button" className="softBeigeButton" onClick={() => void searchNewProductFolders(query, true)} title="연결한 사진 폴더 전체를 찾습니다. MYBOX라 몇 분 걸릴 수 있습니다." style={{ minHeight: 40, borderRadius: 8, fontWeight: 700, cursor: "pointer" }}>전체 사진 폴더에서 찾기(느림)</button></>}
+                  : <><button type="button" className="softSageButton" onClick={() => void searchNewProductFolders(query)} style={{ minHeight: 40, borderRadius: 8, fontWeight: 700, cursor: "pointer" }}>신상 폴더에서 &apos;{query.trim()}&apos; 찾기</button><button type="button" className="softBeigeButton" onClick={() => void searchNewProductFolders(query, true)} title="연결한 사진 폴더 전체를 찾습니다. 구글드라이브라 몇 분 걸릴 수 있습니다." style={{ minHeight: 40, borderRadius: 8, fontWeight: 700, cursor: "pointer" }}>전체 사진 폴더에서 찾기(느림)</button></>}
               </div>
               {newFolders && !newFolders.loading && newFolders.query === query.trim() && (newFolders.error
                 ? <p style={{ color: wmsColors.warnText, fontSize: 13, fontWeight: 700, margin: 0 }}>{newFolders.error}</p>
@@ -2264,7 +2264,7 @@ function ZoomableImage({ src: originalSrc, alt, photoId }: { src: string; alt: s
     >
       <div style={{ minWidth: "100%", minHeight: "100%", width: width, height: height, display: "flex", alignItems: "center", justifyContent: "center" }}>
         {loadFailed
-          ? <div style={{ padding: 24, textAlign: "center", color: wmsColors.warnText, fontSize: 14, fontWeight: 700, lineHeight: 1.6 }}>원본 사진을 불러오지 못했습니다.<br /><span style={{ color: wmsColors.muted, fontWeight: 400 }}>사진 폴더 연결이 끊겼거나 MYBOX가 파일을 동기화 중일 수 있습니다.<br />닫고 &apos;사진 폴더 다시 연결&apos;을 누른 뒤 다시 열어 주세요.</span></div>
+          ? <div style={{ padding: 24, textAlign: "center", color: wmsColors.warnText, fontSize: 14, fontWeight: 700, lineHeight: 1.6 }}>원본 사진을 불러오지 못했습니다.<br /><span style={{ color: wmsColors.muted, fontWeight: 400 }}>사진 폴더 연결이 끊겼거나 구글드라이브가 파일을 동기화 중일 수 있습니다.<br />닫고 &apos;사진 폴더 다시 연결&apos;을 누른 뒤 다시 열어 주세요.</span></div>
           : /* eslint-disable-next-line @next/next/no-img-element */
             <img src={src} alt={alt} draggable={false} onError={handleBroken} onLoad={event => setNatural({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })} style={{ width, height, maxWidth: "none", display: "block", userSelect: "none" }} />}
       </div>
