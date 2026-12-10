@@ -1,13 +1,23 @@
 import { ensureReadWritePermission, loadDomeggookRoot, saveDomeggookRoot } from "./idb";
 
 /**
- * 2026-12-08 도매꾹용 저장: ★전체제품사진\도매꾹 상세이미지\모델명\ 에 파일을 저장하고,
- * 같은 모델의 기존 원본 사진(★전체제품사진\01\_제품별\모델명 안)을 모델명\원본\ 으로 '이동'한다.
+ * 2026-12-10 한 모델의 이미지는 한 폴더에: ★전체제품사진\01\모델명\{원본, 수정, 도매꾹}
+ *  - 도매꾹용 저장 파일 → 01\모델명\도매꾹, 사진 수정 저장 → 01\모델명\수정, 기존 원본 사진 → 01\모델명\원본
+ *  - 예전 구조(01\_제품별\모델명, 제품이미지수정\모델명, 도매꾹 상세이미지\모델명)도 찾아서 새 구조로 옮긴다(취합).
  * 이동은 복사 → 크기·내용 확인 → 원본 삭제 순서이며, 확인이 끝난 파일만 지운다.
  */
 export const PHOTO_ROOT_NAME = "★전체제품사진";
+/** 예전(옛) 도매꾹 저장 폴더. 지금은 취합 때 읽기만 한다. */
 export const DOMEGGOOK_FOLDER_NAME = "도매꾹 상세이미지";
+/** 예전 사진 수정 저장 폴더. 지금은 취합 때 읽기만 한다. */
+export const LEGACY_EDIT_FOLDER_NAME = "제품이미지수정";
+export const MODEL_PARENT_NAME = "01";
+/** 예전에 01 안에 한 단계 더 있던 폴더. 있으면 같이 찾는다(폴더를 아직 안 옮긴 동안에도 중복 폴더가 안 생기게). */
+export const LEGACY_MODEL_PARENT_NAME = "_제품별";
 export const ORIGINAL_FOLDER_NAME = "원본";
+export const EDIT_SUBFOLDER_NAME = "수정";
+export const DOMEGGOOK_SUBFOLDER_NAME = "도매꾹";
+const MODEL_SUBFOLDERS = new Set([ORIGINAL_FOLDER_NAME, EDIT_SUBFOLDER_NAME, DOMEGGOOK_SUBFOLDER_NAME]);
 const LOG_FILE_NAME = "원본이동기록.txt";
 const IGNORED_FILES = new Set(["desktop.ini", "thumbs.db", ".ds_store"]);
 
@@ -18,9 +28,9 @@ export function safeModelFolderName(name: string) {
 export type DomeggookRootResult = { root: FileSystemDirectoryHandle } | { cancelled: true } | { error: string };
 
 /** 클릭 직후 맨 처음에 불러야 한다(폴더 선택·권한 창은 사용자가 누른 직후에만 열린다). */
-export async function prepareDomeggookRoot(): Promise<DomeggookRootResult> {
+export async function prepareDomeggookRoot(forcePick = false): Promise<DomeggookRootResult> {
   try {
-    const stored = await loadDomeggookRoot().catch(() => null);
+    const stored = forcePick ? null : await loadDomeggookRoot().catch(() => null);
     if (stored && stored.name === PHOTO_ROOT_NAME && await ensureReadWritePermission(stored)) return { root: stored };
     if (!("showDirectoryPicker" in window)) return { error: "폴더 연결은 PC의 Chrome 또는 Edge에서만 됩니다." };
     const picked = await (window as any).showDirectoryPicker({ mode: "readwrite", id: "noidb-domeggook-root" }) as FileSystemDirectoryHandle;
@@ -49,9 +59,43 @@ export type OriginalItem = {
   handle: FileSystemFileHandle;
   size: number;
   lastModified: number;
-  /** 01 = 01\\_제품별 모델 폴더, 02 = 02 복합촬영·작업자료 */
-  source: "01" | "02";
+  /** 01 = 01\\모델명 폴더, 02 = 02 복합촬영·작업자료, legacy = 예전 폴더(제품이미지수정·도매꾹 상세이미지) */
+  source: "01" | "02" | "legacy";
+  /** 옮겨 담을 모델 폴더 안 하위 폴더(원본·수정·도매꾹). 없으면 원본. */
+  dest?: string;
 };
+
+export type ModelDirResult = { dir: FileSystemDirectoryHandle; rel: string };
+
+async function findChildDir(parent: FileSystemDirectoryHandle, key: string) {
+  for await (const [name, entry] of (parent as any).entries()) {
+    if (entry.kind === "directory" && name.toLowerCase() === key) return { name, handle: entry as FileSystemDirectoryHandle };
+  }
+  return null;
+}
+
+/** 01\모델명(없으면 예전 01\_제품별\모델명) 폴더를 찾는다. 대소문자만 무시하고 이름이 정확히 같아야 한다. 없으면 null. */
+export async function findModelDir(root: FileSystemDirectoryHandle, model: string): Promise<ModelDirResult | null> {
+  const key = safeModelFolderName(model).toLowerCase();
+  if (!key) return null;
+  for (const segments of [[MODEL_PARENT_NAME], [MODEL_PARENT_NAME, LEGACY_MODEL_PARENT_NAME]]) {
+    const parent = await descend(root, segments).catch(() => null);
+    if (!parent) continue;
+    const found = await findChildDir(parent, key);
+    if (found) return { dir: found.handle, rel: [...segments, found.name].join("\\") };
+  }
+  return null;
+}
+
+/** 01\모델명 폴더를 찾고, 없으면 01 안에 새로 만든다(이미 있는 폴더가 있는데 또 만들지 않는다). */
+export async function ensureModelDir(root: FileSystemDirectoryHandle, model: string): Promise<ModelDirResult> {
+  const found = await findModelDir(root, model);
+  if (found) return found;
+  const name = safeModelFolderName(model);
+  if (!name) throw new Error("모델명이 비어 있습니다.");
+  const parent = await root.getDirectoryHandle(MODEL_PARENT_NAME, { create: true });
+  return { dir: await parent.getDirectoryHandle(name, { create: true }), rel: `${MODEL_PARENT_NAME}\\${name}` };
+}
 
 const MODEL_CODE = /[mw][a-z]\d{3,}/gi;
 
@@ -71,34 +115,54 @@ function hasOtherModel(value: string, key: string) {
   return (value.toLowerCase().match(MODEL_CODE) || []).some(code => code !== key && !code.startsWith(key) && !key.startsWith(code));
 }
 
-export type ScanResult = { folders: string[]; items: OriginalItem[]; review: string[] };
+export type ScanResult = { folders: string[]; items: OriginalItem[]; review: string[]; legacyDirs: { parent: FileSystemDirectoryHandle; name: string }[] };
 
 /**
  * 이동 대상 찾기(읽기만 함).
- * 01\_제품별: 이름이 모델명과 정확히 같은(대소문자만 무시) 폴더의 파일 전부.
+ * 01\모델명: 이름이 모델명과 정확히 같은(대소문자만 무시) 폴더의 파일 전부 → 원본. 이미 있는 원본·수정·도매꾹 폴더 안 파일은 건드리지 않는다.
+ * 제품이미지수정\모델명 → 수정, 도매꾹 상세이미지\모델명(\원본) → 원본, 그 밖의 파일 → 도매꾹.
  * 02\_복합촬영·작업자료: 폴더명·파일명에 모델명이 경계까지 맞게 들어간 것만. 다른 모델번호가 함께 든 이름은 옮기지 않고 review(확인 필요)로 돌려준다.
  */
 export async function scanOriginals(root: FileSystemDirectoryHandle, model: string): Promise<ScanResult> {
   const folders: string[] = [];
   const items: OriginalItem[] = [];
   const review: string[] = [];
+  const legacyDirs: ScanResult["legacyDirs"] = [];
   const key = model.trim().toLowerCase();
-  if (!key) return { folders, items, review };
-  async function collect(dir: FileSystemDirectoryHandle, prefix: string, source: "01" | "02") {
+  if (!key) return { folders, items, review, legacyDirs };
+  async function collect(dir: FileSystemDirectoryHandle, prefix: string, source: OriginalItem["source"], dest: string, skipTop = new Set<string>()) {
     for await (const [name, entry] of (dir as any).entries()) {
       if (name.startsWith(".") || IGNORED_FILES.has(name.toLowerCase())) continue;
-      if (entry.kind === "directory") { await collect(entry, `${prefix}/${name}`, source); continue; }
+      if (entry.kind === "directory") {
+        if (skipTop.has(name)) continue;
+        await collect(entry, `${prefix}/${name}`, source, dest);
+        continue;
+      }
       const file = await (entry as FileSystemFileHandle).getFile();
-      items.push({ name, relPath: `${prefix}/${name}`, parent: dir, handle: entry, size: file.size, lastModified: file.lastModified, source });
+      items.push({ name, relPath: `${prefix}/${name}`, parent: dir, handle: entry, size: file.size, lastModified: file.lastModified, source, dest });
     }
   }
-  const parent01 = await descend(root, ["01", "_제품별"]).catch(() => null);
-  if (parent01) {
-    for await (const [name, entry] of (parent01 as any).entries()) {
-      if (entry.kind !== "directory" || name.toLowerCase() !== key) continue;
-      folders.push(`01\\_제품별\\${name}`);
-      await collect(entry, `01/_제품별/${name}`, "01");
-    }
+  const modelDir = await findModelDir(root, model.trim());
+  if (modelDir) {
+    folders.push(modelDir.rel);
+    await collect(modelDir.dir, modelDir.rel.replace(/\\/g, "/"), "01", ORIGINAL_FOLDER_NAME, MODEL_SUBFOLDERS);
+  }
+  const editRoot = await root.getDirectoryHandle(LEGACY_EDIT_FOLDER_NAME).catch(() => null);
+  const editDir = editRoot ? await findChildDir(editRoot, key) : null;
+  if (editRoot && editDir) {
+    folders.push(`${LEGACY_EDIT_FOLDER_NAME}\\${editDir.name}`);
+    legacyDirs.push({ parent: editRoot, name: editDir.name });
+    await collect(editDir.handle, `${LEGACY_EDIT_FOLDER_NAME}/${editDir.name}`, "legacy", EDIT_SUBFOLDER_NAME);
+  }
+  const domeRoot = await root.getDirectoryHandle(DOMEGGOOK_FOLDER_NAME).catch(() => null);
+  const domeDir = domeRoot ? await findChildDir(domeRoot, key) : null;
+  if (domeRoot && domeDir) {
+    folders.push(`${DOMEGGOOK_FOLDER_NAME}\\${domeDir.name}`);
+    legacyDirs.push({ parent: domeRoot, name: domeDir.name });
+    const prefix = `${DOMEGGOOK_FOLDER_NAME}/${domeDir.name}`;
+    const originSub = await findChildDir(domeDir.handle, ORIGINAL_FOLDER_NAME);
+    if (originSub) await collect(originSub.handle, `${prefix}/${originSub.name}`, "legacy", ORIGINAL_FOLDER_NAME);
+    await collect(domeDir.handle, prefix, "legacy", DOMEGGOOK_SUBFOLDER_NAME, new Set([ORIGINAL_FOLDER_NAME]));
   }
   const root02 = await descend(root, ["02", "_복합촬영·작업자료"]).catch(() => null);
   if (root02) {
@@ -111,19 +175,19 @@ export async function scanOriginals(root: FileSystemDirectoryHandle, model: stri
           if (!hasModel(name, key)) { await walk(entry, path); continue; }
           if (hasOtherModel(name, key)) { review.push(`폴더 ${path} (다른 모델명도 들어 있음)`); continue; }
           found.add(prefix);
-          await collect(entry, path, "02");
+          await collect(entry, path, "02", ORIGINAL_FOLDER_NAME);
         } else if (hasModel(name, key)) {
           if (hasOtherModel(name, key)) { review.push(`파일 ${path} (다른 모델명도 들어 있음)`); continue; }
           const file = await (entry as FileSystemFileHandle).getFile();
           found.add(prefix);
-          items.push({ name, relPath: path, parent: dir, handle: entry, size: file.size, lastModified: file.lastModified, source: "02" });
+          items.push({ name, relPath: path, parent: dir, handle: entry, size: file.size, lastModified: file.lastModified, source: "02", dest: ORIGINAL_FOLDER_NAME });
         }
       }
     }
     await walk(root02, "02/_복합촬영·작업자료");
     for (const path of found) folders.push(path.replace(/\//g, "\\"));
   }
-  return { folders, items, review };
+  return { folders, items, review, legacyDirs };
 }
 
 /** 두 파일의 내용이 완전히 같은지 8MB씩 끊어 비교한다. */
@@ -151,12 +215,13 @@ function uniqueName(taken: Set<string>, name: string) {
   }
 }
 
-/** 생성한 파일(대표이미지·썸네일·상세·라벨 등)을 ★전체제품사진\도매꾹 상세이미지\모델명\ 에 저장한다. 같은 이름은 새 내용으로 덮어쓴다. */
-export async function writeDomeggookFiles(root: FileSystemDirectoryHandle, model: string, files: { name: string; blob: Blob }[]) {
-  const modelDir = await (await root.getDirectoryHandle(DOMEGGOOK_FOLDER_NAME, { create: true })).getDirectoryHandle(safeModelFolderName(model), { create: true });
+/** 파일을 ★전체제품사진\\01\\모델명\\하위폴더\\ 에 저장한다(01\\모델명이 없으면 만든다). 같은 이름은 새 내용으로 덮어쓴다. */
+export async function writeModelFiles(root: FileSystemDirectoryHandle, model: string, subfolder: string, files: { name: string; blob: Blob }[]) {
+  const { dir, rel } = await ensureModelDir(root, model);
+  const target = await dir.getDirectoryHandle(subfolder, { create: true });
   for (const file of files) {
     try {
-      const handle = await modelDir.getFileHandle(file.name, { create: true });
+      const handle = await target.getFileHandle(file.name, { create: true });
       const writable = await handle.createWritable();
       await writable.write(file.blob);
       await writable.close();
@@ -164,67 +229,111 @@ export async function writeDomeggookFiles(root: FileSystemDirectoryHandle, model
       throw new Error(`${file.name} 저장 실패 (${e instanceof Error ? e.message : "알 수 없는 오류"})`);
     }
   }
-  return `${root.name}\\${DOMEGGOOK_FOLDER_NAME}\\${safeModelFolderName(model)}`;
+  return `${root.name}\\${rel}\\${subfolder}`;
 }
 
-export type MoveReport = { moved: string[]; duplicates: string[]; failed: string[]; target: string; review: string[] };
+/** 도매꾹용 파일(대표이미지·썸네일·상세·라벨 등)을 01\\모델명\\도매꾹 에 저장한다. */
+export function writeDomeggookFiles(root: FileSystemDirectoryHandle, model: string, files: { name: string; blob: Blob }[]) {
+  return writeModelFiles(root, model, DOMEGGOOK_SUBFOLDER_NAME, files);
+}
 
-/** 원본을 모델명\원본\ 으로 이동한다. 복사본 크기·내용이 같다고 확인된 파일만 원본을 지운다. 하나라도 실패하면 그 파일의 원본은 그대로 둔다. */
+/** 사진 수정 파일(썸네일·라벨 등)을 01\\모델명\\수정 에 저장한다. */
+export function writeEditFiles(root: FileSystemDirectoryHandle, model: string, files: { name: string; blob: Blob }[]) {
+  return writeModelFiles(root, model, EDIT_SUBFOLDER_NAME, files);
+}
+
+export type MoveReport = { moved: string[]; duplicates: string[]; failed: string[]; target: string; review: string[]; removedFolders: string[] };
+
+/** 비어 있는 폴더만 지운다(파일이 하나라도 있으면 그대로 둔다). 지웠으면 true. */
+async function removeIfEmpty(parent: FileSystemDirectoryHandle, name: string): Promise<boolean> {
+  try {
+    const dir = await parent.getDirectoryHandle(name);
+    for await (const [childName, entry] of (dir as any).entries()) {
+      if (entry.kind === "directory") await removeIfEmpty(dir, childName);
+    }
+    let empty = true;
+    for await (const _ of (dir as any).entries()) { empty = false; break; }
+    if (!empty) return false;
+    await parent.removeEntry(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 파일을 01\\모델명\\(원본|수정|도매꾹) 으로 이동한다(항목의 dest 기준, 없으면 원본).
+ * 복사본 크기·내용이 같다고 확인된 파일만 원본을 지운다. 하나라도 실패하면 그 파일의 원본은 그대로 둔다.
+ * 예전 폴더(제품이미지수정·도매꾹 상세이미지)는 안이 완전히 비었을 때만 지운다.
+ */
 export async function moveOriginals(
   root: FileSystemDirectoryHandle,
   model: string,
   items: OriginalItem[],
   progress: (done: number, total: number) => void = () => {},
-  review: string[] = []
+  review: string[] = [],
+  legacyDirs: ScanResult["legacyDirs"] = []
 ): Promise<MoveReport> {
-  const folderName = safeModelFolderName(model);
-  const modelDir = await (await root.getDirectoryHandle(DOMEGGOOK_FOLDER_NAME, { create: true })).getDirectoryHandle(folderName, { create: true });
-  const originDir = await modelDir.getDirectoryHandle(ORIGINAL_FOLDER_NAME, { create: true });
-  const existing: { name: string; size: number; handle: FileSystemFileHandle }[] = [];
-  for await (const [name, entry] of (originDir as any).entries()) {
-    if (entry.kind === "file") existing.push({ name, size: (await (entry as FileSystemFileHandle).getFile()).size, handle: entry });
+  const { dir: modelDir, rel } = await ensureModelDir(root, model);
+  type Dest = { dir: FileSystemDirectoryHandle; existing: { name: string; size: number; handle: FileSystemFileHandle }[]; taken: Set<string> };
+  const dests = new Map<string, Dest>();
+  async function destFor(name: string): Promise<Dest> {
+    const cached = dests.get(name);
+    if (cached) return cached;
+    const dir = await modelDir.getDirectoryHandle(name, { create: true });
+    const existing: Dest["existing"] = [];
+    for await (const [entryName, entry] of (dir as any).entries()) {
+      if (entry.kind === "file") existing.push({ name: entryName, size: (await (entry as FileSystemFileHandle).getFile()).size, handle: entry });
+    }
+    const made = { dir, existing, taken: new Set(existing.map(item => item.name.toLowerCase())) };
+    dests.set(name, made);
+    return made;
   }
-  const taken = new Set(existing.map(item => item.name.toLowerCase()));
-  const report: MoveReport = { moved: [], duplicates: [], failed: [], target: `${root.name}\\${DOMEGGOOK_FOLDER_NAME}\\${folderName}\\${ORIGINAL_FOLDER_NAME}`, review };
+  const report: MoveReport = { moved: [], duplicates: [], failed: [], target: `${root.name}\\${rel}\\(${[...new Set(items.map(item => item.dest || ORIGINAL_FOLDER_NAME))].join("·") || ORIGINAL_FOLDER_NAME})`, review, removedFolders: [] };
   let done = 0;
   for (const item of items) {
     progress(done, items.length);
     done += 1;
+    const destName = item.dest || ORIGINAL_FOLDER_NAME;
     try {
+      const target = await destFor(destName);
       const source = await item.handle.getFile();
       if (source.size !== item.size || source.lastModified !== item.lastModified) throw new Error("확인 뒤에 원본이 바뀌어 건너뜀(그대로 둠)");
       let duplicateOf: string | null = null;
-      for (const other of existing) {
+      for (const other of target.existing) {
         if (other.size === source.size && await sameContent(source, await other.handle.getFile())) { duplicateOf = other.name; break; }
       }
       if (duplicateOf) {
         const again = await item.handle.getFile();
         if (again.size !== source.size || again.lastModified !== source.lastModified) throw new Error("확인 중 원본이 바뀌어 지우지 않음");
         await item.parent.removeEntry(item.name);
-        report.duplicates.push(`${item.relPath} (원본/${duplicateOf}와 같은 파일이라 중복 정리)`);
+        report.duplicates.push(`${item.relPath} (${destName}/${duplicateOf}와 같은 파일이라 중복 정리)`);
         continue;
       }
-      const targetName = uniqueName(taken, item.name);
-      const targetHandle = await originDir.getFileHandle(targetName, { create: true });
+      const targetName = uniqueName(target.taken, item.name);
+      const targetHandle = await target.dir.getFileHandle(targetName, { create: true });
       const writable = await targetHandle.createWritable();
       await writable.write(source);
       await writable.close();
       const written = await targetHandle.getFile();
       if (!await sameContent(source, written)) {
-        await originDir.removeEntry(targetName).catch(() => undefined);
+        await target.dir.removeEntry(targetName).catch(() => undefined);
         throw new Error("복사본 확인에 실패해 원본을 그대로 둠");
       }
       const again = await item.handle.getFile();
       if (again.size !== source.size || again.lastModified !== source.lastModified) throw new Error("복사 중 원본이 바뀌어 원본을 지우지 않음(복사본은 남음)");
       await item.parent.removeEntry(item.name);
-      taken.add(targetName.toLowerCase());
-      existing.push({ name: targetName, size: source.size, handle: targetHandle });
-      report.moved.push(targetName === item.name ? item.relPath : `${item.relPath} → 원본/${targetName}`);
+      target.taken.add(targetName.toLowerCase());
+      target.existing.push({ name: targetName, size: source.size, handle: targetHandle });
+      report.moved.push(targetName === item.name ? `${item.relPath} → ${destName}` : `${item.relPath} → ${destName}/${targetName}`);
     } catch (e) {
       report.failed.push(`${item.relPath}: ${e instanceof Error ? e.message : "알 수 없는 오류"}`);
     }
   }
   progress(items.length, items.length);
+  for (const legacy of legacyDirs) {
+    if (await removeIfEmpty(legacy.parent, legacy.name)) report.removedFolders.push(legacy.name);
+  }
   await appendMoveLog(modelDir, report).catch(() => undefined);
   return report;
 }
@@ -234,11 +343,12 @@ async function appendMoveLog(modelDir: FileSystemDirectoryHandle, report: MoveRe
   const before = await (await handle.getFile()).text();
   const stamp = new Date().toLocaleString("ko-KR");
   const lines = [
-    `[${stamp}] 원본 이동 · 이동 ${report.moved.length} · 중복정리 ${report.duplicates.length} · 실패 ${report.failed.length}`,
+    `[${stamp}] 이미지 정리 · 이동 ${report.moved.length} · 중복정리 ${report.duplicates.length} · 실패 ${report.failed.length}`,
     ...report.moved.map(line => `  이동: ${line}`),
     ...report.duplicates.map(line => `  중복: ${line}`),
     ...report.failed.map(line => `  실패(원본 그대로): ${line}`),
     ...report.review.map(line => `  확인 필요(옮기지 않음): ${line}`),
+    ...report.removedFolders.map(line => `  빈 예전 폴더 삭제: ${line}`),
     "",
   ];
   const writable = await handle.createWritable();

@@ -64,6 +64,13 @@ async function connectedRoot() {
   return root;
 }
 
+const LEGACY_MODEL_PARENT = "_제품별";
+
+/** 01/모델명 안의 '수정'·'도매꾹' 폴더는 사이트가 만든 결과물이라 사진 검색 대상에서 뺀다(원본 폴더만 검색). */
+function isEditOutputFolder(prefix: string, name: string) {
+  return (name === "수정" || name === "도매꾹") && /\/01(\/_제품별)?\/[^/]+$/.test(prefix);
+}
+
 const IMAGE_FILE = /\.(jpe?g|png|webp)$/i;
 
 async function descend(root: FileSystemDirectoryHandle, segments: string[]) {
@@ -147,6 +154,7 @@ export async function openPhotoFolders(folderPaths: string[], modelKeys: string[
   async function collect(dir: FileSystemDirectoryHandle, prefix: string) {
     for await (const [name, entry] of (dir as any).entries()) {
       if (name.startsWith(".")) continue;
+      if (entry.kind === "directory" && isEditOutputFolder(prefix, name)) continue;
       if (entry.kind === "directory") await collect(entry, `${prefix}/${name}`);
       else await add(entry, `${prefix}/${name}`, name);
     }
@@ -155,9 +163,15 @@ export async function openPhotoFolders(folderPaths: string[], modelKeys: string[
     const segments = path.split(/[\\/]+/).filter(segment => segment && !/^[a-z]:$/i.test(segment));
     for (let start = 0; start < segments.length; start++) {
       const rest = segments.slice(start);
-      const dir = await descend(root, rest).catch(() => null);
+      // 연결표에 옛 경로(01/_제품별/모델명)가 적혀 있어도, 폴더를 한 단계 줄여 옮긴 뒤(01/모델명) 그대로 열린다.
+      let usedRest = rest;
+      let dir = await descend(root, rest).catch(() => null);
+      if (!dir && rest.includes(LEGACY_MODEL_PARENT)) {
+        usedRest = rest.filter(segment => segment !== LEGACY_MODEL_PARENT);
+        dir = await descend(root, usedRest).catch(() => null);
+      }
       if (!dir) continue;
-      const prefix = [root.name, ...rest].join("/");
+      const prefix = [root.name, ...usedRest].join("/");
       const entries: [string, any][] = [];
       for await (const pair of (dir as any).entries()) if (!pair[0].startsWith(".")) entries.push(pair);
       const isModelFolder = ([name, entry]: [string, any]) => entry.kind === "directory" && matches(name).length > 0;
@@ -184,7 +198,7 @@ export async function openPhotoFolders(folderPaths: string[], modelKeys: string[
       const lower = name.toLowerCase();
       return lower.startsWith(key) && !/[a-z0-9]/.test(lower[key.length] || "");
     });
-    for (const segments of [["01", "_제품별"], ["02", "_복합촬영·작업자료"]]) {
+    for (const segments of [["01"], ["01", LEGACY_MODEL_PARENT], ["02", "_복합촬영·작업자료"]]) {
       const parent = await descend(root, segments).catch(() => null);
       if (!parent) continue;
       for await (const [name, entry] of (parent as any).entries()) {
@@ -216,7 +230,8 @@ export async function openModelFolderDirect(modelNames: string[], existing: Loca
   const root = await connectedRoot();
   const names = [...new Set(modelNames.map(name => name.trim()).filter(Boolean).flatMap(name => [name, name.toUpperCase(), name.toLowerCase()]))];
   if (!names.length) return [];
-  const baseSets: string[][] = root.name === "★전체제품사진" ? [["01", "_제품별"]] : [["★전체제품사진", "01", "_제품별"], ["01", "_제품별"]];
+  // 2026-12-10 폴더 구조: ★전체제품사진/01/모델명 (예전 01/_제품별/모델명도 옮기기 전까지는 함께 찾는다)
+  const baseSets: string[][] = root.name === "★전체제품사진" ? [["01"], ["01", LEGACY_MODEL_PARENT]] : [["★전체제품사진", "01"], ["01"], ["★전체제품사진", "01", LEGACY_MODEL_PARENT], ["01", LEGACY_MODEL_PARENT]];
   const seen = new Set(existing.map(photo => duplicateKey(photo.file)));
   const existingIds = new Set(existing.map(photo => photo.id));
   const found: LocalPhoto[] = [];
@@ -227,7 +242,7 @@ export async function openModelFolderDirect(modelNames: string[], existing: Loca
     for (const [name, entry] of entries) {
       if (existing.length + found.length >= MAX_PHOTOS) return;
       const id = `${prefix}/${name}`;
-      if (entry.kind === "directory") { await collect(entry, id); continue; }
+      if (entry.kind === "directory") { if (!isEditOutputFolder(prefix, name)) await collect(entry, id); continue; }
       if (!IMAGE_FILE.test(name) || existingIds.has(id)) continue;
       let file: File;
       try { file = await entry.getFile() as File; } catch { noteScanIssue(id, "파일을 읽지 못함"); continue; }
@@ -680,6 +695,20 @@ export async function requestPhotoDeletePermission() {
   if (await root.queryPermission({ mode: "readwrite" }) === "granted") return root;
   if (await root.requestPermission({ mode: "readwrite" }) === "granted") return root;
   throw new Error("사진을 삭제하려면 크롬 창에서 ‘수정 허용’을 눌러주세요.");
+}
+
+/**
+ * 2026-12-10 연결한 ★전체제품사진 폴더에 쓰기(파일 이동) 권한이 있는지 확인한다. 이미 허용돼 있으면 묻지 않고 폴더를 돌려준다.
+ * 허용 창은 버튼을 누른 직후에만 뜰 수 있어, 못 받으면 null(이동은 건너뜀)을 돌려준다.
+ */
+export async function photoRootForWrite(): Promise<FileSystemDirectoryHandle | null> {
+  const root = await read<FileSystemDirectoryHandle>("root");
+  if (!root || root.name !== "★전체제품사진") return null;
+  try {
+    if (await root.queryPermission({ mode: "readwrite" }) === "granted") return root;
+    if (await root.requestPermission({ mode: "readwrite" }) === "granted") return root;
+  } catch { /* 사용자 동작 직후가 아니면 권한 창을 못 띄움 */ }
+  return null;
 }
 
 export async function deletePhotoFiles(root: FileSystemDirectoryHandle, ids: string[]) {

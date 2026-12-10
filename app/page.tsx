@@ -8,9 +8,8 @@ import AppNavigation from "./AppNavigation";
 import {
   ensureReadWritePermission,
   loadDirectoryHandle,
-  loadEditFolderHandle,
+  loadDomeggookRoot,
   saveDirectoryHandle,
-  saveEditFolderHandle,
   supportsDirectoryPicker,
 } from "@/lib/product-db/idb";
 import {
@@ -24,7 +23,7 @@ import { buildSkuRows, costWithVat, parseNumber, stripWrappingQuotes } from "@/l
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
-import { DOMEGGOOK_FOLDER_NAME, moveOriginals, prepareDomeggookRoot, scanOriginals, writeDomeggookFiles } from "@/lib/product-db/domeggook-folder";
+import { DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureModelDir, findModelDir, moveOriginals, prepareDomeggookRoot, scanOriginals, writeDomeggookFiles, writeEditFiles } from "@/lib/product-db/domeggook-folder";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
 import { buildProductDbZip } from "@/lib/product-db/zip";
 import { compressImageDataUrl } from "@/lib/image/compress";
@@ -683,7 +682,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    void loadEditFolderHandle().then(handle => { if (handle) setEditFolderHandle(handle); }).catch(() => undefined);
+    void loadDomeggookRoot().then(handle => { if (handle && handle.name === "★전체제품사진") setEditFolderHandle(handle); }).catch(() => undefined);
     // 마지막으로 저장한 모델 폴더 이름은 새로고침해도 기억한다(폴더 바로가기가 그 폴더로 열리게).
     try { const last = window.localStorage.getItem("noidb-edit-last-model-folder"); if (last) setEditLastModelFolder(last); } catch { /* 저장 공간 없음 */ }
   }, []);
@@ -1450,7 +1449,7 @@ export default function Home() {
     }
   };
 
-  // 2026-12-08 도매꾹용 폴더 바로가기: ★전체제품사진\도매꾹 상세이미지\모델명 을 연다. 폴더가 없으면 새로 만들지 않고 안내만 한다.
+  // 2026-12-10 도매꾹용 폴더 바로가기: ★전체제품사진\01\모델명\도매꾹 을 연다(없으면 모델명 폴더, 그것도 없으면 안내만 하고 새로 만들지 않는다).
   const openDomeggookFolder = async (setStatus: (message: string) => void) => {
     const picker = (window as any).showOpenFilePicker;
     if (typeof picker !== "function") return setStatus("이 브라우저에서는 파일 목록 바로가기를 지원하지 않습니다.");
@@ -1459,14 +1458,10 @@ export default function Home() {
       const connected = await prepareDomeggookRoot();
       if ("cancelled" in connected) return;
       if ("error" in connected) return setStatus(`오류: ${connected.error}`);
-      let dir: FileSystemDirectoryHandle;
-      try {
-        dir = await (await connected.root.getDirectoryHandle(DOMEGGOOK_FOLDER_NAME)).getDirectoryHandle(safeFolderName(model.trim()));
-      } catch (e) {
-        if (e instanceof DOMException && e.name === "NotFoundError") return setStatus(`아직 폴더가 없어요. 도매꾹용으로 저장하면 ${DOMEGGOOK_FOLDER_NAME}\\${safeFolderName(model.trim())} 폴더가 만들어집니다.`);
-        throw e;
-      }
-      await picker({ startIn: dir, multiple: false });
+      const modelDir = await findModelDir(connected.root, model.trim());
+      if (!modelDir) return setStatus(`아직 폴더가 없어요. 도매꾹용으로 저장하면 01\\${safeFolderName(model.trim())}\\${DOMEGGOOK_SUBFOLDER_NAME} 폴더가 만들어집니다.`);
+      const startIn = await modelDir.dir.getDirectoryHandle(DOMEGGOOK_SUBFOLDER_NAME).catch(() => modelDir.dir);
+      await picker({ startIn, multiple: false });
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") return;
       setStatus(`오류: ${e instanceof Error ? e.message : "폴더 열기 실패"}`);
@@ -2750,7 +2745,7 @@ export default function Home() {
   };
 
   // 2026-10-27 상품수정용: 이미 등록된 상품의 이미지만 고칠 때. 견적서·제품DB·등록 폴더는 건드리지 않고,
-  // 올린 썸네일·추가이미지·상세페이지·라벨 중 있는 것만 상품수정 폴더\모델명\ 에 한 번에 저장한다(없는 것은 건너뜀).
+  // 올린 썸네일·추가이미지·상세페이지·라벨 중 있는 것만 ★전체제품사진\01\모델명\수정\ 에 한 번에 저장한다(없는 것은 건너뜀).
   const saveForEdit = async () => {
     const folderModel = model.trim();
     if (!folderModel) {
@@ -2776,10 +2771,10 @@ export default function Home() {
         setBatchStatus("저장할 파일이 없습니다. 썸네일·추가이미지·상세페이지 중 하나 이상을 넣어주세요.");
         return;
       }
-      stage = "상품수정 폴더에 저장";
+      stage = "01\\모델명\\수정 폴더에 저장";
       const savedAt = await saveThumbOnlyFiles(folderModel, files.map(file => ({ name: file.filename, blob: file.blob })), setBatchStatus);
       if (!savedAt) {
-        setBatchStatus("저장을 취소했습니다. 상품수정 폴더를 고르면 저장됩니다.");
+        setBatchStatus("저장을 취소했습니다. ★전체제품사진 폴더를 고르면 저장됩니다.");
         return;
       }
       const extraCount = files.filter(file => new RegExp(`^${folderModel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-\\d+\\.jpg$`, "i").test(file.filename)).length;
@@ -2800,7 +2795,7 @@ export default function Home() {
 
   // 2026-12-08 도매꾹용: 제품DB가 아니라 구글시트 '재고과다' 탭에 저장한다(모델SKU가 이미 있으면 그 행을 덮어씀).
   // 현재상태는 '도매꾹 등록완료'로 자동 입력. 견적서만 빼고 대표이미지·썸네일·상세페이지·라벨 등은
-  // ★전체제품사진\도매꾹 상세이미지\모델명\ 에 저장하고, 같은 모델의 기존 원본 사진은 그 안의 '원본' 폴더로 이동한다.
+  // ★전체제품사진\01\모델명\도매꾹\ 에 저장하고, 같은 모델의 기존 사진은 01\모델명 안 '원본'(예전 수정·도매꾹 폴더 파일은 '수정'·'도매꾹')으로 모은다.
   const saveForDomeggook = async () => {
     const required: string[] = [];
     if (!model) required.push("모델명");
@@ -2857,26 +2852,27 @@ export default function Home() {
       setBatchStatus("구글시트 재고과다 탭에 저장하고 있습니다...");
       const sync = await syncProductDbToGoogleSheet(await buildCollectInput(preview), { overstock: true });
       if (!sync.ok) throw new Error(`${sync.message} · 파일과 원본 사진은 변경하지 않았습니다.`);
-      stage = "도매꾹 상세이미지 폴더에 저장";
-      setBatchStatus("도매꾹 상세이미지 폴더에 파일을 저장하고 있습니다...");
+      stage = "01\\모델명\\도매꾹 폴더에 저장";
+      setBatchStatus("01\\모델명\\도매꾹 폴더에 파일을 저장하고 있습니다...");
       const savedAt = await writeDomeggookFiles(domeRoot, model.trim(), files.map(file => ({ name: file.filename, blob: file.blob })));
       setDbSavedFiles(files.map(file => file.filename));
       const base = `${sync.message} · 파일 ${files.length}개 저장 → ${savedAt}\\ (견적서 제외)`;
       if (!scan.items.length) {
         setDomeMoveLog(scan.review.map(line => `확인 필요(옮기지 않음): ${line}`));
-        setBatchStatus(`${base} · 이동할 기존 원본 파일을 찾지 못했습니다(01·02 폴더에 ${model.trim()} 없음). 원본은 아무것도 옮기지 않았습니다.` + (scan.review.length ? ` 확인 필요 ${scan.review.length}건은 아래 목록을 보세요.` : ""));
+        setBatchStatus(`${base} · 이동할 기존 원본 파일을 찾지 못했습니다(01·02·예전 폴더에 ${model.trim()} 없음). 원본은 아무것도 옮기지 않았습니다.` + (scan.review.length ? ` 확인 필요 ${scan.review.length}건은 아래 목록을 보세요.` : ""));
         return;
       }
       const count01 = scan.items.filter(item => item.source === "01").length;
-      const count02 = scan.items.length - count01;
+      const count02 = scan.items.filter(item => item.source === "02").length;
+      const countLegacy = scan.items.length - count01 - count02;
       const sizeMb = Math.round(scan.items.reduce((sum, item) => sum + item.size, 0) / 1048576);
       if (!window.confirm(
         `기존 원본 파일 ${scan.items.length}개(약 ${sizeMb}MB)를 이동합니다.\n` +
-        `· 01 제품별 폴더: ${count01}개\n· 02 복합촬영 자료: ${count02}개\n` +
+        `· 01 모델 폴더: ${count01}개\n· 02 복합촬영 자료: ${count02}개\n· 예전 제품이미지수정·도매꾹 상세이미지 폴더: ${countLegacy}개\n` +
         `출처: ${scan.folders.join(" / ")}\n` +
         (scan.review.length ? `※ 다른 모델명이 함께 든 ${scan.review.length}건은 옮기지 않고 '확인 필요'로만 표시합니다.\n` : "") +
         `→ ` +
-        `★전체제품사진\\도매꾹 상세이미지\\${safeFolderName(model.trim())}\\원본 으로 '이동'합니다.\n\n` +
+        `★전체제품사진\\01\\${safeFolderName(model.trim())} 안의 원본·수정·도매꾹 폴더로 '이동'합니다.\n\n` +
         `복사해서 같은지 확인한 파일만 원래 자리에서 지우고, 같은 파일이 이미 있으면 중복으로 정리합니다.\n` +
         `(드라이브 휴지통에서 30일간 복구할 수 있습니다.) 이동할까요?\n\n취소하면 원본은 그대로 두고, 위에서 저장한 파일과 구글시트만 유지합니다.`
       )) {
@@ -2884,7 +2880,7 @@ export default function Home() {
         return;
       }
       stage = "원본 사진 이동";
-      const report = await moveOriginals(domeRoot, model.trim(), scan.items, (done, total) => setBatchStatus(`원본 사진을 이동하고 있습니다... ${done}/${total}`), scan.review);
+      const report = await moveOriginals(domeRoot, model.trim(), scan.items, (done, total) => setBatchStatus(`원본 사진을 이동하고 있습니다... ${done}/${total}`), scan.review, scan.legacyDirs);
       setDomeMoveLog([
         ...report.moved.map(line => `이동: ${line}`),
         ...report.duplicates.map(line => `중복정리: ${line}`),
@@ -3224,24 +3220,16 @@ export default function Home() {
   // 폴더는 처음 한 번만 고르면 기억하고, 폴더 저장을 못 하는 브라우저(모바일 등)는 예전처럼 다운로드한다.
   const safeFolderName = (name: string) => name.replace(/[\\/:*?"<>|]/g, "_").replace(/[. ]+$/, "").trim();
 
+  // 2026-12-10 사진 수정 저장 위치는 ★전체제품사진 한 곳(01\모델명\수정). 도매꾹용 저장과 같은 폴더를 함께 쓴다.
   const pickEditFolder = async (notify: (message: string) => void = setExportMessage): Promise<FileSystemDirectoryHandle | null> => {
-    try {
-      const handle = await window.showDirectoryPicker({ mode: "readwrite" });
-      if (!(await ensureReadWritePermission(handle))) {
-        notify("오류: 폴더 쓰기 권한이 필요합니다.");
-        return null;
-      }
-      await saveEditFolderHandle(handle);
-      setEditFolderHandle(handle);
-      return handle;
-    } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") return null;
-      notify(`오류: ${e instanceof Error ? e.message : "폴더 선택 실패"}`);
-      return null;
-    }
+    const connected = await prepareDomeggookRoot(true);
+    if ("cancelled" in connected) return null;
+    if ("error" in connected) { notify(`오류: ${connected.error}`); return null; }
+    setEditFolderHandle(connected.root);
+    return connected.root;
   };
 
-  /** 파일들을 상품수정\모델명\ 에 저장한다. 저장한 위치 문구를 돌려주고, 폴더를 고르지 않았으면 null. */
+  /** 파일들을 ★전체제품사진\01\모델명\수정\ 에 저장한다(01\모델명이 이미 있으면 그 안에, 없으면 새로 만든다). 저장한 위치 문구를 돌려주고, 폴더를 고르지 않았으면 null. */
   const saveThumbOnlyFiles = async (folderModel: string, files: { name: string; blob: Blob }[], notify: (message: string) => void = setExportMessage): Promise<string | null> => {
     if (!supportsDirectoryPicker()) {
       for (const [index, file] of files.entries()) {
@@ -3250,43 +3238,20 @@ export default function Home() {
       }
       return "다운로드 폴더";
     }
-    let root = editFolderHandle;
-    if (root && !(await ensureReadWritePermission(root))) root = null;
-    if (!root) {
-      notify("상품수정 폴더(제품이미지수정)를 골라주세요. 한 번 고르면 다음부터는 묻지 않습니다.");
-      root = await pickEditFolder(notify);
-      if (!root) return null;
-    }
+    const connected = await prepareDomeggookRoot();
+    if ("cancelled" in connected) return null;
+    if ("error" in connected) { notify(`오류: ${connected.error}`); return null; }
+    const root = connected.root;
+    setEditFolderHandle(root);
     const folderName = safeFolderName(folderModel);
-    const isNotFound = (e: unknown) => e instanceof DOMException && e.name === "NotFoundError";
-    // 기억해 둔 폴더가 옮겨지거나 지워져 찾지 못하면(NotFoundError) 폴더를 다시 고르게 해서 한 번 더 시도한다.
-    let modelDir: FileSystemDirectoryHandle;
-    try {
-      modelDir = await root.getDirectoryHandle(folderName, { create: true });
-    } catch (e) {
-      if (!isNotFound(e)) throw e;
-      notify("기억해 둔 저장 폴더를 찾지 못했습니다. 상품수정 폴더(제품이미지수정)를 다시 골라주세요.");
-      root = await pickEditFolder(notify);
-      if (!root) return null;
-      modelDir = await root.getDirectoryHandle(folderName, { create: true });
-    }
-    for (const file of files) {
-      try {
-        const fileHandle = await modelDir.getFileHandle(file.name, { create: true });
-        const writable = await fileHandle.createWritable();
-        await writable.write(file.blob);
-        await writable.close();
-      } catch (e) {
-        throw new Error(`${file.name} 저장 실패 (${e instanceof Error ? e.message : "알 수 없는 오류"})`);
-      }
-    }
+    const savedAt = await writeEditFiles(root, folderName, files);
     setEditLastModelFolder(folderName);
     try { window.localStorage.setItem("noidb-edit-last-model-folder", folderName); } catch { /* 저장 공간 없음 */ }
-    return `${root.name}\\${folderName}`;
+    return savedAt;
   };
 
   // 다른 칸의 "폴더 바로가기"와 같이 파일 선택 창으로 폴더를 연다(브라우저는 탐색기를 직접 열 수 없다).
-  // 입력한 모델명 폴더 → 마지막에 저장한 모델명 폴더 → 상품수정 폴더 순으로 연다.
+  // 입력한 모델명의 01\모델명\수정 → 마지막에 저장한 모델명 → ★전체제품사진 순으로 연다.
   const openEditFolder = async (modelHint: string = thumbOnlyModel, notify: (message: string) => void = setExportMessage) => {
     if (notify === setExportMessage) setExportArea("thumb");
     const picker = (window as any).showOpenFilePicker;
@@ -3295,14 +3260,17 @@ export default function Home() {
       return;
     }
     try {
-      let root = editFolderHandle;
-      if (root && !(await ensureReadWritePermission(root))) root = null;
-      if (!root) root = await pickEditFolder(notify);
-      if (!root) return;
+      const connected = await prepareDomeggookRoot();
+      if ("cancelled" in connected) return;
+      if ("error" in connected) return notify(`오류: ${connected.error}`);
+      const root = connected.root;
       let startIn: FileSystemDirectoryHandle = root;
-      for (const name of [editLastModelFolder, safeFolderName(modelHint.trim())]) {
+      for (const name of [safeFolderName(modelHint.trim()), editLastModelFolder]) {
         if (!name) continue;
-        try { startIn = await root.getDirectoryHandle(name); break; } catch { /* 아직 없는 폴더면 다음 후보 */ }
+        const modelDir = await findModelDir(root, name);
+        if (!modelDir) continue;
+        startIn = await modelDir.dir.getDirectoryHandle(EDIT_SUBFOLDER_NAME).catch(() => modelDir.dir);
+        break;
       }
       await picker({ startIn, multiple: false });
     } catch (e) {
@@ -4188,7 +4156,7 @@ export default function Home() {
         </div>
         {reviewMessage && <p className="detailMessage">{reviewMessage}</p>}
         {dbFolderName &&<p className="detailMessage">연결: {dbFolderName}</p>}
-        {batchMode === "edit" && <p className="detailMessage">수정 저장 위치: {editFolderHandle ? `${editFolderHandle.name} › ${model || "모델명"}` : "처음 저장할 때 '제품이미지수정' 폴더를 한 번 골라주세요"}</p>}
+        {batchMode === "edit" && <p className="detailMessage">수정 저장 위치: {editFolderHandle ? `${editFolderHandle.name} › 01 › ${model || "모델명"} › 수정` : "처음 저장할 때 '★전체제품사진' 폴더를 한 번 골라주세요"}</p>}
         {dbStatus && <p className="note">{dbStatus}</p>}
         <div className="batchModePanel" role="group" aria-label="일괄 생성 용도">
           <button type="button" className={batchMode === "actual" ? "selected" : ""} onClick={() => setBatchMode("actual")}>
@@ -4265,8 +4233,8 @@ export default function Home() {
         {exportArea === "etc" && exportMessage && <p className={exportMessage.startsWith("오류") ? "error" : "detailMessage"}>{exportMessage}</p>}
         <div className="labelQuickPanel" ref={thumbOnlyPanelRef}>
           <strong>썸네일·라벨 저장</strong>
-          <p>캡처한 이미지를 이 영역에서 Ctrl+V로 붙여넣으세요. 5번 썸네일 칸처럼 끌어서 위치 이동 · 확대/축소 · 밝기 · 선명도를 조절하고, 입력한 SKU ID가 파일 이름이 됩니다. 라벨은 모델명을 입력해 필요할 때 함께 받으세요(제조연월·제조자명·수입자명은 위 라벨 정보 값). 파일은 상품수정 폴더 안 모델명 폴더에 저장됩니다.</p>
-          <div className="thumbOnlyFolderRow"><span>저장 위치: {editFolderHandle ? `${editFolderHandle.name} › 모델명` : "아직 고르지 않음"}</span><button className="softBeigeButton" type="button" disabled={Boolean(exportLoading)} onClick={() => void openEditFolder()}>폴더 바로가기</button><button className="softApricotButton" type="button" disabled={Boolean(exportLoading)} onClick={() => { setExportArea("thumb"); void pickEditFolder(); }}>{editFolderHandle ? "저장 폴더 바꾸기" : "저장 폴더 고르기"}</button></div>
+          <p>캡처한 이미지를 이 영역에서 Ctrl+V로 붙여넣으세요. 5번 썸네일 칸처럼 끌어서 위치 이동 · 확대/축소 · 밝기 · 선명도를 조절하고, 입력한 SKU ID가 파일 이름이 됩니다. 라벨은 모델명을 입력해 필요할 때 함께 받으세요(제조연월·제조자명·수입자명은 위 라벨 정보 값). 파일은 ★전체제품사진\01\모델명\수정 폴더에 저장됩니다.</p>
+          <div className="thumbOnlyFolderRow"><span>저장 위치: {editFolderHandle ? `${editFolderHandle.name} › 01 › 모델명 › 수정` : "아직 고르지 않음"}</span><button className="softBeigeButton" type="button" disabled={Boolean(exportLoading)} onClick={() => void openEditFolder()}>폴더 바로가기</button><button className="softApricotButton" type="button" disabled={Boolean(exportLoading)} onClick={() => { setExportArea("thumb"); void pickEditFolder(); }}>{editFolderHandle ? "저장 폴더 바꾸기" : "저장 폴더 고르기"}</button></div>
           <div className="thumbOnlyRow">
             <ImageSlot
               slotKey="thumbOnly"
