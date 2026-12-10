@@ -482,8 +482,8 @@ async function quickScanWorkFolders(root: FileSystemDirectoryHandle, index: Tree
     }
     return list;
   };
-  // 연결한 폴더가 ★전체제품사진이든 그 위 폴더(개인·MYBOX)든 모두 처리한다.
-  const baseSets: string[][] = [WORK_WAITING_SEGMENTS, ["★전체제품사진", ...WORK_WAITING_SEGMENTS], ["개인", "★전체제품사진", ...WORK_WAITING_SEGMENTS]];
+  // 연결한 폴더가 ★전체제품사진이든 그 위 폴더(내 드라이브)든 모두 처리한다.
+  const baseSets: string[][] = [WORK_WAITING_SEGMENTS, ["★전체제품사진", ...WORK_WAITING_SEGMENTS]];
   for (const segments of baseSets) {
     const base = await descend(root, segments).catch(() => null);
     if (!base) continue;
