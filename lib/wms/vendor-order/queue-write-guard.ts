@@ -65,7 +65,8 @@ export function assertVendorQueueMutation(store: PickingWaveStoreSnapshot, mutat
     const current = store.vendorOrderLines.find(line => line.id === mutation.lineId);
     if (mutation.action === "deleteVendorLine" && current && isServerVendorQueueRecord(current) && sent(store, current)) throw new VendorOrderWriteConflictError("전송완료 발주서는 발주내용 수정을 먼저 눌러 주세요.");
     if (mutation.action === "saveVendorLineImage" && current?.orderExclusion) throw new VendorOrderWriteConflictError("이미 완료 처리되어 발주에서 제외한 상품입니다. 최신 거래처 발주대기를 열어 다시 확인해 주세요.");
-    if (retired(store, current || { id: mutation.lineId }) && (mutation.action === "saveVendorLineImage" || !sent(store, current))) fail();
+    // 2026-12-10: 전송완료(발주중) 묶음 카드에서도 사진 수정이 되도록, 사진 저장은 전송완료 줄이면 이전 목록 검사를 건너뛴다.
+    if (retired(store, current || { id: mutation.lineId }) && !sent(store, current)) fail();
   } else if (mutation.action === "deleteVendorLines") {
     for (const id of mutation.lineIds) {
       const line = store.vendorOrderLines.find(row => row.id === id);

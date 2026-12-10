@@ -28,7 +28,7 @@ export function patchVendorLineImage(store: PickingWaveStoreSnapshot, input: Ven
   if ((current.imageUrl || "") === input.imageUrl) return false;
   if ((current.imageUrl || "") !== input.expectedImageUrl) throw new Error("다른 화면에서 이 상품의 사진이 변경됐습니다. 최신 발주서를 다시 확인해 주세요.");
   const draft = store.vendorOrderDrafts.find(entry => entry.id === current.draftId);
-  if (draft && !["draft", "review", "resend_needed"].includes(draft.status)) throw new Error("승인·전송한 발주서는 먼저 수정 상태로 전환한 뒤 사진을 변경해 주세요.");
+  if (draft && !["draft", "review", "resend_needed", "sent"].includes(draft.status)) throw new Error("승인한 발주서는 먼저 수정 상태로 전환한 뒤 사진을 변경해 주세요.");
   store.vendorOrderLines = store.vendorOrderLines.map(line => line.id === input.lineId ? { ...line, imageUrl: input.imageUrl, updatedAt: input.now } : line);
   return true;
 }
