@@ -7,8 +7,7 @@ import { wmsColors } from "@/lib/wms/ui-tokens";
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { resolveDisplayNameAndOption } from "@/lib/wms/display-name";
 import type { ProductCatalogItem } from "@/lib/wms/product-catalog";
-import { moveOriginals, scanOriginals } from "@/lib/product-db/domeggook-folder";
-import { MAX_SELECTED_PHOTOS, clearPhotoSearch, connectPhotoFolder, FOLDER_TIER_LABELS, loadPhotoSearch, loadSavedThumbnail, saveThumbnail, openPhotoFolders, openModelFolderDirect, openSavedPhotos, photoFolderName, photoFolderReady, savePhotoSearch, searchPhotoFolder, savePreparedPhotos, photoRootForWrite, photoScanIssues, inspectPhotoFolders, type FolderInspectRow, type FolderTier, type LocalPhoto } from "@/lib/image-search/browser-folder";
+import { MAX_SELECTED_PHOTOS, clearPhotoSearch, connectPhotoFolder, FOLDER_TIER_LABELS, loadPhotoSearch, loadSavedThumbnail, saveThumbnail, openPhotoFolders, openModelFolderDirect, openSavedPhotos, photoFolderName, photoFolderReady, savePhotoSearch, searchPhotoFolder, savePreparedPhotos, photoScanIssues, inspectPhotoFolders, type FolderInspectRow, type FolderTier, type LocalPhoto } from "@/lib/image-search/browser-folder";
 import { finishWaitingFolder, modelsInFolderName } from "@/lib/image-search/browser-folder";
 import { ensureReadWritePermission, loadDirectoryHandle } from "@/lib/product-db/idb";
 import { findNewProductFolders, loadWaitingFolders, openNewProductFolder, readProductInfoText, refreshWaitingFolders, type NewProductFolder, type WaitingFolders } from "@/lib/image-search/browser-folder";
@@ -1312,30 +1311,6 @@ export default function ProductCatalogPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [viewer]);
 
-  /**
-   * 2026-12-10 등록 준비 때 이 모델의 기존 이미지를 ★전체제품사진\01\모델명 한 곳으로 모은다.
-   * 01\모델명(원본), 제품이미지수정\모델명(→수정), 도매꾹 상세이미지\모델명(→도매꾹·원본)의 파일이 대상이고, 복사→내용 비교→원본 삭제 순서로 옮긴다.
-   * 쓰기 권한이 없거나 옮길 파일이 없으면 조용히 건너뛴다(등록 준비는 막지 않는다). 결과 문구를 돌려준다(없으면 빈 문자열).
-   */
-  async function consolidateModelImages(modelName: string): Promise<string> {
-    const root = await photoRootForWrite();
-    if (!root) return "";
-    const scan = await scanOriginals(root, modelName);
-    if (!scan.items.length) return scan.review.length ? `확인 필요 ${scan.review.length}건은 옮기지 않았습니다: ${scan.review.slice(0, 3).join(" / ")}` : "";
-    const count = (source: string) => scan.items.filter(item => item.source === source).length;
-    const sizeMb = Math.round(scan.items.reduce((sum, item) => sum + item.size, 0) / 1048576);
-    const ok = window.confirm(
-      `${modelName} 기존 이미지 ${scan.items.length}개(약 ${sizeMb}MB)를 ★전체제품사진\\01\\${modelName} 한 곳으로 모읍니다.\n` +
-      `· 01 모델 폴더: ${count("01")}개 → 원본\n· 02 복합촬영 자료: ${count("02")}개 → 원본\n· 예전 제품이미지수정·도매꾹 상세이미지 폴더: ${count("legacy")}개 → 수정·도매꾹·원본\n` +
-      `출처: ${scan.folders.join(" / ")}\n` +
-      (scan.review.length ? `※ 다른 모델명이 함께 든 ${scan.review.length}건은 옮기지 않고 '확인 필요'로만 알려 드립니다.\n` : "") +
-      `\n복사해서 같은지 확인한 파일만 원래 자리에서 지우고, 같은 파일이 이미 있으면 중복으로 정리합니다. 이동할까요?\n(취소하면 아무것도 옮기지 않습니다. 등록 준비는 이미 끝났습니다.)`
-    );
-    if (!ok) return "이미지 모으기는 취소했습니다(아무것도 옮기지 않음).";
-    const report = await moveOriginals(root, modelName, scan.items, undefined, scan.review, scan.legacyDirs);
-    return `이미지 모으기: 이동 ${report.moved.length} · 중복정리 ${report.duplicates.length} · 실패 ${report.failed.length}${report.failed.length ? "(실패한 파일은 원래 자리에 그대로 있음)" : ""} · 확인 필요 ${report.review.length} → ${report.target}`;
-  }
-
   async function prepareModel(modelName: string, groupItems: ProductCatalogItem[]) {
     if (!manualExclusions || excludedModelKeys.has(clean(modelName))) {
       setExclusionError("제외된 모델이거나 제외 목록을 확인하지 못해 등록 준비를 진행할 수 없습니다.");
@@ -1424,13 +1399,6 @@ export default function ProductCatalogPage() {
         // 팝업이 막힌 경우: 아래 "등록 화면 열기"를 직접 누르면 새 탭으로 열린다(이 창은 그대로).
         setOpenRegistrationHref(targetHref);
         setFolderMessage(`${modelName}: 등록 준비를 마쳤습니다. 새 탭이 막혀 있으니 아래 "등록 화면 열기"를 눌러주세요.`);
-      }
-      // 등록 준비와 별개로, 이 모델의 기존 이미지를 01\모델명 한 곳으로 모은다(실패해도 등록 준비에는 영향 없음).
-      try {
-        const consolidated = await consolidateModelImages(modelName);
-        if (consolidated) setFolderMessage(current => `${current ? `${current} · ` : ""}${consolidated}`);
-      } catch (cause) {
-        setFolderMessage(current => `${current ? `${current} · ` : ""}이미지 모으기 실패: ${cause instanceof Error ? cause.message : "알 수 없는 오류"}`);
       }
     } catch (error) {
       closeRegistrationTab();

@@ -697,20 +697,6 @@ export async function requestPhotoDeletePermission() {
   throw new Error("사진을 삭제하려면 크롬 창에서 ‘수정 허용’을 눌러주세요.");
 }
 
-/**
- * 2026-12-10 연결한 ★전체제품사진 폴더에 쓰기(파일 이동) 권한이 있는지 확인한다. 이미 허용돼 있으면 묻지 않고 폴더를 돌려준다.
- * 허용 창은 버튼을 누른 직후에만 뜰 수 있어, 못 받으면 null(이동은 건너뜀)을 돌려준다.
- */
-export async function photoRootForWrite(): Promise<FileSystemDirectoryHandle | null> {
-  const root = await read<FileSystemDirectoryHandle>("root");
-  if (!root || root.name !== "★전체제품사진") return null;
-  try {
-    if (await root.queryPermission({ mode: "readwrite" }) === "granted") return root;
-    if (await root.requestPermission({ mode: "readwrite" }) === "granted") return root;
-  } catch { /* 사용자 동작 직후가 아니면 권한 창을 못 띄움 */ }
-  return null;
-}
-
 export async function deletePhotoFiles(root: FileSystemDirectoryHandle, ids: string[]) {
   const deleted: string[] = [];
   const failed: { id: string; reason: string }[] = [];

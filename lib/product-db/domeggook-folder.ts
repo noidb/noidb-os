@@ -1,9 +1,10 @@
 import { ensureReadWritePermission, loadDomeggookRoot, saveDomeggookRoot } from "./idb";
 
 /**
- * 2026-12-10 한 모델의 이미지는 한 폴더에: ★전체제품사진\01\모델명\{원본, 수정, 도매꾹}
- *  - 도매꾹용 저장 파일 → 01\모델명\도매꾹, 사진 수정 저장 → 01\모델명\수정, 기존 원본 사진 → 01\모델명\원본
- *  - 예전 구조(01\_제품별\모델명, 제품이미지수정\모델명, 도매꾹 상세이미지\모델명)도 찾아서 새 구조로 옮긴다(취합).
+ * 2026-12-10 한 모델의 이미지는 상품등록자동저장(상품DB 폴더)의 카테고리\\모델명 한 곳에 모은다.
+ *   카테고리\\모델명\\{원본, 수정, 도매꾹} + 등록 저장 파일
+ *  - ★전체제품사진 안에 흩어진 그 모델 사진(01\\모델명, 01\\_제품별\\모델명, 제품이미지수정\\모델명, 도매꾹 상세이미지\\모델명, 02 복합촬영)을
+ *    모델 폴더 안 원본(수정·도매꾹)으로 '이동'한다.
  * 이동은 복사 → 크기·내용 확인 → 원본 삭제 순서이며, 확인이 끝난 파일만 지운다.
  */
 export const PHOTO_ROOT_NAME = "★전체제품사진";
@@ -74,27 +75,38 @@ async function findChildDir(parent: FileSystemDirectoryHandle, key: string) {
   return null;
 }
 
-/** 01\모델명(없으면 예전 01\_제품별\모델명) 폴더를 찾는다. 대소문자만 무시하고 이름이 정확히 같아야 한다. 없으면 null. */
-export async function findModelDir(root: FileSystemDirectoryHandle, model: string): Promise<ModelDirResult | null> {
+/** 상품등록자동저장(상품DB 폴더) 안에서 카테고리\\모델명 폴더를 찾는다. 이름이 정확히 같은(대소문자만 무시) 폴더만 인정한다. 없으면 null. */
+export async function findDbModelDir(dbRoot: FileSystemDirectoryHandle, model: string): Promise<ModelDirResult | null> {
   const key = safeModelFolderName(model).toLowerCase();
   if (!key) return null;
-  for (const segments of [[MODEL_PARENT_NAME], [MODEL_PARENT_NAME, LEGACY_MODEL_PARENT_NAME]]) {
-    const parent = await descend(root, segments).catch(() => null);
-    if (!parent) continue;
-    const found = await findChildDir(parent, key);
-    if (found) return { dir: found.handle, rel: [...segments, found.name].join("\\") };
+  for await (const [categoryName, category] of (dbRoot as any).entries()) {
+    if (category.kind !== "directory" || categoryName.startsWith(".")) continue;
+    const found = await findChildDir(category, key);
+    if (found) return { dir: found.handle, rel: `${categoryName}\\${found.name}` };
   }
   return null;
 }
 
-/** 01\모델명 폴더를 찾고, 없으면 01 안에 새로 만든다(이미 있는 폴더가 있는데 또 만들지 않는다). */
-export async function ensureModelDir(root: FileSystemDirectoryHandle, model: string): Promise<ModelDirResult> {
-  const found = await findModelDir(root, model);
+/** 상품DB 폴더 안 카테고리\\모델명 폴더를 돌려준다. 없으면 category 아래에 새로 만든다(category가 없으면 null). */
+export async function ensureDbModelDir(dbRoot: FileSystemDirectoryHandle, model: string, category?: string): Promise<ModelDirResult | null> {
+  const found = await findDbModelDir(dbRoot, model);
   if (found) return found;
   const name = safeModelFolderName(model);
-  if (!name) throw new Error("모델명이 비어 있습니다.");
-  const parent = await root.getDirectoryHandle(MODEL_PARENT_NAME, { create: true });
-  return { dir: await parent.getDirectoryHandle(name, { create: true }), rel: `${MODEL_PARENT_NAME}\\${name}` };
+  const cat = safeModelFolderName(category || "");
+  if (!name || !cat) return null;
+  const categoryDir = await dbRoot.getDirectoryHandle(cat, { create: true });
+  return { dir: await categoryDir.getDirectoryHandle(name, { create: true }), rel: `${cat}\\${name}` };
+}
+
+async function findPhotoModelDirs(root: FileSystemDirectoryHandle, key: string) {
+  const out: { dir: FileSystemDirectoryHandle; rel: string; parent: FileSystemDirectoryHandle; name: string }[] = [];
+  for (const segments of [[MODEL_PARENT_NAME], [MODEL_PARENT_NAME, LEGACY_MODEL_PARENT_NAME]]) {
+    const parent = await descend(root, segments).catch(() => null);
+    if (!parent) continue;
+    const found = await findChildDir(parent, key);
+    if (found) out.push({ dir: found.handle, rel: [...segments, found.name].join("\\"), parent, name: found.name });
+  }
+  return out;
 }
 
 const MODEL_CODE = /[mw][a-z]\d{3,}/gi;
@@ -119,7 +131,7 @@ export type ScanResult = { folders: string[]; items: OriginalItem[]; review: str
 
 /**
  * 이동 대상 찾기(읽기만 함).
- * 01\모델명: 이름이 모델명과 정확히 같은(대소문자만 무시) 폴더의 파일 전부 → 원본. 이미 있는 원본·수정·도매꾹 폴더 안 파일은 건드리지 않는다.
+ * 01\모델명(예전 01\_제품별\모델명 포함): 이름이 모델명과 정확히 같은(대소문자만 무시) 폴더의 파일 전부 → 원본(수정·도매꾹 하위 폴더는 같은 이름으로).
  * 제품이미지수정\모델명 → 수정, 도매꾹 상세이미지\모델명(\원본) → 원본, 그 밖의 파일 → 도매꾹.
  * 02\_복합촬영·작업자료: 폴더명·파일명에 모델명이 경계까지 맞게 들어간 것만. 다른 모델번호가 함께 든 이름은 옮기지 않고 review(확인 필요)로 돌려준다.
  */
@@ -142,10 +154,16 @@ export async function scanOriginals(root: FileSystemDirectoryHandle, model: stri
       items.push({ name, relPath: `${prefix}/${name}`, parent: dir, handle: entry, size: file.size, lastModified: file.lastModified, source, dest });
     }
   }
-  const modelDir = await findModelDir(root, model.trim());
-  if (modelDir) {
-    folders.push(modelDir.rel);
-    await collect(modelDir.dir, modelDir.rel.replace(/\\/g, "/"), "01", ORIGINAL_FOLDER_NAME, MODEL_SUBFOLDERS);
+  for (const found of await findPhotoModelDirs(root, key)) {
+    folders.push(found.rel);
+    legacyDirs.push({ parent: found.parent, name: found.name });
+    const prefix = found.rel.replace(/\\/g, "/");
+    // 01\모델명 직속 파일 → 원본. 이미 '수정'·'도매꾹' 하위 폴더가 있으면 그 이름 그대로 옮긴다.
+    await collect(found.dir, prefix, "01", ORIGINAL_FOLDER_NAME, new Set([EDIT_SUBFOLDER_NAME, DOMEGGOOK_SUBFOLDER_NAME]));
+    for (const sub of [EDIT_SUBFOLDER_NAME, DOMEGGOOK_SUBFOLDER_NAME]) {
+      const subDir = await found.dir.getDirectoryHandle(sub).catch(() => null);
+      if (subDir) await collect(subDir, `${prefix}/${sub}`, "01", sub);
+    }
   }
   const editRoot = await root.getDirectoryHandle(LEGACY_EDIT_FOLDER_NAME).catch(() => null);
   const editDir = editRoot ? await findChildDir(editRoot, key) : null;
@@ -215,10 +233,9 @@ function uniqueName(taken: Set<string>, name: string) {
   }
 }
 
-/** 파일을 ★전체제품사진\\01\\모델명\\하위폴더\\ 에 저장한다(01\\모델명이 없으면 만든다). 같은 이름은 새 내용으로 덮어쓴다. */
-export async function writeModelFiles(root: FileSystemDirectoryHandle, model: string, subfolder: string, files: { name: string; blob: Blob }[]) {
-  const { dir, rel } = await ensureModelDir(root, model);
-  const target = await dir.getDirectoryHandle(subfolder, { create: true });
+/** 파일을 모델 폴더(카테고리\\모델명) 안 하위 폴더(수정·도매꾹 등)에 저장한다. 같은 이름은 새 내용으로 덮어쓴다. */
+export async function writeModelFiles(model: ModelDirResult, subfolder: string, files: { name: string; blob: Blob }[]) {
+  const target = await model.dir.getDirectoryHandle(subfolder, { create: true });
   for (const file of files) {
     try {
       const handle = await target.getFileHandle(file.name, { create: true });
@@ -229,17 +246,7 @@ export async function writeModelFiles(root: FileSystemDirectoryHandle, model: st
       throw new Error(`${file.name} 저장 실패 (${e instanceof Error ? e.message : "알 수 없는 오류"})`);
     }
   }
-  return `${root.name}\\${rel}\\${subfolder}`;
-}
-
-/** 도매꾹용 파일(대표이미지·썸네일·상세·라벨 등)을 01\\모델명\\도매꾹 에 저장한다. */
-export function writeDomeggookFiles(root: FileSystemDirectoryHandle, model: string, files: { name: string; blob: Blob }[]) {
-  return writeModelFiles(root, model, DOMEGGOOK_SUBFOLDER_NAME, files);
-}
-
-/** 사진 수정 파일(썸네일·라벨 등)을 01\\모델명\\수정 에 저장한다. */
-export function writeEditFiles(root: FileSystemDirectoryHandle, model: string, files: { name: string; blob: Blob }[]) {
-  return writeModelFiles(root, model, EDIT_SUBFOLDER_NAME, files);
+  return `${model.rel}\\${subfolder}`;
 }
 
 export type MoveReport = { moved: string[]; duplicates: string[]; failed: string[]; target: string; review: string[]; removedFolders: string[] };
@@ -262,19 +269,18 @@ async function removeIfEmpty(parent: FileSystemDirectoryHandle, name: string): P
 }
 
 /**
- * 파일을 01\\모델명\\(원본|수정|도매꾹) 으로 이동한다(항목의 dest 기준, 없으면 원본).
+ * 파일을 모델 폴더(카테고리\\모델명)의 (원본|수정|도매꾹) 으로 이동한다(항목의 dest 기준, 없으면 원본).
  * 복사본 크기·내용이 같다고 확인된 파일만 원본을 지운다. 하나라도 실패하면 그 파일의 원본은 그대로 둔다.
  * 예전 폴더(제품이미지수정·도매꾹 상세이미지)는 안이 완전히 비었을 때만 지운다.
  */
 export async function moveOriginals(
-  root: FileSystemDirectoryHandle,
-  model: string,
+  modelResult: ModelDirResult,
   items: OriginalItem[],
   progress: (done: number, total: number) => void = () => {},
   review: string[] = [],
   legacyDirs: ScanResult["legacyDirs"] = []
 ): Promise<MoveReport> {
-  const { dir: modelDir, rel } = await ensureModelDir(root, model);
+  const { dir: modelDir, rel } = modelResult;
   type Dest = { dir: FileSystemDirectoryHandle; existing: { name: string; size: number; handle: FileSystemFileHandle }[]; taken: Set<string> };
   const dests = new Map<string, Dest>();
   async function destFor(name: string): Promise<Dest> {
@@ -289,7 +295,7 @@ export async function moveOriginals(
     dests.set(name, made);
     return made;
   }
-  const report: MoveReport = { moved: [], duplicates: [], failed: [], target: `${root.name}\\${rel}\\(${[...new Set(items.map(item => item.dest || ORIGINAL_FOLDER_NAME))].join("·") || ORIGINAL_FOLDER_NAME})`, review, removedFolders: [] };
+  const report: MoveReport = { moved: [], duplicates: [], failed: [], target: `${rel}\\(${[...new Set(items.map(item => item.dest || ORIGINAL_FOLDER_NAME))].join("·") || ORIGINAL_FOLDER_NAME})`, review, removedFolders: [] };
   let done = 0;
   for (const item of items) {
     progress(done, items.length);
