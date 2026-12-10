@@ -116,7 +116,7 @@ export async function rootFolderFileExists(
   return fileExists(targetDir, filename);
 }
 
-/** Save one independently generated file into 상품이미지DB/<folder>/. */
+/** Save one independently generated file into 상품등록자동저장/<folder>/. */
 export async function writeRootFolderFile(
   root: FileSystemDirectoryHandle,
   folder: string,

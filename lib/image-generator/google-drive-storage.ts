@@ -38,7 +38,7 @@ async function driveFetch(url: string, init: RequestInit = {}) {
 export async function verifyImageDriveFolder() {
   const id = rootFolderId();
   const item = await driveFetch(`${DRIVE_API_BASE}/files/${encodeURIComponent(id)}?fields=id,name,mimeType,trashed`);
-  if (item.trashed || item.mimeType !== FOLDER_MIME) throw new Error("지정한 상품이미지DB 폴더가 없거나 사용할 수 없습니다.");
+  if (item.trashed || item.mimeType !== FOLDER_MIME) throw new Error("지정한 상품등록자동저장 폴더가 없거나 사용할 수 없습니다.");
   return { id: item.id as string, name: item.name as string };
 }
 

@@ -93,7 +93,7 @@ export function supportsDirectoryPicker() {
   return typeof window !== "undefined" && "showDirectoryPicker" in window;
 }
 
-// 상품이미지DB 폴더와 따로 기억하는 폴더(예: 8번 썸네일·라벨을 넣는 "상품수정" 폴더).
+// 상품등록자동저장 폴더와 따로 기억하는 폴더(예: 8번 썸네일·라벨을 넣는 "상품수정" 폴더).
 const EDIT_FOLDER_KEY = "product-edit-folder";
 
 export async function saveEditFolderHandle(handle: FileSystemDirectoryHandle) {

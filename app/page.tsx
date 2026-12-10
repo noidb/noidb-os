@@ -531,7 +531,7 @@ export default function Home() {
   // SKU ID를 입력하면 제품DB에서 모델명을 찾아 모델명 칸에 자동으로 넣는다(2026-10-19).
   // 자동으로 넣은 모델명은 SKU ID를 고치면 바로 비워 다른 상품의 라벨이 나가지 않게 하고, 직접 입력한 모델명은 덮어쓰지 않는다.
   const [thumbOnlyHint, setThumbOnlyHint] = useState("");
-  /** 8번 썸네일·라벨을 넣는 "상품수정" 폴더(상품이미지DB 폴더와 따로 기억). 그 안에 모델명 폴더를 만들어 넣는다. */
+  /** 8번 썸네일·라벨을 넣는 "상품수정" 폴더(상품등록자동저장 폴더와 따로 기억). 그 안에 모델명 폴더를 만들어 넣는다. */
   const [editFolderHandle, setEditFolderHandle] = useState<FileSystemDirectoryHandle | null>(null);
   /** 마지막으로 저장한 모델명 폴더 — 폴더 바로가기를 누르면 이 폴더부터 연다. */
   const [editLastModelFolder, setEditLastModelFolder] = useState("");
@@ -675,7 +675,7 @@ export default function Home() {
       // 확장이 PC에서 파일을 못 찾았으면 저장된 상품DB 폴더 경로가 틀린 것이므로 지워서, 다음 '폴더 경로 복사' 때 다시 입력받는다.
       if (/could not be found|NotFoundError/i.test(lines)) {
         try { localStorage.removeItem(PRODUCT_DB_PATH_KEY); } catch { /* 무시 */ }
-        setAutoRegisterMessage("PC에서 이 모델 폴더의 파일을 찾지 못했습니다. 저장된 상품DB 폴더 경로가 실제와 달라 지웠습니다. 쿠팡 창을 닫고, 파일 탐색기에서 상품이미지DB 폴더를 열어 주소칸을 복사한 뒤 '폴더 경로 복사'를 눌러 붙여넣고 다시 '쿠팡에 자동 입력'을 눌러 주세요.");
+        setAutoRegisterMessage("PC에서 이 모델 폴더의 파일을 찾지 못했습니다. 저장된 상품DB 폴더 경로가 실제와 달라 지웠습니다. 쿠팡 창을 닫고, 파일 탐색기에서 상품등록자동저장 폴더를 열어 주소칸을 복사한 뒤 '폴더 경로 복사'를 눌러 붙여넣고 다시 '쿠팡에 자동 입력'을 눌러 주세요.");
       }
     };
     window.addEventListener("message", onRegisterStatus);
@@ -1494,7 +1494,7 @@ export default function Home() {
     const matchesFolder = (path: string) => !dbFolderName || path.split(/[\\/]/).pop() === dbFolderName;
     if (!base || !matchesFolder(base)) {
       const entered = window.prompt(
-        `상품DB 폴더(${dbFolderName || "연결한 폴더"})의 전체 경로를 한 번만 입력해주세요.\n탐색기에서 그 폴더를 열고 주소칸을 복사해 붙여넣으면 됩니다.\n예: G:\\내 드라이브\\상품이미지DB`,
+        `상품DB 폴더(${dbFolderName || "연결한 폴더"})의 전체 경로를 한 번만 입력해주세요.\n탐색기에서 그 폴더를 열고 주소칸을 복사해 붙여넣으면 됩니다.\n예: G:\\내 드라이브\\★전체제품사진\\상품등록자동저장`,
         base,
       );
       const cleaned = String(entered || "").trim().replace(/^"|"$/g, "").replace(/[\\/]+$/, "");
@@ -1727,9 +1727,9 @@ export default function Home() {
       const name = encodedName ? decodeURIComponent(encodedName) : `견적서_${group.gender}_${group.category}.${latestSkuCount > 1000 ? "zip" : "xlsx"}`;
       const blob = await response.blob();
       const summary = `${group.gender} ${group.category} · ${latestRecords.length}모델 · ${latestSkuCount.toLocaleString()} SKU`;
-      // 2026-11-13: 서버가 G:\내 드라이브\상품이미지DB\<카테고리> 폴더에 자동 저장했으면 저장창·다운로드 없이 완료 문구만 보여 준다.
+      // 2026-11-13: 서버가 G:\내 드라이브\★전체제품사진\상품등록자동저장\<카테고리> 폴더에 자동 저장했으면 저장창·다운로드 없이 완료 문구만 보여 준다.
       if (response.headers.get("X-NOIDB-Drive-Saved") === "true") {
-        const driveFolder = decodeURIComponent(response.headers.get("X-NOIDB-Drive-Folder") || `상품이미지DB\\${group.category}`);
+        const driveFolder = decodeURIComponent(response.headers.get("X-NOIDB-Drive-Folder") || `★전체제품사진\\상품등록자동저장\\${group.category}`);
         const savedName = decodeURIComponent(response.headers.get("X-NOIDB-Drive-File-Name") || name);
         setExportMessage(`${summary} 묶음 견적서가 G:\\내 드라이브\\${driveFolder} 에 자동저장되었습니다. (${savedName})`);
         return;
@@ -4252,7 +4252,7 @@ export default function Home() {
             <Field label="제조자명"><input value={labelManufacturerName} onChange={e => setLabelManufacturerName(e.target.value)} /></Field>
             <Field label="수입자명"><input value={labelImporterName} onChange={e => setLabelImporterName(e.target.value)} /></Field>
           </div>
-          <span>{dbHandle ? "라벨만 실행하면 연결된 상품이미지DB/라벨 폴더에 JPG로 저장됩니다." : "저장 폴더가 연결되지 않은 환경에서는 JPG로 다운로드됩니다."}</span>
+          <span>{dbHandle ? "라벨만 실행하면 연결된 상품등록자동저장/라벨 폴더에 JPG로 저장됩니다." : "저장 폴더가 연결되지 않은 환경에서는 JPG로 다운로드됩니다."}</span>
         </div>
         <div className="individualDownloadGrid">
           <button className="secondaryButton" type="button" disabled={Boolean(exportLoading)} onClick={() => { setExportArea("etc"); void downloadQuote(); }}>

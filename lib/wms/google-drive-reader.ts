@@ -123,7 +123,7 @@ export async function listDriveFilesFromEnv(envName: string): Promise<DriveFileI
   return listDriveFolderFiles(folderId);
 }
 
-/** 서비스 계정에 공유된 Drive 범위에서 파일명으로 검색한다. 상품이미지DB의 하위 폴더도 검색 대상이다. */
+/** 서비스 계정에 공유된 Drive 범위에서 파일명으로 검색한다. 상품등록자동저장의 하위 폴더도 검색 대상이다. */
 export async function searchDriveFilesByName(nameFragment: string): Promise<DriveFileInfo[]> {
   const fragment = nameFragment.trim();
   if (!fragment) return [];

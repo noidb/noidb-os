@@ -1408,17 +1408,17 @@ export default function ProductCatalogPage() {
     } finally { setPreparing(""); }
   }
 
-  /** 등록·제품DB 반영이 끝난 신상품 폴더의 사진을 상품이미지DB/카테고리/모델/원본 으로 옮기고 신상등록대기에서 뺀다. */
+  /** 등록·제품DB 반영이 끝난 신상품 폴더의 사진을 상품등록자동저장/카테고리/모델/원본 으로 옮기고 신상등록대기에서 뺀다. */
   async function finishWaiting(folder: { name: string; path: string }) {
     if (finishing) return;
     const models = modelsInFolderName(folder.name);
-    if (!window.confirm(`${folder.name}\n\n이 폴더의 사진을 상품이미지DB의 ${models.join(", ")} 모델 폴더 안 '원본'으로 옮기고, 신상등록대기에서는 지웁니다. 진행할까요?`)) return;
+    if (!window.confirm(`${folder.name}\n\n이 폴더의 사진을 상품등록자동저장의 ${models.join(", ")} 모델 폴더 안 '원본'으로 옮기고, 신상등록대기에서는 지웁니다. 진행할까요?`)) return;
     setFinishing(folder.path);
     setFinishMessages(current => ({ ...current, [folder.path]: "" }));
     try {
       const dbRoot = await loadDirectoryHandle();
-      if (!dbRoot) throw new Error("상품이미지DB 폴더가 이 컴퓨터에 연결되어 있지 않습니다. 메인(상품등록) 화면에서 상품DB 폴더를 먼저 선택해주세요.");
-      if (!(await ensureReadWritePermission(dbRoot))) throw new Error("상품이미지DB 폴더에 쓰기 권한이 필요합니다. 허용을 눌러주세요.");
+      if (!dbRoot) throw new Error("상품등록자동저장 폴더가 이 컴퓨터에 연결되어 있지 않습니다. 메인(상품등록) 화면에서 상품DB 폴더를 먼저 선택해주세요.");
+      if (!(await ensureReadWritePermission(dbRoot))) throw new Error("상품등록자동저장 폴더에 쓰기 권한이 필요합니다. 허용을 눌러주세요.");
       const result = await finishWaitingFolder(folder.path, dbRoot);
       setFolderMessage(`저장완료 · ${folder.name}: ${result.targets.map(target => `${target.folder} ${target.copied}장`).join(" · ")} (신상등록대기에서 정리됨)`);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1861,7 +1861,7 @@ export default function ProductCatalogPage() {
           const models = modelsInFolderName(folder.name);
           const registered = models.length > 0 && models.every(model => items.some(item => clean(item.modelName).toLowerCase() === model || clean(item.modelSku).toLowerCase().startsWith(model)));
           return <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
-            <button type="button" className="softSageButton" disabled={!registered || Boolean(finishing)} onClick={() => void finishWaiting(folder)} title={registered ? "사진을 상품이미지DB 모델 폴더의 원본으로 옮기고 이 목록에서 뺍니다." : "제품DB에 모델이 모두 올라간 뒤에 누를 수 있습니다."} style={{ minHeight: 36, padding: "0 14px", borderRadius: 8, fontWeight: 700, cursor: finishing ? "wait" : registered ? "pointer" : "not-allowed" }}>{finishing === folder.path ? "옮기는 중…" : "등록완료 정리"}</button>
+            <button type="button" className="softSageButton" disabled={!registered || Boolean(finishing)} onClick={() => void finishWaiting(folder)} title={registered ? "사진을 상품등록자동저장 모델 폴더의 원본으로 옮기고 이 목록에서 뺍니다." : "제품DB에 모델이 모두 올라간 뒤에 누를 수 있습니다."} style={{ minHeight: 36, padding: "0 14px", borderRadius: 8, fontWeight: 700, cursor: finishing ? "wait" : registered ? "pointer" : "not-allowed" }}>{finishing === folder.path ? "옮기는 중…" : "등록완료 정리"}</button>
             <span style={{ fontSize: 12, color: registered ? wmsColors.greenDark : wmsColors.muted }}>{registered ? "제품DB 등록됨" : "제품DB에 아직 없음"}</span>
             {finishMessages[folder.path] && <span role="alert" style={{ fontSize: 12, color: wmsColors.warnText, fontWeight: 700 }}>{finishMessages[folder.path]}</span>}
           </div>;

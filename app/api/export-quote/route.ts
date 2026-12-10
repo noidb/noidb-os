@@ -43,10 +43,10 @@ export async function POST(req: NextRequest) {
       const results = [];
       for (const chunk of chunks) results.push(await buildQuoteWorkbook(chunk, options));
       const base = `견적서_${payloads[0].product.gender}_${payloads[0].product.category}_${modelSummary(payloads)}`;
-      // 2026-11-13: 묶음 견적서는 G:\내 드라이브\상품이미지DB\<카테고리> 폴더에 자동 저장한다(탐색기 저장창 없이).
-      const driveFolder = ["상품이미지DB", String(payloads[0].product.category || "").trim()];
+      // 2026-11-13: 묶음 견적서는 G:\내 드라이브\★전체제품사진\상품등록자동저장\<카테고리> 폴더에 자동 저장한다(탐색기 저장창 없이).
+      const driveFolder = ["★전체제품사진", "상품등록자동저장", String(payloads[0].product.category || "").trim()];
       const driveHeaders = async (data: Buffer | Uint8Array, fileName: string, mime: string): Promise<Record<string, string>> => {
-        if (!body.saveToDrive || !driveFolder[1]) return {};
+        if (!body.saveToDrive || !driveFolder[2]) return {};
         return { ...(await generatedDriveSaveHeaders(data, fileName, mime, driveFolder)), "X-NOIDB-Drive-Folder": encodeURIComponent(driveFolder.join("\\")) };
       };
       if (results.length === 1) {

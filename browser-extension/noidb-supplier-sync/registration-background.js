@@ -151,7 +151,7 @@ async function regRun(request, requesterTabId) {
         // 파일을 PC에서 못 찾음 = 사이트에 저장된 상품DB 폴더 경로가 실제와 다름. 이 경로로는 이미지·라벨도 실패하므로 여기서 멈춘다.
         if (/could not be found|NotFound/i.test(qc?.error || "")) {
           await guide("");
-          await say("error", `PC에서 '${folder}' 폴더의 파일을 찾지 못했습니다. 사이트의 상품DB 폴더 경로가 실제와 다릅니다. 쿠팡 창을 닫고, 사이트에서 '폴더 경로 복사'를 눌러 G:\내 드라이브\★전체제품사진\상품이미지DB 를 입력한 뒤 다시 눌러 주세요.`);
+          await say("error", `PC에서 '${folder}' 폴더의 파일을 찾지 못했습니다. 사이트의 상품DB 폴더 경로가 실제와 다릅니다. 쿠팡 창을 닫고, 사이트에서 '폴더 경로 복사'를 눌러 G:\내 드라이브\★전체제품사진\상품등록자동저장 를 입력한 뒤 다시 눌러 주세요.`);
           return;
         }
         if (qc?.ok) {
