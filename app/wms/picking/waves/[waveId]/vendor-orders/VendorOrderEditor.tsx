@@ -1427,7 +1427,7 @@ export default function VendorOrdersPage({ params, sharedSnapshot, historyView =
         </>
       )}
 
-      {(selectedLines.length > 0 || dirty) && !isPreview && !workspaceMoved && <div role="region" aria-label="선택 상품 작업" style={{ position: "fixed", bottom: "max(12px, env(safe-area-inset-bottom))", left: "50%", transform: "translateX(-50%)", width: "calc(100% - 24px)", maxWidth: "620px", boxSizing: "border-box", zIndex: 90, padding: "10px", borderRadius: "12px", background: "#fff", boxShadow: "0 3px 24px #0003", border: `1px solid ${wmsColors.border}` }}>
+      {(selectedLines.length > 0 || dirty) && !isPreview && !workspaceMoved && <div role="region" aria-label="선택 상품 작업" data-bottom-bar style={{ position: "fixed", bottom: "max(12px, env(safe-area-inset-bottom))", left: "50%", transform: "translateX(-50%)", width: "calc(100% - 24px)", maxWidth: "620px", boxSizing: "border-box", zIndex: 90, padding: "10px", borderRadius: "12px", background: "#fff", boxShadow: "0 3px 24px #0003", border: `1px solid ${wmsColors.border}` }}>
         {selectedLines.length > 0 && <div style={{ display: "flex", gap: "8px" }}>
           <button type="button" disabled={saving} onClick={() => setSelectedLineIds(new Set())} style={{ ...wmsSecondaryButton, minHeight: "44px", fontSize: "13px" }}>선택 해제</button>
           <button type="button" disabled={saving} onClick={removeSelectedLines} style={{ ...wmsWarnButton, flex: 1, minHeight: "44px", fontSize: "13px" }}>{saving ? "저장 중..." : `선택한 상품 삭제 (${selectedLines.length})`}</button>

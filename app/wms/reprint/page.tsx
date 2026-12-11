@@ -150,7 +150,7 @@ export default function WmsReprintCenterPage() {
         </article>;
       })}
     </section>
-    <div className="save-bar"><div><strong>선택 {selected.length}종 · 총 {total}장</strong><button type="button" disabled={disabled || !selected.length} onClick={() => void generateSelected()} style={wmsPrimaryButton}>{busy === "save" ? "한 파일 생성 중…" : "선택 바코드 한 파일로 저장"}</button></div></div>
+    <div className="save-bar" data-bottom-bar><div><strong>선택 {selected.length}종 · 총 {total}장</strong><button type="button" disabled={disabled || !selected.length} onClick={() => void generateSelected()} style={wmsPrimaryButton}>{busy === "save" ? "한 파일 생성 중…" : "선택 바코드 한 파일로 저장"}</button></div></div>
     <style jsx>{`
       .collect, form { display:grid;gap:10px }
       .note { margin:6px 0;color:#726b62;font-size:12px;line-height:1.6 }

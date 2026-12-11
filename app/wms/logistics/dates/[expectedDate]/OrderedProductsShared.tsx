@@ -163,7 +163,7 @@ export function PickBar({ expectedDate, picks }: { expectedDate: string; picks: 
   }
   if (!count && !message && !error) return null;
   return (
-    <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 5, background: "#fff", borderTop: "1px solid #e5dace", padding: "10px 12px calc(10px + env(safe-area-inset-bottom))" }}>
+    <div data-bottom-bar style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 5, background: "#fff", borderTop: "1px solid #e5dace", padding: "10px 12px calc(10px + env(safe-area-inset-bottom))" }}>
       <div style={{ maxWidth: WMS_MOBILE_WIDTH, margin: "0 auto" }}>
         {error && <p style={{ margin: "0 0 6px", color: "#b33f35", fontSize: "12px" }}>{error}</p>}
         {message && <p style={{ margin: "0 0 6px", color: wmsColors.greenDark, fontSize: "12px" }}>{message} <a href="/wms/vendor-orders/manage" style={{ color: wmsColors.slateDark, fontWeight: 700 }}>거래처 발주서 열기 →</a></p>}

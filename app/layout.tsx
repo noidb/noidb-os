@@ -2,6 +2,7 @@ import "./globals.css";
 import type { Metadata } from "next";
 import CopyTrim from "./CopyTrim";
 import DriveConnectionBanner from "./DriveConnectionBanner";
+import ScrollTopButton from "./ScrollTopButton";
 
 export const metadata: Metadata = {
   title: "NOID-B OS",
@@ -45,7 +46,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ko">
-      <body><DriveConnectionBanner />{children}<CopyTrim /></body>
+      <body><DriveConnectionBanner />{children}<CopyTrim /><ScrollTopButton /></body>
     </html>
   );
 }
