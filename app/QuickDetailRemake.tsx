@@ -73,6 +73,8 @@ type Props = {
   incomingToken: number;
   /** 2026-11-30 재등록 상품에서 사진선택 때 골라 둔 기존 상세페이지 후보. 있으면 1번 칸에 "기존상세페이지 사용" 버튼이 보인다. */
   preparedDetail?: { name: string; file: File } | null;
+  /** 불러온 기존 상세페이지를 도매꾹 폴더에 모델명_01.jpg … 조각으로만 저장한다(결과 문구를 돌려준다). */
+  onDomeSplitOnly?: (file: File) => Promise<string>;
   onComplete: (result: { dataUrl: string; sections: QuickDetailSection[]; logoApplied?: boolean }) => void;
   /** slotKey가 있으면 그 사진은 목록이 아니라 해당 칸(같은 칸)으로 들어간다. */
   onAddToList: (items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string }>) => void;
@@ -300,7 +302,9 @@ function makeWearLook(style: QuickDetailStyle = "clean"): WearLook {
   };
 }
 
-export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", incomingFile, incomingToken, preparedDetail = null, onComplete, onAddToList, request = null, reviewHostId, poolImages = [], presentImages }: Props) {
+export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, reviewHostId, poolImages = [], presentImages }: Props) {
+  const [domeSplitBusy, setDomeSplitBusy] = useState(false);
+  const [domeSplitMessage, setDomeSplitMessage] = useState("");
   const [pickingPool, setPickingPool] = useState(false);
   /** 이미 5번 목록에 넣은 AI 사진 — "이어서 만들기"를 다시 눌러도 같은 사진이 두 번 들어가지 않게 한다. */
   const alreadyAdded = useRef(new Set<string>());
@@ -1053,6 +1057,16 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         {preparedDetail && (
           <button type="button" className="softPinkButton" style={{ width: "100%", flex: "1 1 0", minHeight: 56, marginBottom: 10, boxSizing: "border-box", fontSize: 16, fontWeight: 900 }} disabled={busy} title={`기존 상세페이지 후보: ${preparedDetail.name}`}
             onClick={() => void startUpload(preparedDetail.file)}>기존상세페이지 사용</button>
+        )}
+        {preparedDetail && onDomeSplitOnly && (
+          <>
+            <button type="button" className="softBeigeButton" style={{ width: "100%", minHeight: 40, marginBottom: 6, boxSizing: "border-box", fontSize: 14, fontWeight: 800 }} disabled={busy || domeSplitBusy}
+              title="불러온 기존 상세페이지를 세로 1200px씩 잘라 모델명_01.jpg, _02.jpg…로 도매꾹 폴더에만 저장합니다. 모델명.jpg·시트·원본 이동은 하지 않습니다."
+              onClick={async () => { setDomeSplitBusy(true); setDomeSplitMessage(""); setDomeSplitMessage(await onDomeSplitOnly(preparedDetail.file)); setDomeSplitBusy(false); }}>
+              {domeSplitBusy ? "분할 저장 중..." : "도매꾹 분할만 저장"}
+            </button>
+            {domeSplitMessage && <p className={domeSplitMessage.startsWith("오류") ? "error" : "detailMessage"} style={{ margin: "0 0 10px", fontSize: 12 }}>{domeSplitMessage}</p>}
+          </>
         )}
         <label className={`${styles.quickUpload} ${dragging ? styles.quickUploadDragging : ""}`} style={{ width: "100%", flex: "1 1 0", minHeight: 56, padding: "6px 8px", gap: 2, boxSizing: "border-box" }} title={sourceName || "클릭해서 선택하거나, 끌어다 놓거나, 마우스를 올리고 Ctrl+V로 붙여넣으세요"}
           tabIndex={0} onMouseEnter={event => event.currentTarget.focus()} onPaste={pasteFile}>

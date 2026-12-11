@@ -24,7 +24,7 @@ import { buildSkuRows, costWithVat, parseNumber, stripWrappingQuotes } from "@/l
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
-import { DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
+import { DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, domeThumbName, makeDomeThumbBlob, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
 import { buildProductDbZip } from "@/lib/product-db/zip";
 import { compressImageDataUrl } from "@/lib/image/compress";
@@ -422,6 +422,10 @@ export default function Home() {
   const [allOptions, setAllOptions] = useState<SlotImage | null>(null);
   const [optionThumbs, setOptionThumbs] = useState<Record<string, SlotImage | null>>({});
   const [variantThumbs, setVariantThumbs] = useState<Record<string, SlotImage | null>>({});
+  /** 도매꾹 썸네일로 지정한 옵션 칸(variant.key). 한 장만, 다시 누르면 해제. */
+  const [domeThumbKey, setDomeThumbKey] = useState<string | null>(null);
+  const [domeQuickMessage, setDomeQuickMessage] = useState("");
+  const [domeQuickBusy, setDomeQuickBusy] = useState(false);
   const variantUploadRevision = useRef<Record<string, number>>({});
   const [extra01, setExtra01] = useState<SlotImage | null>(null);
   const [extra02, setExtra02] = useState<SlotImage | null>(null);
@@ -1558,6 +1562,49 @@ export default function Home() {
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") return;
       setStatus(`오류: ${e instanceof Error ? e.message : "폴더 열기 실패"}`);
+    }
+  };
+
+  /** 도매꾹 단독 저장용: 상품등록자동저장\\카테고리\\모델명 폴더를 찾거나 만든다(버튼을 누른 직후 맨 처음 불러야 권한 창이 열린다). */
+  const getDomeModelDir = async (): Promise<ModelDirResult> => {
+    if (!model.trim()) throw new Error("모델명을 먼저 입력해주세요.");
+    if (!dbHandle) throw new Error("먼저 상품등록자동저장 폴더를 선택해주세요.");
+    if (!(await ensureReadWritePermission(dbHandle))) throw new Error("상품등록자동저장 폴더 쓰기 권한이 필요합니다.");
+    const dbRoot = await resolveProductDbRoot(dbHandle);
+    if (dbRoot.name !== PRODUCT_DB_FOLDER_NAME) throw new Error(`저장 폴더가 '${PRODUCT_DB_FOLDER_NAME}'가 아닙니다(현재 ${dbRoot.name}). '저장 폴더 바꾸기'에서 ★전체제품사진 안의 ${PRODUCT_DB_FOLDER_NAME} 폴더를 골라주세요.`);
+    const dbModel = await ensureDbModelDir(dbRoot, model.trim(), product.category);
+    if (!dbModel) throw new Error("카테고리를 먼저 선택해주세요(모델 폴더를 만들 수 없습니다).");
+    return dbModel;
+  };
+
+  /** 도매꾹 썸네일만 저장: 지정한 옵션 사진 → 모델명\\도매꾹\\모델명_썸네일.jpg. 시트 저장·원본 이동 없음. */
+  const saveDomeThumbOnly = async () => {
+    if (domeQuickBusy) return;
+    setDomeQuickBusy(true);
+    try {
+      const dbModel = await getDomeModelDir();
+      const slot = domeThumbKey ? activeVariantThumbs[domeThumbKey] : null;
+      if (!slot?.dataUrl) throw new Error("먼저 옵션 썸네일 카드에서 '도매꾹 썸네일로 지정'을 눌러 한 장을 골라주세요.");
+      const blob = await makeDomeThumbBlob(slot.dataUrl);
+      const savedAt = await writeModelFiles(dbModel, DOMEGGOOK_SUBFOLDER_NAME, [{ name: domeThumbName(model.trim()), blob }]);
+      setDomeQuickMessage(`도매꾹 썸네일 저장 완료 → ${savedAt}\\${domeThumbName(model.trim())} (다른 파일·시트는 건드리지 않음)`);
+    } catch (e) {
+      setDomeQuickMessage(`오류: ${e instanceof Error ? e.message : "도매꾹 썸네일 저장 실패"}`);
+    } finally {
+      setDomeQuickBusy(false);
+    }
+  };
+
+  /** 도매꾹 분할만 저장: 불러온 기존 상세페이지를 모델명_01.jpg … 조각으로만 도매꾹 폴더에 저장한다. 모델명.jpg·시트·원본 이동 없음. */
+  const saveDomeSplitOnly = async (file: File): Promise<string> => {
+    try {
+      const dbModel = await getDomeModelDir();
+      const pieces = await splitDetailImage(file, model.trim());
+      const savedAt = await writeModelFiles(dbModel, DOMEGGOOK_SUBFOLDER_NAME, pieces);
+      const removed = await removeStaleDetailPieces(dbModel, DOMEGGOOK_SUBFOLDER_NAME, model.trim(), pieces.length);
+      return `분할 저장 완료: ${pieces.length}조각(${pieces[0]?.name} ~ ${pieces[pieces.length - 1]?.name}) → ${savedAt}` + (removed.length ? ` · 줄어든 예전 조각 삭제: ${removed.join(", ")}` : "");
+    } catch (e) {
+      return `오류: ${e instanceof Error ? e.message : "분할 저장 실패"}`;
     }
   };
 
@@ -3026,10 +3073,12 @@ export default function Home() {
         pieces = await splitDetailImage(detailFile.blob, model.trim());
         splitNote = `상세 분할 ${pieces.length}조각(${pieces.map(piece => piece.name).join(", ")})`;
       }
-      const savedAt = await writeModelFiles(dbModel, DOMEGGOOK_SUBFOLDER_NAME, [...files.map(file => ({ name: file.filename, blob: file.blob })), ...pieces]);
+      const domeThumbSlot = domeThumbKey ? activeVariantThumbs[domeThumbKey] : null;
+      const domeThumbFile = domeThumbSlot?.dataUrl ? [{ name: domeThumbName(model.trim()), blob: await makeDomeThumbBlob(domeThumbSlot.dataUrl) }] : [];
+      const savedAt = await writeModelFiles(dbModel, DOMEGGOOK_SUBFOLDER_NAME, [...files.map(file => ({ name: file.filename, blob: file.blob })), ...pieces, ...domeThumbFile]);
       const removedStale = pieces.length ? await removeStaleDetailPieces(dbModel, DOMEGGOOK_SUBFOLDER_NAME, model.trim(), pieces.length) : [];
-      setDbSavedFiles([...files.map(file => file.filename), ...pieces.map(piece => piece.name)]);
-      const base = `${sync.message} · 파일 ${files.length}개 + ${splitNote} 저장 → ${savedAt}\\ (견적서 제외)` + (removedStale.length ? ` · 줄어든 예전 조각 삭제: ${removedStale.join(", ")}` : "");
+      setDbSavedFiles([...files.map(file => file.filename), ...pieces.map(piece => piece.name), ...domeThumbFile.map(item => item.name)]);
+      const base = `${sync.message} · 파일 ${files.length}개 + ${splitNote}${domeThumbFile.length ? ` + 도매꾹 썸네일(${domeThumbFile[0].name})` : ""} 저장 → ${savedAt}\\ (견적서 제외)` + (removedStale.length ? ` · 줄어든 예전 조각 삭제: ${removedStale.join(", ")}` : "");
       if (!scan.items.length) {
         setDomeMoveLog(scan.review.map(line => `확인 필요(옮기지 않음): ${line}`));
         setBatchStatus(`${base} · 이동할 기존 원본 파일을 찾지 못했습니다(01·02·예전 폴더에 ${model.trim()} 없음). 원본은 아무것도 옮기지 않았습니다.` + (scan.review.length ? ` 확인 필요 ${scan.review.length}건은 아래 목록을 보세요.` : ""));
@@ -4014,9 +4063,11 @@ export default function Home() {
               onClick={() => { setExportArea("images"); void downloadProductImagesOnly(); }}>
               {exportLoading === "images" ? "이미지 묶는 중..." : "썸네일 + 추가이미지만 다운로드"}
             </button>
+            <button className="pillButtonBeige" type="button" disabled={domeQuickBusy} onClick={() => void saveDomeThumbOnly()} title="'도매꾹 썸네일로 지정'한 사진 한 장만 모델명 폴더의 도매꾹 폴더에 모델명_썸네일.jpg로 저장합니다. 시트 저장·원본 이동은 하지 않습니다.">{domeQuickBusy ? "저장 중..." : "도매꾹 썸네일만 저장"}</button>
             <button className="resetImagesButton" type="button" onClick={resetCoupangImages} title="5번의 사진 목록과 모든 칸의 사진을 비웁니다.">이미지 초기화</button>
           </div>
         </div>
+        {domeQuickMessage && <p className={domeQuickMessage.startsWith("오류") ? "error" : "detailMessage"}>{domeQuickMessage}</p>}
         {exportArea === "images" && exportMessage && <p className={exportMessage.startsWith("오류") ? "error" : "detailMessage"}>{exportMessage}</p>}
         <div className="multiUpload imagePoolUpload" onClick={() => void openUploadPoolPicker()}
           onDragOver={e => e.preventDefault()}
@@ -4106,6 +4157,7 @@ export default function Home() {
               title={`${variant.label} 썸네일`}
               filename={`${model || "모델명"}${variant.thumbFile}`}
               value={activeVariantThumbs[variant.key] || null}
+              domeThumb={{ selected: domeThumbKey === variant.key, onToggle: () => setDomeThumbKey(prev => prev === variant.key ? null : variant.key) }}
               onChange={slot => void setOptionThumbCovered(variant.key, slot)}
               onPoolDrop={index => assignPoolItem(index, `opt:${variant.key}`)}
               onReturnToPool={returnToPool}
@@ -4208,6 +4260,7 @@ export default function Home() {
             incomingFile={incomingDetailFile}
             incomingToken={incomingDetailToken}
             preparedDetail={preparedDetail}
+            onDomeSplitOnly={saveDomeSplitOnly}
             onComplete={({ dataUrl, logoApplied }) => {
               setDetailPreview(dataUrl);
               setLogoAppliedPreview(logoApplied ? dataUrl : "");
@@ -5165,6 +5218,7 @@ function ImageSlot({
   coverSquare = false,
   pickOnClick = true,
   detailOnly = false,
+  domeThumb,
 }: {
   slotKey: string;
   title: string;
@@ -5188,6 +5242,8 @@ function ImageSlot({
   pickOnClick?: boolean;
   /** 상세페이지 전용 칸(쿠팡 추가이미지 9장을 넘는 칸). 파일로 저장하지 않는다. */
   detailOnly?: boolean;
+  /** 옵션 썸네일 칸 전용: 도매꾹 썸네일로 지정/해제 버튼. */
+  domeThumb?: { selected: boolean; onToggle: () => void };
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -5320,6 +5376,7 @@ function ImageSlot({
         {value && aiEdit && <label className="slotAiCheck" title="체크한 칸을 아래 '체크한 칸 AI 편집'으로 한꺼번에 편집합니다."><input type="checkbox" checked={aiEdit.checked} onChange={aiEdit.onToggle} /> AI 선택</label>}
         {value && aiEdit && <button type="button" className="softSageButton" onClick={aiEdit.onEdit} title="이 칸의 사진을 아래 AI 사진편집에 담습니다. 분위기·컬러를 고르고 3번 버튼을 눌러야 편집이 시작됩니다(AI 사용량 1장).">AI 편집</button>}
         {value && <button type="button" className={value.locked ? "secondaryButton" : "green"} onClick={() => onChange({ ...value, locked: !value.locked })}>{value.locked ? "수정" : "저장"}</button>}
+        {value && domeThumb && <button type="button" className={domeThumb.selected ? "softSageButton" : "softBeigeButton"} onClick={domeThumb.onToggle} title="도매꾹 썸네일로 쓸 사진을 한 장 지정합니다. 다시 누르면 해제됩니다. 도매꾹용 저장 때 모델명_썸네일.jpg로 저장됩니다.">{domeThumb.selected ? "✓ 도매꾹 썸네일" : "도매꾹 썸네일로 지정"}</button>}
         {value && onCopy && <button type="button" onClick={onCopy} title="같은 사진을 다음 빈 칸에 복사합니다. 복사본은 확대·위치를 따로 조절할 수 있습니다. (칸 위에서 Ctrl+C → 다른 칸 위에서 Ctrl+V도 됩니다)">복사</button>}
         {value && <button type="button" className="removeButton" onClick={() => { pendingFileRevision.current += 1; onReturnToPool?.(value); onChange(null); }} title="칸에서 빼서 위쪽 이미지 목록으로 되돌립니다.">삭제</button>}
         {onRemoveSlot && <button type="button" className="removeButton" onClick={onRemoveSlot}>칸 삭제</button>}

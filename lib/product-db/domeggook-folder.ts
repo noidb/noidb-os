@@ -434,3 +434,33 @@ export async function removeStaleDetailPieces(model: ModelDirResult, subfolder: 
   for (const name of stale) await dir.removeEntry(name).catch(() => undefined);
   return stale;
 }
+
+/** 도매꾹 썸네일 파일 이름: 모델명_썸네일.jpg */
+export function domeThumbName(model: string) {
+  return `${model}_썸네일.jpg`;
+}
+
+/** 사진을 정사각형(최소 1000×1000, 더 크면 그 크기 유지)으로 만들고 남는 여백은 흰색으로 채운다. 사진은 잘리지 않는다. JPEG 95. */
+export async function makeDomeThumbBlob(dataUrl: string): Promise<Blob> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error("썸네일 사진을 읽지 못했습니다."));
+    el.src = dataUrl;
+  });
+  const side = Math.max(1000, img.naturalWidth, img.naturalHeight);
+  const canvas = document.createElement("canvas");
+  canvas.width = side;
+  canvas.height = side;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("캔버스를 만들 수 없습니다.");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, side, side);
+  const scale = Math.min(side / img.naturalWidth, side / img.naturalHeight);
+  const w = Math.round(img.naturalWidth * scale);
+  const h = Math.round(img.naturalHeight * scale);
+  ctx.drawImage(img, Math.round((side - w) / 2), Math.round((side - h) / 2), w, h);
+  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", DETAIL_SPLIT_QUALITY));
+  if (!blob) throw new Error("썸네일 만들기 실패");
+  return blob;
+}
