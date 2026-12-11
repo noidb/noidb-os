@@ -43,6 +43,45 @@ async function describeWearPose(dataUrl: string, apiKey: string): Promise<{ face
   }
 }
 
+/** 귀 노출 지시를 넣어도 되는 상품인지: 카테고리가 비었거나(옛 동작) 귀걸이·이어커프 등 귀에 다는 상품일 때만 true. */
+function isEarProduct(category: unknown) {
+  const value = String(category || "").trim();
+  if (!value) return true;
+  return /귀걸이|이어링|이어커프|피어싱|earring|ear\s*cuff/i.test(value);
+}
+
+/**
+ * 2026-12-11 편집 결과 점검(저렴한 모델, 사진 1장당 편집의 약 1%): 워터마크가 남았는지, 상품 모양이 원본과 달라졌는지 본다.
+ * 읽기에 실패하면 빈 목록(경고 없음)이라 편집 자체에는 영향이 없다.
+ */
+async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey: string): Promise<string[]> {
+  try {
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-4.1-mini",
+        max_output_tokens: 40,
+        input: [{ role: "user", content: [
+          { type: "input_text", text: "Image 1 is the ORIGINAL product photo and image 2 is its AI-edited version. Answer exactly two lines. Line 1: WATERMARK: yes if image 2 still shows any visible trace of an overlaid watermark, faint large letters, shop name or logo text that is not physically part of the product, otherwise WATERMARK: no. Line 2: PRODUCT: changed if the product itself (hat, jewelry or other item for sale) clearly differs in shape, brim or edge line, size, color, pattern or design between image 1 and image 2, otherwise PRODUCT: same." },
+          { type: "input_image", image_url: originalUrl, detail: "low" },
+          { type: "input_image", image_url: editedUrl, detail: "low" },
+        ] }],
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) return [];
+    const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
+    const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n") || "";
+    const warnings: string[] = [];
+    if (/WATERMARK:\s*yes/i.test(text)) warnings.push("워터마크 흔적이 남은 것 같습니다");
+    if (/PRODUCT:\s*changed/i.test(text)) warnings.push("상품 모양이 원본과 달라진 것 같습니다");
+    return warnings;
+  } catch {
+    return [];
+  }
+}
+
 function promptFor(body: Record<string, unknown>) {
   const kind = String(body.kind || "");
   if (kind === "quick-detail") {
@@ -62,7 +101,13 @@ function promptFor(body: Record<string, unknown>) {
       ? `the requested ${metalName}`
       : "the same metal color as in the input (rose gold stays rose gold, yellow gold stays gold, silver stays silver)";
     const toneRule = `\n\nSHADOW AND METAL EVENNESS: gently lift small dark patches, muddy shadows and dull dark spots on the jewelry itself so every part looks bright, clean and evenly lit. Where strong glare or reflection washes out a metal edge, rim or bezel so its color is hard to see, restore that edge so it reads as one continuous, even metal color along the whole outline, using ${edgeColorText}. Do not change the jewelry's shape, size, proportions or details, and keep every non-metal part (enamel, stone, pearl, shell, epoxy) in exactly its own color. Do not blur, and do not make the image look washed out or flat: keep natural highlights and a little depth.\n\nSURFACE CLEANUP AND SHARPNESS: remove small specks, dust, dots, scratches and blotchy marks on the enamel, stone, resin and other colored surfaces of the jewelry so each surface looks smooth, clean and evenly colored, while keeping that surface's exact original color (do not shift its hue or saturation). Make the whole jewelry crisp and sharp: clear, well-defined edges where the metal meets the colored surface and where the jewelry meets the background, fine detail preserved, with no blur, haze, soft focus or noise. Never invent new details, patterns or engravings that are not in the input.\n\nCOLOR AND SHINE FIDELITY: keep the metal's hue, saturation and brightness as close to the input as possible. Never shift it toward orange, yellow, red or pink: rose gold must stay a soft pinkish copper tone and must not turn orange, yellow gold must stay gold, silver must stay a cool white-gray. Keep the metal's natural specular highlights, reflections and glossy sheen visible with gentle contrast; do not flatten them into a dull, matte or plastic-looking surface.${metalName ? "" : "\n\nPRODUCT COLOR AND BRIGHTNESS LOCK (highest priority for the product itself): the product (the jewelry, and also any hat, cap, bag, scarf, glove or other accessory it is shown with) must keep EXACTLY the same color, lightness and darkness as in the input photo. A gray item stays the same gray with the same lightness: never lighten, whiten, wash out, fade or brighten it, and never make it paler or more silver than in the input; a dark item stays equally dark. The \"bright, airy\" look and the bright studio direction apply ONLY to the background, skin and the model's clothing, never to the product itself. Keep the product's own shading, folds, fabric texture and contrast; do not flatten or over-expose it."}`;
-    const shared = `The single input image is the exact photograph to edit. Leave any letters, words, logos or graphics that appear on the photograph exactly as they are: do not erase, blur, cover or paint over them, and never create white patches, blank areas, borders or empty margins where they were. The output must contain the same exact jewelry—not a similar or redesigned item.`;
+    // 2026-12-11 상품 형태 최우선 잠금 + 워터마크 완전 제거. 귀 노출 지시는 귀걸이일 때만 쓴다(모자·헤어악세서리 등은 귀를 가려도 그대로 둔다).
+    const earProduct = isEarProduct(body.category);
+    const shared = `ABSOLUTE TOP PRIORITY RULE (it overrides every other instruction below): the PRODUCT shown in the photograph (jewelry, hat, cap, hair accessory, bag, scarf or any other item for sale) is a rigid, unchangeable object. Never change its shape, silhouette, brim or edge lines, length, size, proportions, position, how it sits on the body, color, material texture, pattern, stitching, hardware, printed or engraved lettering, or logo that is physically part of the product. Never redesign, straighten, lift, shorten, reshape, add or remove any part of it. If the product covers the ears, hair, neck or any body part, it must keep covering them exactly as in the input: never expose an ear or move the product to show anything. It is always better for the output to hide an ear than to alter the product in any way.
+
+WATERMARK REMOVAL (mandatory): any watermark, shop name or brand overlay that was added on top of the photograph (for example large semi-transparent letters such as "NOID-B", "O-B" or "N", copyright marks, corner logos, text overlays, stamps) is NOT part of the product and must be removed completely, even where it lies across the product, the model or the background. Leave no ghost, faint outline, lighter or darker patch, blur or smudge of it. Rebuild the area underneath naturally so it continues the surrounding fabric texture, skin, hair, wall, fur or backdrop seamlessly, and never create white patches, blank areas, borders or empty margins where it was. Only letters, logos or engravings that are physically printed, sewn, stamped or engraved on the product itself stay exactly as they are.
+
+The single input image is the exact photograph to edit. The output must contain the same exact product, not a similar or redesigned item.`;
     if (sectionKind === "wear") {
     const look = (body.look || null) as { skin?: string; eyes?: string; hair?: string; hairstyle?: string; clothing?: string; garment?: string; background?: string } | null;
     const hasLookReference = body.hasLookReference === true;
@@ -95,11 +140,11 @@ function promptFor(body: Record<string, unknown>) {
         : look?.clothing ? `clothing: color exactly ${look.clothing}, redrawn as ${garmentDesign}. The garment of the input photo (its ruffles, frills, straps, collar, sleeves, pattern and texture) must NOT be kept: draw a clearly different garment. The neckline must sit at about the same height as in the input so the jewelry stays fully visible and unobstructed` : "clothing: a clearly different garment design and color (the neckline must sit at about the same height as in the input so the jewelry stays fully visible)";
     // 사용자가 직접 적은 요청은 계절 선택·기본 옷 규칙보다 우선한다(착용 사진에 처음 만드는 경우만. 기준 사진이 있으면 기준 옷을 따른다).
     const clothingFinal = outfitNote && !hasLookReference
-      ? `clothing: exactly as the user requested: "${outfitNote}"${seasonGarment ? `, in a style fitting ${seasonGarment}` : ""}. The garment of the input photo must NOT be kept: draw this clothing instead. Keep the model's neck and ear area unobstructed so the jewelry stays fully visible, and never let the clothing, scarf or hair cover the jewelry`
+      ? `clothing: exactly as the user requested: "${outfitNote}"${seasonGarment ? `, in a style fitting ${seasonGarment}` : ""}. The garment of the input photo must NOT be kept: draw this clothing instead. ${earProduct ? "Keep the model's neck and ear area unobstructed so the jewelry stays fully visible, and never let the clothing, scarf or hair cover the jewelry" : "Never let the clothing, scarf or hair cover the product, and never change the product to make room for the clothing"}`
       : clothingLine;
     const hairstyleLine = hasLookReference
-      ? "hairstyle design: IDENTICAL to the SECOND input image (same length, parting side, fringe shape, texture and volume), adapted naturally to the head angle of the first image, never covering the jewelry; tuck the hair behind the ear on any side where an earring is worn so the ear and the earring are fully visible. The hairstyle of the first input image must NOT be kept. Never add hair that is not there: no ponytails, buns, bangs or strands falling on the neck, shoulders or ears unless they exist in the SECOND image"
-      : `hairstyle design: restyle ONLY the hair that already exists in the input, within the same head position and never covering the jewelry, into this clearly different style: ${look?.hairstyle || "a different parting side, fringe shape, texture and volume"}. Keep the same hair length and roughly the same amount of hair: short hair stays short, long hair stays long. Tuck the hair behind the ear on any side where an earring is worn so the ear and the earring are fully visible and never covered by hair. Never add hair that is not there: no longer hair, extensions, ponytails, buns, bangs or strands falling on the neck, shoulders or ears`;
+      ? `hairstyle design: IDENTICAL to the SECOND input image (same length, parting side, fringe shape, texture and volume), adapted naturally to the head angle of the first image, never covering the jewelry; ${earProduct ? "tuck the hair behind the ear on any side where an earring is worn so the ear and the earring are fully visible. " : "do not move hair or change anything to expose the ears; the product stays exactly as it is. "}The hairstyle of the first input image must NOT be kept. Never add hair that is not there: no ponytails, buns, bangs or strands falling on the neck, shoulders or ears unless they exist in the SECOND image`
+      : `hairstyle design: restyle ONLY the hair that already exists in the input, within the same head position and never covering the jewelry, into this clearly different style: ${look?.hairstyle || "a different parting side, fringe shape, texture and volume"}. Keep the same hair length and roughly the same amount of hair: short hair stays short, long hair stays long. ${earProduct ? "Tuck the hair behind the ear on any side where an earring is worn so the ear and the earring are fully visible and never covered by hair. " : "Never move the product or reshape it to expose the ears. "}Never add hair that is not there: no longer hair, extensions, ponytails, buns, bangs or strands falling on the neck, shoulders or ears`;
     const backgroundLine = isClean
       ? "background color: bright pure white (#FFFFFF), clean and even, with no beige, pink, cream or gray tint. Only if the white clothing and the white background would be hard to tell apart, change the background alone to a very light, bright beige or light gray so the garment edge stays readable; the skin must still look bright and neutral, never darkened by that background"
       : look?.background ? `background color: exactly ${look.background}, keeping the same soft studio feel and depth` : "background color: a clearly different background color and tone, keeping the same soft studio feel and depth";
@@ -126,7 +171,7 @@ ${isClean
     : "Both the clothing color and the background color must ALWAYS be very light, pale, low-saturation colors chosen only from this palette: light beige, pale pink, light gray, cream, ivory, white, pale mint. Never use dark, deep, saturated, vivid or strongly colored clothing or backgrounds, and never black, brown, camel, navy or red."}
 Keep exactly the same gender and age range as the input. If the model is a man, he must stay clearly a man: masculine face and jawline, masculine short men's hairstyle if the hair is short, no makeup, no feminine styling. Never turn a man into a woman or a woman into a man. Keep realistic pores, natural professional retouching and correct anatomy; do not reshape the body, hands, fingers or ears.
 
-Lock the jewelry and copy it from the input as a rigid, unchangeable object: exact design, silhouette, real-world scale, position and orientation on the body. Reproduce with pixel-level fidelity the thickness and width of every hoop, band or bar and its flat or rounded cross-section, the exact size ratio between each part, the exact shape, size and cut of every stone, and every engraved letter, initial, motif or pattern (for example an "H" shape inside or beside a stone) with the same lines and orientation. Keep the same metal color, finish and highlights. Do not thin, thicken, shrink, enlarge, blur, simplify, restyle or redraw any part. Never replace, add or remove any jewelry. The jewelry must stay clearly visible and unobstructed.
+Lock the product (jewelry, hat or any item for sale) and copy it from the input as a rigid, unchangeable object: exact design, silhouette, real-world scale, position and orientation on the body. Reproduce with pixel-level fidelity the thickness and width of every hoop, band or bar and its flat or rounded cross-section, the exact size ratio between each part, the exact shape, size and cut of every stone, and every engraved letter, initial, motif or pattern (for example an "H" shape inside or beside a stone) with the same lines and orientation. Keep the same metal color, finish and highlights. Do not thin, thicken, shrink, enlarge, blur, simplify, restyle or redraw any part. Never replace, add or remove any product. The product must stay clearly visible and unobstructed.
 
 Fill the complete square with no embedded white border, frame, panel or letterboxing.
 
@@ -203,7 +248,9 @@ export async function POST(request: NextRequest) {
     if (!response.ok) return NextResponse.json({ error: "이미지를 만들지 못했습니다. 완성된 다른 이미지는 그대로 보관됩니다." }, { status: response.status });
     const encoded = data.data?.[0]?.b64_json;
     if (!encoded) throw new Error("생성된 이미지가 없습니다.");
-    return NextResponse.json({ imageDataUrl: `data:image/jpeg;base64,${encoded}`, usage: data.usage || null });
+    const imageDataUrl = `data:image/jpeg;base64,${encoded}`;
+    const warnings = kind === "quick-detail" && references[0]?.dataUrl ? await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey) : [];
+    return NextResponse.json({ imageDataUrl, usage: data.usage || null, warnings });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "이미지 생성 중 문제가 생겼습니다." }, { status: 500 });
   }

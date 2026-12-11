@@ -67,6 +67,8 @@ type Props = {
   headerUrl: string;
   footerUrl: string;
   modelName: string;
+  /** 상품 카테고리(귀걸이일 때만 AI에 귀 노출 지시를 넣는다). */
+  category?: string;
   incomingFile: File | null;
   incomingToken: number;
   /** 2026-11-30 재등록 상품에서 사진선택 때 골라 둔 기존 상세페이지 후보. 있으면 1번 칸에 "기존상세페이지 사용" 버튼이 보인다. */
@@ -296,7 +298,7 @@ function makeWearLook(style: QuickDetailStyle = "clean"): WearLook {
   };
 }
 
-export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, incomingFile, incomingToken, preparedDetail = null, onComplete, onAddToList, request = null, reviewHostId, poolImages = [] }: Props) {
+export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", incomingFile, incomingToken, preparedDetail = null, onComplete, onAddToList, request = null, reviewHostId, poolImages = [] }: Props) {
   const [pickingPool, setPickingPool] = useState(false);
   /** 이미 5번 목록에 넣은 AI 사진 — "이어서 만들기"를 다시 눌러도 같은 사진이 두 번 들어가지 않게 한다. */
   const alreadyAdded = useRef(new Set<string>());
@@ -745,6 +747,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
     setMessage("제품컷·착용컷 구분을 바꿨습니다. 이 사진은 새 구분에 맞춰 편집합니다.");
   }
 
+  const editWarningsRef = useRef<string[]>([]);
+
   async function editSection(section: QuickDetailSection, lookAnchor?: QuickDetailSection, signal?: AbortSignal) {
     const isWear = section.kind === "wear";
     if (isWear && !wearLookRef.current) wearLookRef.current = makeWearLook(style);
@@ -755,12 +759,12 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
     const response = await fetch("/api/image-generator/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), references }),
+      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), category, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), references }),
       signal,
     });
     // 서버가 JSON이 아닌 글자(용량 초과·시간 초과 등)를 돌려줘도 알아보기 쉬운 안내가 나오게 한다.
     const raw = await response.text();
-    let data: { imageDataUrl?: string; error?: string } = {};
+    let data: { imageDataUrl?: string; error?: string; warnings?: string[] } = {};
     try { data = JSON.parse(raw) as typeof data; } catch { /* JSON이 아닌 응답 */ }
     if (!response.ok || !data.imageDataUrl) {
       if (data.error) throw new Error(data.error);
@@ -768,6 +772,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
       if (response.status === 504 || response.status === 408 || /timeout|timed out/i.test(raw)) throw new Error("AI 편집 시간이 오래 걸려 서버가 중단했습니다. 잠시 후 다시 눌러주세요.");
       throw new Error(`서버 응답이 올바르지 않습니다(${response.status}). 잠시 후 다시 눌러주세요.`);
     }
+    if (data.warnings?.length) editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: ${data.warnings.join(", ")}`);
     // '밝은 주얼리 화이트'일 때만 결과 사진을 살짝 밝게·색 쏠림 없이 보정한다(고급 아이보리·모던 그레이는 그대로).
     return { ...section, dataUrl: style === "clean" ? await brightenWhiteBalance(data.imageDataUrl) : data.imageDataUrl };
   }
@@ -779,6 +784,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
     setEditing(true);
     stopRef.current = false;
     setStopping(false);
+    editWarningsRef.current = [];
     const controller = new AbortController();
     abortRef.current = controller;
     setResult(null);
@@ -851,6 +857,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, inc
           ? `AI 편집이 끝났습니다. 편집한 사진을 해당 칸에 넣었습니다(원래 사진은 사진 목록으로 되돌렸습니다). 제품 모양을 꼭 확인해주세요.`
           : `AI 편집 사진 ${newlyEdited.length}장을 5번 쿠팡 등록이미지 목록에 넣었습니다. 제품 모양을 꼭 확인한 뒤 썸네일·추가이미지 칸으로 끌어 넣어주세요.`
         : "새로 넣을 AI 편집 사진이 없습니다. 이미 5번 목록에 넣었습니다.");
+      if (editWarningsRef.current.length) setMessage(current => `${current} ⚠ 확인 필요: ${editWarningsRef.current.join(" / ")}. 위 비교 보기로 꼭 확인하고, 이상하면 그 사진만 다시 만들어 주세요.`);
     } catch (error) {
       if (stopRef.current) {
         const done = byId.size;

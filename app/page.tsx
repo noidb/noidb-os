@@ -4050,6 +4050,7 @@ export default function Home() {
             headerUrl={detailHeader?.dataUrl || DEFAULT_DETAIL_HEADER}
             footerUrl={detailFooter?.dataUrl || ""}
             modelName={model}
+            category={product.category}
             poolImages={quickRemakePool}
             incomingFile={incomingDetailFile}
             incomingToken={incomingDetailToken}
