@@ -4,6 +4,7 @@ import { readLastView, saveLastView } from "@/lib/wms/last-view-cache";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { wmsColors } from "@/lib/wms/ui-tokens";
+import { categoryNames, normalizeProductOptions } from "@/lib/product-options/defaults";
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { resolveDisplayNameAndOption } from "@/lib/wms/display-name";
 import type { ProductCatalogItem } from "@/lib/wms/product-catalog";
@@ -241,6 +242,22 @@ function stageOf(group: ModelGroup, wimsRows: WimsRegistrationRow[]): StagedGrou
 
 const ROCKET_CATEGORIES = ["귀걸이", "목걸이", "반지", "팔찌", "발찌", "피어싱", "기타"];
 
+/** 2026-12-11 카테고리 칸은 '카테고리 목록 관리'에 저장된 목록(머플러 등 새 카테고리 포함)을 보여 준다. 카드마다 다시 받지 않게 한 번만 읽는다. 못 읽으면 위 기본 목록. */
+let rocketCategoryRequest: Promise<string[]> | null = null;
+function useRocketCategories(current: string): string[] {
+  const [names, setNames] = useState<string[]>(ROCKET_CATEGORIES);
+  useEffect(() => {
+    let active = true;
+    rocketCategoryRequest ??= fetch("/api/product-options", { cache: "no-store" })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => data?.config ? categoryNames(normalizeProductOptions(data.config)) : [])
+      .catch(() => { rocketCategoryRequest = null; return []; });
+    void rocketCategoryRequest.then(list => { if (active && list.length) setNames([...new Set([...list, "기타"])]); });
+    return () => { active = false; };
+  }, []);
+  return current && !names.includes(current) ? [...names, current] : names;
+}
+
 /** 로켓 미등록 상품의 모델명·카테고리·성별을 직접 넣거나 고친다. 저장하면 회사·집·모바일 어디서나 같은 값으로 연결된다. */
 function RocketModelEditor({ items, onSaved, compact }: { items: RocketPendingItem[]; onSaved: () => void; compact?: boolean }) {
   const first = items[0];
@@ -248,6 +265,7 @@ function RocketModelEditor({ items, onSaved, compact }: { items: RocketPendingIt
   const [modelName, setModelName] = useState(first?.modelName || "");
   const [category, setCategory] = useState(first?.category || "");
   const [gender, setGender] = useState(first?.gender || "여성");
+  const categoryOptions = useRocketCategories(category);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const edited = items.some(item => item.modelSource === "직접 입력");
@@ -269,7 +287,7 @@ function RocketModelEditor({ items, onSaved, compact }: { items: RocketPendingIt
   if (!open) return <button type="button" onClick={() => setOpen(true)} style={button("beige")}>모델명·DB 수정</button>;
   return <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
     <input value={modelName} onChange={event => setModelName(event.target.value)} placeholder="모델명 (예: we00130)" aria-label="모델명" style={{ ...field, width: 150 }} />
-    <select value={category} onChange={event => setCategory(event.target.value)} aria-label="카테고리" style={field}><option value="">카테고리</option>{ROCKET_CATEGORIES.map(value => <option key={value}>{value}</option>)}</select>
+    <select value={category} onChange={event => setCategory(event.target.value)} aria-label="카테고리" style={field}><option value="">카테고리</option>{categoryOptions.map(value => <option key={value}>{value}</option>)}</select>
     <select value={gender} onChange={event => setGender(event.target.value)} aria-label="성별" style={field}><option>여성</option><option>남성</option><option>공용</option></select>
     <button type="button" disabled={saving || !modelName.trim()} onClick={() => void send({ modelName, category, gender })} style={button("sage")}>{saving ? "저장 중…" : "저장"}</button>
     {edited && <button type="button" disabled={saving} onClick={() => void send({ reset: true })} title="직접 넣은 값을 지우고 Wing에서 이은 원래 값으로 되돌립니다." style={button("beige")}>원래대로</button>}
