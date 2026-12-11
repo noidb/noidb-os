@@ -147,13 +147,14 @@ export async function POST(req: NextRequest) {
     // 2026-12-08 도매꾹용: 제품DB가 아니라 '재고과다' 탭에 저장한다. 시트 머리글 이름으로 열을 맞추므로 숨은 열도 채워진다.
     // 견적서(quoteRecord)는 보내지 않는다. 같은 모델SKU 행이 있으면 Apps Script가 그 행을 덮어쓴다.
     if (raw.syncMode === "overstock") {
-      const wholesalePrice = String((payload.product as { wholesalePrice?: string }).wholesalePrice ?? "").trim() || "1:5000, 10:4000, 50:3000, 100:2000";
+      const wholesalePrice = String((payload.product as { wholesalePrice?: string }).wholesalePrice ?? "").trim() || "5:3500, 50:3000, 100:2500";
+      const domemaePrice = String((payload.product as { domemaePrice?: string }).domemaePrice ?? "").replace(/[^\d]/g, "") || "4000";
       const overstockRows = productDbRows.map(row => ({
         "현재상태": "도매꾹 등록완료",
         "거래처": row[1], "성별": row[2], "카테고리": row[3], "모델명/품번": row[4], "모델SKU": row[5],
         "창고번호": row[6], "이미지": row[8], "상품명": row[9], "색상": row[10], "주얼리사이즈": row[11], "치수": row[12],
         "원가(부가세포함)": row[13], "쿠팡 판매가": row[14], "공급가": row[15], "제품링크": row[17], "마진": row[18],
-        "제조국명": "중국", "도매꾹 판매가": wholesalePrice,
+        "제조국명": "중국", "도매꾹 판매가": wholesalePrice, "도매매 판매가": domemaePrice,
       }));
       const calledOverstock = await callWebhook({
         secret: process.env.GOOGLE_SHEETS_WEBHOOK_SECRET || "",

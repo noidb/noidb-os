@@ -306,7 +306,7 @@ function saveOverstock_(ss, data) {
 
     const lastRow = sheet.getLastRow();
     const existingSkus = lastRow >= 2 ? sheet.getRange(2, skuCol + 1, lastRow - 1, 1).getValues().map(r => String(r[0] || '').trim()) : [];
-    const numberColumns = ['원가(부가세포함)', '쿠팡 판매가', '공급가', '마진'];
+    const numberColumns = ['원가(부가세포함)', '쿠팡 판매가', '공급가', '마진', '도매매 판매가'];
     let added = 0, updated = 0;
     rows.forEach(source => {
       const sku = String(source['모델SKU'] || '').trim();
