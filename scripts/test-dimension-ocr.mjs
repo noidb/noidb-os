@@ -1,0 +1,65 @@
+// 치수 자동입력(기존 상세페이지 OCR) 정리 규칙 테스트: node scripts/test-dimension-ocr.mjs
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import ts from "typescript";
+
+const source = fs.readFileSync(new URL("../lib/dimension-ocr.ts", import.meta.url), "utf8");
+const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+const module = { exports: {} };
+vm.runInNewContext(`(function(exports,module){${compiled}\n})(module.exports,module)`, { module });
+const { extractDimensionFromOcrText, parseDimensionLine, pickBestDimension } = module.exports;
+
+const disclaimer = "※ 모든 사이즈와 중량은 재는 위치, 방법에 따라 오차가 있을 수 있습니다.\n※ 모든 제품의 레터링 / 음각 / 체인 / 팬던트 등의 디테일은 모니터에 따라 다를 수 있습니다.";
+const page = sizeLine => `제품명 고급 풍성한 인조 밍크퍼 원형진주고리 머플러\n모델명 wg011334\n분 류 목도리\n컬 러 블랙,화이트\n소 재 인조퍼,메탈\n${sizeLine}\n${disclaimer}`;
+
+// wg011334: 정상 인식
+assert.equal(extractDimensionFromOcrText(page("사이즈 길이 83cm, 너비 10cm, 진주장식 지름 6cm")).text, "길이 83cm, 너비 10cm, 진주장식 지름 6cm");
+// wg011334: 사용자가 본 잘못된 결과(라벨 오인식 + cm 오인식). 안내문은 절대 안 들어가야 한다.
+const bad = extractDimensionFromOcrText(page("사이즈 20] 83cm, L4H] 10cm, 진주장식 지름 607"));
+assert.ok(!/※|오차|레터링|사이즈/.test(bad.text), bad.text);
+assert.ok(!/20\]|L4H/.test(bad.text), bad.text);
+assert.match(bad.text, /^83cm, 10cm, /);
+assert.equal(bad.uncertain.length, 1, "607처럼 단위가 깨진 값은 확인 필요로 표시");
+// 여러 번 읽은 결과 중 단위가 다 붙은 결과를 고른다
+const best = pickBestDimension([
+  parseDimensionLine("(길이 8300, 너비 10cm, 진주장식 지름 60"),
+  parseDimensionLine("길이 83cm, 너비 10cm, 진주장식 지름 6cm"),
+  parseDimensionLine("길이 83000, 너비 10007, 진주장식 지름 601!"),
+]);
+assert.equal(best.text, "길이 83cm, 너비 10cm, 진주장식 지름 6cm");
+// 한 글자 OCR 잔재 라벨('(가')은 버린다
+assert.equal(parseDimensionLine("(가 83cm, 너비 10cm").text, "83cm, 너비 10cm");
+// cm 오인식 교정(c m, crn, ㎝)과 단위 없는 짧은 숫자
+assert.equal(parseDimensionLine("사이즈 : 체인 45c m, 펜던트 1.2crn, 큐빅 3㎜").text, "체인 45cm, 펜던트 1.2cm, 큐빅 3mm");
+assert.equal(parseDimensionLine("사이즈 가로 2cm, 세로 3").text, "가로 2cm, 세로 3cm");
+// 범위·곱하기 표기
+assert.equal(parseDimensionLine("사이즈 총길이 40~45cm / 펜던트 1.5x2cm").text, "총길이 40~45cm, 펜던트 1.5x2cm");
+assert.equal(parseDimensionLine("사이즈: 지름 1.5 cm, 두께 2mm").text, "지름 1.5cm, 두께 2mm");
+// 반지 호수
+assert.equal(parseDimensionLine("사이즈 9호, 11호, 13호").text, "9호, 11호, 13호");
+// 같은 줄 뒤에 안내문이 붙어 읽혀도 버린다
+assert.equal(parseDimensionLine("사이즈 길이 50cm ※ 모든 사이즈와 중량은 재는 위치에 따라 오차가 있을 수 있습니다.").text, "길이 50cm");
+assert.equal(parseDimensionLine("사이즈 길이 50cm, 모든 사이즈와 중량은 재는 위치 방법에 따라 오차가 있을 수 있습니다.").text, "길이 50cm");
+// 사이즈 줄이 없는 상품(색상만 다름): 안내문의 '사이즈'를 사이즈 줄로 착각하지 않는다
+const noSize = extractDimensionFromOcrText(`제품명 머플러\n컬 러 블랙,화이트\n${disclaimer}`);
+assert.equal(noSize.found, false);
+assert.equal(noSize.text, "");
+// 사이즈 칸에 숫자가 없음(FREE)
+const free = extractDimensionFromOcrText(`제품명 머플러\n사이즈 FREE\n${disclaimer}`);
+assert.equal(free.found, true);
+assert.equal(free.text, "");
+// 사이즈 값이 다음 줄로 넘어간 경우
+assert.equal(extractDimensionFromOcrText("사이즈 체인 길이 45cm,\n펜던트 1cm\n※ 모든 사이즈와 중량은 오차").text, "체인 길이 45cm, 펜던트 1cm");
+// 다음 줄이 다른 항목이면 붙이지 않는다
+assert.equal(extractDimensionFromOcrText("사이즈 길이 45cm,\n소 재 써지컬스틸 2cm").text, "길이 45cm");
+// '사이즈' 글자를 못 읽어도 cm 치수가 여러 개 있는 줄을 사이즈 줄로 찾는다(모델 착용 정보 줄은 제외)
+assert.equal(extractDimensionFromOcrText(`소 재 인조퍼\n(가 83cm, 너비 10cm, 진주장식 지름 6cm\n${disclaimer}`).text, "83cm, 너비 10cm, 진주장식 지름 6cm");
+assert.equal(extractDimensionFromOcrText(`모델 키 165cm 착용 55cm\n${disclaimer}`).found, false);
+// 한 글자씩 띄워 읽힌 이름은 이어 붙인다
+assert.equal(parseDimensionLine("사이즈 길이 83cm, 진 주 장식 지름 6cm").text, "길이 83cm, 진주 장식 지름 6cm");
+// 소수점 뒤가 길게 늘어난 숫자(1.8cm→'1.800')는 짐작하지 않고 확인 필요로 둔다
+assert.equal(parseDimensionLine("사이즈 지름 1.800, 두께 2mm").uncertain.join("|"), "지름 1.800");
+// 'FREE'를 '66'으로 잘못 읽은 것처럼 단위가 하나도 없는 결과는 쓰지 않는다
+assert.equal(pickBestDimension([parseDimensionLine("사이즈 66")]), undefined);
+console.log("치수 자동입력 정리 테스트 통과");
