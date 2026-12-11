@@ -105,7 +105,7 @@ const MAX_PHOTOS = 400;
  */
 export type PhotoScanIssue = { id: string; reason: string };
 export const photoScanIssues: PhotoScanIssue[] = [];
-function noteScanIssue(id: string, reason: string) {
+export function noteScanIssue(id: string, reason: string) {
   if (photoScanIssues.some(item => item.id === id)) return;
   photoScanIssues.push({ id, reason });
   if (photoScanIssues.length > 300) photoScanIssues.shift();
@@ -117,6 +117,28 @@ export const MAX_SELECTED_PHOTOS = 20;
 const OTHER_MODEL_FOLDER = /(^|[^a-z0-9])[mw][a-z]\d{3,}/i;
 
 /** 연결표 폴더를 여는 단계. 1차 확정(이 모델) → 2차 같은 폴더 공용(착용컷 등) → 3차 같은 폴더의 다른 모델 폴더. */
+/**
+ * 2026-12-11 상품등록자동저장\카테고리\모델명 폴더를 이름(대소문자 무시)으로 찾는다. 카테고리 폴더 수십 개만 확인하므로 빠르다.
+ * 연결한 폴더가 ★전체제품사진이든 그 위(내 드라이브)든 모두 처리한다.
+ */
+async function findDbModelDirs(root: FileSystemDirectoryHandle, modelNames: string[]): Promise<{ dir: FileSystemDirectoryHandle; id: string }[]> {
+  const wanted = new Set(modelNames.map(name => name.trim().toLowerCase()).filter(Boolean));
+  const result: { dir: FileSystemDirectoryHandle; id: string }[] = [];
+  if (!wanted.size) return result;
+  for (const segments of [[DB_FOLDER_NAME], ["★전체제품사진", DB_FOLDER_NAME]]) {
+    const dbDir = await descend(root, segments).catch(() => null);
+    if (!dbDir) continue;
+    for await (const [categoryName, category] of (dbDir as any).entries()) {
+      if (category.kind !== "directory" || categoryName.startsWith(".")) continue;
+      for await (const [name, entry] of (category as any).entries()) {
+        if (entry.kind === "directory" && wanted.has(name.toLowerCase())) result.push({ dir: entry, id: [root.name, ...segments, categoryName, name].join("/") });
+      }
+    }
+    if (result.length) break;
+  }
+  return result;
+}
+
 export type FolderTier = 1 | 2 | 3;
 export const FOLDER_TIER_LABELS: Record<FolderTier, string> = {
   1: "1차 · 연결표 확정 폴더",
@@ -194,7 +216,13 @@ export async function openPhotoFolders(folderPaths: string[], modelKeys: string[
       const lower = name.toLowerCase();
       return lower.startsWith(key) && !/[a-z0-9]/.test(lower[key.length] || "");
     });
+    // 2026-12-11 연결표에 옛 경로(N:\개인\★전체제품사진\모델명 등)가 남아 있어도 새 구조 모델 폴더를 먼저 연다.
+    for (const model of await findDbModelDirs(root, [...exactNames])) {
+      label = "1차 · 이동된 모델 폴더";
+      await collect(model.dir, model.id);
+    }
     for (const segments of [["01"], ["01", LEGACY_MODEL_PARENT], ["02", "_복합촬영·작업자료"]]) {
+      if (found.length) break;
       const parent = await descend(root, segments).catch(() => null);
       if (!parent) continue;
       for await (const [name, entry] of (parent as any).entries()) {
@@ -247,9 +275,12 @@ export async function openModelFolderDirect(modelNames: string[], existing: Loca
       found.push({ id, name, file, matchedBy: [label] });
     }
   }
+  // 2026-12-11 새 구조(상품등록자동저장\카테고리\모델명\{원본,수정,도매꾹})를 먼저 연다. 아직 옮기지 않은 01 사진은 그다음에 함께 보여 준다.
+  for (const model of await findDbModelDirs(root, names)) await collect(model.dir, model.id);
   for (const segments of baseSets) {
     const parent = await descend(root, segments).catch(() => null);
     if (!parent) continue;
+    const before = found.length;
     const opened = new Set<string>();
     for (const name of names) {
       const dir = await parent.getDirectoryHandle(name).catch(() => null);
@@ -257,23 +288,7 @@ export async function openModelFolderDirect(modelNames: string[], existing: Loca
       opened.add(dir.name.toLowerCase());
       await collect(dir, [root.name, ...segments, dir.name].join("/"));
     }
-    if (found.length) break;
-  }
-  // 2026-12-10 사진을 01에서 상품등록자동저장\카테고리\모델명\원본 으로 모은 모델: 그 모델 폴더(원본·수정·도매꾹 등 하위 폴더 포함)를 이름으로 바로 연다(카테고리 폴더 수십 개만 확인).
-  if (!found.length) {
-    for (const segments of [[DB_FOLDER_NAME], ["★전체제품사진", DB_FOLDER_NAME]]) {
-      const dbDir = await descend(root, segments).catch(() => null);
-      if (!dbDir) continue;
-      for await (const [categoryName, category] of (dbDir as any).entries()) {
-        if (category.kind !== "directory" || categoryName.startsWith(".")) continue;
-        for (const name of names) {
-          const modelDir = await (category as FileSystemDirectoryHandle).getDirectoryHandle(name).catch(() => null);
-          // 모델 폴더 안의 사진을 하위 폴더(원본·수정·도매꾹 등)까지 전부 보여 준다.
-          if (modelDir) await collect(modelDir, [root.name, ...segments, categoryName, modelDir.name].join("/"));
-        }
-      }
-      if (found.length) break;
-    }
+    if (found.length > before) break;
   }
   return found.sort((a, b) => a.id.localeCompare(b.id, "ko"));
 }

@@ -7,7 +7,7 @@ import { wmsColors } from "@/lib/wms/ui-tokens";
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { resolveDisplayNameAndOption } from "@/lib/wms/display-name";
 import type { ProductCatalogItem } from "@/lib/wms/product-catalog";
-import { MAX_SELECTED_PHOTOS, clearPhotoSearch, connectPhotoFolder, FOLDER_TIER_LABELS, loadPhotoSearch, loadSavedThumbnail, saveThumbnail, openPhotoFolders, openModelFolderDirect, openSavedPhotos, photoFolderName, photoFolderReady, savePhotoSearch, searchPhotoFolder, savePreparedPhotos, photoScanIssues, inspectPhotoFolders, type FolderInspectRow, type FolderTier, type LocalPhoto } from "@/lib/image-search/browser-folder";
+import { MAX_SELECTED_PHOTOS, clearPhotoSearch, connectPhotoFolder, FOLDER_TIER_LABELS, loadPhotoSearch, loadSavedThumbnail, saveThumbnail, openPhotoFolders, openModelFolderDirect, openSavedPhotos, photoFolderName, photoFolderReady, savePhotoSearch, searchPhotoFolder, savePreparedPhotos, photoScanIssues, noteScanIssue, inspectPhotoFolders, type FolderInspectRow, type FolderTier, type LocalPhoto } from "@/lib/image-search/browser-folder";
 import { finishWaitingFolder, modelsInFolderName } from "@/lib/image-search/browser-folder";
 import { ensureReadWritePermission, loadDirectoryHandle } from "@/lib/product-db/idb";
 import { findNewProductFolders, loadWaitingFolders, openNewProductFolder, readProductInfoText, refreshWaitingFolders, type NewProductFolder, type WaitingFolders } from "@/lib/image-search/browser-folder";
@@ -781,7 +781,25 @@ export default function ProductCatalogPage() {
   const [groupLimit, setGroupLimit] = useState(100);
   useEffect(() => { setGroupLimit(100); }, [status, query]);
 
-  async function toHits(found: LocalPhoto[], selectedIds: Set<string>): Promise<PhotoHit[]> {
+  /** 2026-12-11 상세페이지 후보를 이 모델 것으로만 좁히는 이름들: 모델명·모델SKU의 모델번호·SKU ID(현재·과거). */
+  // 저장된 검색 되살리기(useCallback)에서도 최신 목록을 쓰도록 ref로 읽는다.
+  const photoKeySource = useRef({ items, snapshot });
+  photoKeySource.current = { items, snapshot };
+  function photoModelKeys(modelName: string, relatedItems?: ProductCatalogItem[]) {
+    const model = clean(modelName);
+    const source = photoKeySource.current;
+    const related = relatedItems?.length ? relatedItems : source.items.filter(item => clean(item.modelName) === model);
+    const modelSkus = new Set(related.map(item => clean(item.modelSku)).filter(Boolean));
+    const history = (source.snapshot?.rows || []).filter(row => modelSkus.has(clean(row.modelSku))).map(row => row.skuId);
+    return [...new Set([
+      modelName,
+      ...related.map(item => clean(item.modelSku).match(/^[a-z]{2,3}\d+/i)?.[0] || ""),
+      ...related.map(item => item.skuId),
+      ...history,
+    ].map(value => String(value || "").trim()).filter(value => value.length >= 4 && !/^wing:/i.test(value)))];
+  }
+
+  async function toHits(found: LocalPhoto[], selectedIds: Set<string>, modelKeys: string[] = []): Promise<PhotoHit[]> {
     // 사진 종류 확인(파일 앞부분 읽기)을 한 장씩 차례로 하면 구글드라이브 폴더에서 수십 장이 줄줄이 기다린다 → 8장씩 동시에.
     const hits: PhotoHit[] = new Array(found.length);
     let next = 0;
@@ -791,12 +809,13 @@ export default function ProductCatalogPage() {
         const hit = found[index];
         const preview = URL.createObjectURL(hit.file);
         photoUrls.current.push(preview);
-        const identity = await identifyPhoto(hit.id, hit.file);
+        const identity = await identifyPhoto(hit.id, hit.file, modelKeys);
+        if (identity.otherModelDetail) { noteScanIssue(hit.id, "다른 모델 상세페이지라 제외(경로에 이 모델명·SKU ID 없음)"); continue; }
         hits[index] = { ...hit, fileName: hit.name, preview, selected: identity.kind !== "detail" && selectedIds.has(hit.id), identity };
       }
     };
     await Promise.all(Array.from({ length: Math.min(8, found.length) }, worker));
-    return sortPhotoHits(hits);
+    return sortPhotoHits(hits.filter(Boolean));
   }
 
   function sortPhotoHits(hits: PhotoHit[]): PhotoHit[] {
@@ -817,7 +836,7 @@ export default function ProductCatalogPage() {
     const found = await openSavedPhotos(quick.length ? quick : saved.hits.slice(0, 60));
     if (!found.length) return null;
     const selectedIds = new Set(saved.selectedIds.slice(0, MAX_SELECTED_PHOTOS));
-    const hits = await toHits(found, selectedIds);
+    const hits = await toHits(found, selectedIds, photoModelKeys(model));
     return {
       loading: false,
       hits,
@@ -969,7 +988,7 @@ export default function ProductCatalogPage() {
         const found = await openNewProductFolder(newFolder);
         if (stopped()) return;
         const keep = new Set((previous?.hits || []).filter(hit => hit.selected).map(hit => hit.id));
-        const hits = await toHits(found, keep);
+        const hits = await toHits(found, keep, photoModelKeys(modelName, relatedItems));
         if (stopped()) return;
         const analysisId = hits.some(hit => hit.selected && hit.id === previous?.analysisId) ? previous!.analysisId : (hits.find(hit => hit.selected)?.id || "");
         setPhotoStates(current => ({ ...current, [key]: { loading: false, hits, analysisId, level: 3, grouped: false, hasFolders: true, hiddenIds: previous?.hiddenIds || [], visualGroups: previous?.visualGroups || {}, photoDecisions: previous?.photoDecisions || {}, source: "신상품 폴더", note: found.length ? undefined : "이 폴더에 사진(jpg·png·webp)이 없습니다." } }));
@@ -981,7 +1000,7 @@ export default function ProductCatalogPage() {
       const foundIds = new Set(found.map(hit => hit.id));
       const keptSelected = (previous?.hits || []).filter(hit => hit.selected && !foundIds.has(hit.id));
       if (stopped()) return;
-      const hits = sortPhotoHits([...await toHits(found, keepSelected), ...keptSelected]);
+      const hits = sortPhotoHits([...await toHits(found, keepSelected, photoModelKeys(modelName, relatedItems)), ...keptSelected]);
       if (stopped()) return;
       const analysisId = hits.some(hit => hit.selected && hit.id === previous?.analysisId) ? previous!.analysisId : "";
       const recovered = found.some(photo => photo.matchedBy.includes("1차 · 이동된 모델 폴더"));
@@ -1006,7 +1025,7 @@ export default function ProductCatalogPage() {
     try {
       const link = fetchLinkTable(key.trim(), relatedItems);
       const result = await loadPhotoLevel(level, key.trim(), relatedItems, link, state.hits);
-      const added = await toHits(result.photos, new Set());
+      const added = await toHits(result.photos, new Set(), photoModelKeys(key.trim(), relatedItems));
       if (stopped()) return;
       const note = added.length ? `${LEVEL_NAMES[level]}에서 ${added.length}장을 뒤에 추가했습니다.` : `${LEVEL_NAMES[level]}에는 추가할 사진이 없습니다.`;
       setPhotoStates(current => ({ ...current, [key]: { ...current[key], loading: false, level, hits: sortPhotoHits([...current[key].hits, ...added]), source: levelSource(level, current[key].hasFolders), note } }));
@@ -1518,7 +1537,7 @@ export default function ProductCatalogPage() {
   /** 2026-11-17 사진 한 장(id)이 들어 있는 폴더를 탐색기로 연다. 폴더 줄의 "이 폴더 열기"와 사진 카드의 폴더 이름이 같이 쓴다. */
   async function openPhotoFolderOf(modelName: string, photoId: string) {
     const ok = await openPhotoLocation(photoId);
-    setAddNotice(current => ({ ...current, [modelName]: ok ? "탐색기를 여는 중입니다. 안 열리면 위 '폴더 열기가 안 되면' 설정 파일을 PC에서 한 번 실행해 주세요." : "경로 복사가 막혀 폴더를 열지 못했습니다. 브라우저의 클립보드 허용을 확인해 주세요." }));
+    setAddNotice(current => ({ ...current, [modelName]: ok ? "탐색기를 여는 중입니다. 안 열리거나 예전 N:(마이박스)로 열리면 위 '폴더 열기가 안 되면' 설정 파일을 PC에서 한 번 다시 실행해 주세요." : "경로 복사가 막혀 폴더를 열지 못했습니다. 브라우저의 클립보드 허용을 확인해 주세요." }));
   }
 
   async function downloadSelectedPhotos(modelName: string) {

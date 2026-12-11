@@ -7,7 +7,22 @@ export type PhotoIdentity = {
   width: number;
   height: number;
   duplicateName: string;
+  /** 2026-12-11 상세페이지처럼 보이지만 경로·파일명 어디에도 이 모델명(또는 SKU ID)이 없는 사진 — 다른 모델 상세페이지라 목록에서 뺀다. */
+  otherModelDetail?: boolean;
 };
+
+/** 경로 안에 검색어(모델명·SKU ID)가 앞은 글자·숫자가 아니고 뒤는 숫자가 아닌 경계로 들어 있는지 본다(we01151 ≠ we011519). */
+export function pathHasModelKey(id: string, keys: string[]) {
+  const value = id.toLowerCase();
+  return keys.map(key => key.trim().toLowerCase()).filter(Boolean).some(key => {
+    let at = value.indexOf(key);
+    while (at >= 0) {
+      if (!/[a-z0-9]/.test(value[at - 1] || "") && !/\d/.test(value[at + key.length] || "")) return true;
+      at = value.indexOf(key, at + 1);
+    }
+    return false;
+  });
+}
 
 function jpegDimensions(bytes: Uint8Array): [number, number] | null {
   if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
@@ -52,7 +67,11 @@ function browserDimensions(file: File): Promise<[number, number]> {
   });
 }
 
-export async function identifyPhoto(id: string, file: File): Promise<PhotoIdentity> {
+/**
+ * modelKeys(이 모델의 모델명·모델번호·SKU ID)를 주면, 상세페이지 후보는 경로(폴더·파일명)에 그중 하나가 들어 있는 사진만 인정한다.
+ * 2026-12-11 경로 어딘가에 '상세'만 있어도, 또는 다른 모델번호 이름(we011517.jpg)이어도 후보가 되어 관계없는 상세페이지가 188장씩 섞이던 문제 수정.
+ */
+export async function identifyPhoto(id: string, file: File, modelKeys: string[] = []): Promise<PhotoIdentity> {
   const normalized = id.replace(/\\/g, "/").toLowerCase();
   const folder = id.split("/").slice(-2, -1)[0] || "";
   let [width, height] = await dimensions(file).catch(() => [0, 0] as [number, number]);
@@ -63,9 +82,11 @@ export async function identifyPhoto(id: string, file: File): Promise<PhotoIdenti
   // 크기를 못 읽은 큰 파일(2MB 이상)도 후보로 둔다. 아주 가늘고 긴 이미지(가로의 4배 이상·800px 이상)는 이름과 상관없이 후보다.
   const baseName = (id.split("/").pop() || "").replace(/\.[^.]+$/, "");
   const detailName = /상세|detail/i.test(baseName) || /(^|[_\-\s])end$/i.test(baseName) || /^[a-z]{2}\d{5,}[a-z]{0,3}$/i.test(baseName);
-  const detail = /상세|detail/i.test(id)
+  const looksDetail = /상세|detail/i.test(id)
     || (width > 0 && ((height >= 1200 && height / width >= 3) || (height >= 1500 && height / width >= 2.5) || (height >= 800 && height / width >= 4) || (detailName && height >= 1000 && height / width >= 2)))
     || ((!width || !height) && detailName && file.size >= 1024 * 1024);
+  const otherModelDetail = looksDetail && modelKeys.length > 0 && !pathHasModelKey(id, modelKeys);
+  const detail = looksDetail && !otherModelDetail;
   // 1000 폴더: 보정원본을 1000×1000으로 편집해 둔 사진. 상세페이지 다음으로 우선한다.
   const in1000Folder = /(^|\/)1000(x1000|px)?\//.test(normalized);
   const evoto = normalized.includes("evoto");
@@ -80,7 +101,7 @@ export async function identifyPhoto(id: string, file: File): Promise<PhotoIdenti
     : kind === "editing-original" ? "보정 전 원본 폴더"
     : "일반 폴더 · 보정 여부 미확인";
   const duplicateName = file.name.toLowerCase().replace(/[_ ]?\(\d+\)(?=\.[^.]+$)/i, "");
-  return { kind, label, folder, width, height, duplicateName };
+  return { kind, label, folder, width, height, duplicateName, otherModelDetail };
 }
 
 export function photoPriority(kind: PhotoKind): number {
