@@ -114,6 +114,7 @@ export default function VendorOrderManageListPage() {
         <h1 style={{ fontSize: "20px", margin: 0 }}>거래처 발주관리</h1>
         <nav style={{ display: "flex", alignItems: "center", gap: "12px" }}>
           <a href="/wms/work-center" style={{ ...wmsGhostButton, minHeight: "44px", display: "inline-flex", alignItems: "center", textDecoration: "none" }}>← 작업 메뉴</a>
+          <a href="/wms/vendor-orders/history" style={{ ...wmsGhostButton, minHeight: "44px", display: "inline-flex", alignItems: "center", textDecoration: "none" }}>월별 발주내역</a>
           <button type="button" disabled={queueEditing || refreshing} onClick={() => void refreshManually()} style={{ ...wmsGhostButton, minHeight: "44px" }}>{refreshing ? "새로고침 중…" : "새로고침"}</button>
         </nav>
       </header>

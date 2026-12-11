@@ -49,6 +49,7 @@ import SentVendorMemoInput from "./SentVendorMemoInput";
 import { isVendorLineResolved, vendorLineClassification } from "@/lib/wms/vendor-order/receiving-state";
 import ImageEditSheet from "../ImageEditSheet";
 import { ExternalLinkIcon } from "../../../../icons";
+import { buildVendorOrderHistory, duplicateOrderWarnings, extractCoupangRecords, duplicateWarningText, type DuplicateOrderWarning } from "@/lib/wms/vendor-order/order-history";
 
 /**
  * 거래처별 부족분 발주서(초안) 화면. 완료된 통합 피킹(웨이브)의 부족 수량을 제품DB "거래처" 기준으로
@@ -401,6 +402,15 @@ export default function VendorOrdersPage({ params, sharedSnapshot, historyView =
   }, [groups, draftsByVendor, historyView, sharedSnapshot, completedDiscontinueSkus, discardedDraftIds, savedSentLines, excludedLineIds, routedVendorLineIds]);
 
   // 2026-11-13 사용자 요청: 거래처·주문완료 여부와 상관없이 발주 목록에 이미 있는 SKU는 다시 넣지 않는다.
+  // 2026-12-11 중복발주 방지: 같은 SKU를 이미 주문(미입고)했거나 최근 30일 안에 입고받아 쿠팡에 다 못 보냈으면 '주문 전' 카드에 알린다.
+  // 공용 기록(sharedSnapshot)에 이 화면에서 방금 바꾼 줄을 덮어 계산한다.
+  const coupangInbound = useMemo(() => sharedSnapshot ? extractCoupangRecords(sharedSnapshot).inbound : [], [sharedSnapshot]);
+  const duplicateWarnings = useMemo(() => {
+    if (!sharedSnapshot) return new Map<string, DuplicateOrderWarning>();
+    const byId = new Map(sharedSnapshot.vendorOrderLines.map(line => [line.id, line]));
+    for (const line of lines) byId.set(line.id, line);
+    return duplicateOrderWarnings(buildVendorOrderHistory({ ...sharedSnapshot, vendorOrderLines: [...byId.values()] }), coupangInbound);
+  }, [sharedSnapshot, lines, coupangInbound]);
   const registeredSkuIds = useMemo(() => orderEntries.flatMap(entry => entry.group?.lines || entry.historyLines || []).map(line => line.skuId), [orderEntries]);
 
   const variantSkuIds = useMemo(() => {
@@ -1043,6 +1053,7 @@ export default function VendorOrdersPage({ params, sharedSnapshot, historyView =
       try {
         const saved = await persistAll(allOrdered ? { vendorName, status: "sent" } : undefined, undefined, vendorName, !allOrdered);
         if (saved) {
+          if (ordered) markOrderedSkusNormal(allOrdered ? vendorLines.map(item => item.skuId) : [line.skuId]);
           setCompletionMessage(allOrdered ? `${vendorName} 상품을 모두 주문완료해 발주중으로 넘겼습니다.` : ordered ? `SKU ${line.skuId} 주문완료로 표시했습니다.` : `SKU ${line.skuId} 주문완료를 취소했습니다.`);
         } else {
           // 저장 실패: 이 카드만 원래 상태로 되돌린다(이유는 persistAll이 화면에 띄움).
@@ -1061,10 +1072,26 @@ export default function VendorOrdersPage({ params, sharedSnapshot, historyView =
     await task;
   }
 
+  /**
+   * 2026-12-11 사용자 요청: 거래처 발주한 SKU는 제품DB 현재상태를 '정상'으로(과재고·마케팅필요·빈칸만, 제품DB 탭만).
+   * 주문 저장이 끝난 뒤 뒤에서 조용히 바꾸고, 실패해도 주문은 그대로 두고 안내만 띄운다.
+   */
+  function markOrderedSkusNormal(skuIds: string[]) {
+    const ids = [...new Set(skuIds.map(normalizeSkuId).filter(Boolean))];
+    if (!ids.length) return;
+    void fetch("/api/wms/vendor-orders/mark-normal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ skuIds: ids }) })
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.error || "제품DB 현재상태를 '정상'으로 바꾸지 못했습니다.");
+        if (data.changed?.length) setCompletionMessage(`주문완료 · 제품DB 현재상태 '정상'으로 변경: ${data.changed.map((item: { skuId: string }) => item.skuId).join(", ")}`);
+      })
+      .catch(error => setSaveError(`주문은 저장됐어요. ${error instanceof Error ? error.message : "제품DB 현재상태 변경 실패"} (월별 발주내역 화면 아래 버튼으로 다시 바꿀 수 있어요)`));
+  }
+
   async function markSent(vendorName: string) {
     setStatusSavingVendor(vendorName);
     try {
-      await persistAll({ vendorName, status: "sent" });
+      if (await persistAll({ vendorName, status: "sent" })) markOrderedSkusNormal(linesRef.current.filter(item => (item.vendorName || UNASSIGNED_VENDOR_NAME) === vendorName && item.shortageQuantity > 0 && !excludedLineIds.has(item.id) && !removedLineIds.has(item.id)).map(item => item.skuId));
     }
     finally { setStatusSavingVendor(null); }
   }
@@ -1218,6 +1245,7 @@ export default function VendorOrdersPage({ params, sharedSnapshot, historyView =
                       deleteBlockReason={getVendorLineDeletionBlockReason(line, draftsByVendor[group.vendorName], true)}
                       onRemove={() => removeLine(line)}
                       onOrdered={editable ? (ordered => void markLineOrdered(line, ordered)) : undefined}
+                      duplicateWarning={editable && !line.orderedAt ? duplicateWarningText(duplicateWarnings.get(normalizeSkuId(line.skuId))) : ""}
                       orderBusy={saving || statusSavingVendor === group.vendorName || orderingLineIds.has(line.id)}
                       canQueueDiscontinue={editable || processingSent}
                       onQueueDiscontinue={() => processingSent ? queueSentLineForDiscontinue(line) : queueLineForDiscontinue(line)}
@@ -1467,6 +1495,7 @@ function VendorOrderLineCard({
   onRemove,
   onOrdered,
   orderBusy = false,
+  duplicateWarning = "",
   deleteBlockReason,
   partialCompletion,
   onAddOptions,
@@ -1503,6 +1532,8 @@ function VendorOrderLineCard({
   /** 작성중 상품의 주문완료/취소(2026-10-22) */
   onOrdered?: (ordered: boolean) => void;
   orderBusy?: boolean;
+  /** 같은 SKU를 이미 주문했거나 최근 입고받은 기록(2026-12-11 중복발주 방지) */
+  duplicateWarning?: string;
   deleteBlockReason?: string | null;
   partialCompletion?: boolean;
   onAddOptions?: () => void;
@@ -1713,6 +1744,7 @@ function VendorOrderLineCard({
         </div>
       )}
 
+      {duplicateWarning && <p role="alert" data-duplicate-order style={{ margin: "8px 0", padding: "8px", borderRadius: "8px", background: "#f2dfd8", color: "#7f4032", border: "1px solid #dfbdb2", fontSize: "13px", fontWeight: 800, lineHeight: 1.45 }}>⚠ {duplicateWarning}<br /><a href={`/wms/vendor-orders/history?q=${encodeURIComponent(line.skuId)}`} target="_blank" rel="noreferrer" style={{ color: "#7f4032", fontSize: "12px" }}>발주내역 보기</a></p>}
       {line.isStockReplenishment && <p data-stock-replenishment style={{ margin: "8px 0", padding: "8px", borderRadius: "8px", background: wmsColors.greenSoft, color: wmsColors.greenDark, textAlign: "center", fontSize: "13px", fontWeight: 700 }}>재고보충 · 쿠팡 미납분재발주요청 제외</p>}
       {editView && line.isManuallyAdded && <label style={{ display: "flex", alignItems: "center", gap: "8px", minHeight: "44px", fontSize: "12px" }}>
         <input type="checkbox" aria-label="재고보충" checked={Boolean(line.isStockReplenishment)} onChange={event => onChange({ isStockReplenishment: event.target.checked })} style={{ width: "22px", height: "22px" }} />
@@ -1876,7 +1908,7 @@ function VendorOrderLineCard({
       {(deletionAvailable || onOrdered) && !processingSent && !orderedDraft && <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: onOrdered && deletionAvailable ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", gap: 8 }}>
         {onOrdered && (line.orderedAt
           ? <button type="button" onClick={() => { if (window.confirm(`SKU ${line.skuId} 주문완료를 취소할까요?`)) onOrdered(false); }} disabled={orderBusy} style={{ ...wmsSecondaryButton, width: "100%", minHeight: 44, fontSize: 13 }}>주문완료 취소</button>
-          : <button type="button" onClick={() => onOrdered(true)} disabled={orderBusy} title="거래처에 카톡으로 보낸 상품이면 누르세요. 이 거래처 상품을 모두 누르면 발주중으로 넘어갑니다." style={{ ...wmsGreenDarkButton, width: "100%", minHeight: 44, fontSize: 13, borderRadius: 8 }}>{orderBusy ? "저장 중..." : "주문완료"}</button>)}
+          : <button type="button" onClick={() => { if (duplicateWarning && !window.confirm(`SKU ${line.skuId}\n${duplicateWarning}\n\n최근 주문·입고 기록이 있어요. 그래도 주문완료할까요?`)) return; onOrdered(true); }} disabled={orderBusy} title="거래처에 카톡으로 보낸 상품이면 누르세요. 이 거래처 상품을 모두 누르면 발주중으로 넘어갑니다." style={{ ...wmsGreenDarkButton, width: "100%", minHeight: 44, fontSize: 13, borderRadius: 8 }}>{orderBusy ? "저장 중..." : "주문완료"}</button>)}
         {deletionAvailable && <button type="button" onClick={onRemove} disabled={Boolean(deleteBlockReason) || optionsBusy} style={{ ...wmsWarnButton, width: "100%", minHeight: 44, fontSize: 13, opacity: deleteBlockReason ? .5 : 1 }}>상품 삭제</button>}
         {deleteBlockReason && <p style={{ fontSize: 12, color: wmsColors.muted }}>{deleteBlockReason}</p>}
       </div>}
