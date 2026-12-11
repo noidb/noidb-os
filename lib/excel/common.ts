@@ -56,10 +56,9 @@ export function buildSkuRows(payload: {
   const { product, model } = payload;
   const colors = [...new Set(splitList(product.colors))];
   const sizes = [...new Set(splitList(product.sizes))];
-  const useSizeCombo =
-    sizes.length >= 2 ||
-    product.category === "반지" ||
-    (sizes.length > 0 && sizes.some(s => /\d/.test(s)));
+  // 2026-12-11 사용자 확정: 사이즈 숫자는 사이즈 옵션이 실제로 여러 개일 때만 모델SKU에 붙인다.
+  // 모든 옵션이 같은 사이즈(예: 16~21cm 하나)면 붙이지 않는다(wb011425SI1621 같은 불필요한 꼬리 방지).
+  const useSizeCombo = sizes.length >= 2;
   const sizeCodes = sizeOptionCodes(sizes);
 
   const rows: SkuRow[] = [];

@@ -53,8 +53,9 @@ function normalizeStatus(raw: string): WimsRegistrationStatus {
  * 상품명 끝의 모델SKU를 꺼낸다. 새 표기는 하이픈 없이 색상코드가 바로 붙는다(we00193BK, wn011140SI).
  * 2026-10-23: 예전 규칙은 숫자 뒤에 글자가 바로 붙으면 못 읽어, 오늘 등록한 건이 전부 '제품DB에 없음'으로 나왔다.
  */
+/** 2026-12-11: 색상코드 뒤 사이즈 숫자(wb011425SI1621)까지 모델SKU로 읽는다. 전에는 빈칸이 되어 제품DB 연결이 빠졌다. */
 export function extractModelSku(productName: string): string {
-  const tokens = productName.match(/\b[A-Za-z]{1,8}\d{3,}[A-Za-z]{0,6}(?:[-_][A-Za-z0-9]+)*\b/g) || [];
+  const tokens = productName.match(/\b[A-Za-z]{1,8}\d{3,}(?:[A-Za-z]{1,6}\d*)?(?:[-_][A-Za-z0-9]+)*\b/g) || [];
   return tokens.length > 0 ? tokens[tokens.length - 1] : "";
 }
 

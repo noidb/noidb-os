@@ -4454,7 +4454,9 @@ function Result({ label, value, status, alert }: { label: string; value: string;
 function modelSkuExists(sku: string, model: string, existing: string[]) {
   const key = sku.trim().toUpperCase();
   const legacy = legacyModelSkuKey(key, model);
-  return existing.some(item => item === key || legacyModelSkuKey(item, model) === legacy);
+  // 2026-12-11: 새 SKU는 사이즈가 하나면 숫자 꼬리를 안 붙이므로(wb011425SI), 예전에 붙여 만든 기존 SKU(wb011425SI1621)도 같은 옵션으로 본다.
+  const sizeTailed = /[A-Z]$/.test(key) && /^[A-Z0-9]+$/.test(key) ? new RegExp(`^${key}\\d+$`) : null;
+  return existing.some(item => item === key || legacyModelSkuKey(item, model) === legacy || Boolean(sizeTailed?.test(item)));
 }
 
 // Google DB(Apps Script)는 가끔 일시적으로 404·지연을 내므로 한 번 더 시도한 뒤 실패로 본다.

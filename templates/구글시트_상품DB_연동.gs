@@ -1003,7 +1003,8 @@ function buildDbRowsFromInput_(inputRow) {
   const dimension = String(inputRow[10] || '');
   const warehouse = String(inputRow[11] || '').trim();
   const supply = Math.round(sale * 0.58);
-  const useSize = sizes.length >= 2 || category === '반지' || sizes.some(size => /\d/.test(size));
+  // 2026-12-11: 사이즈 옵션이 실제로 여러 개일 때만 모델SKU에 사이즈 숫자를 붙인다.
+  const useSize = sizes.length >= 2;
   const sizeCodes = sizeOptionCodes_(sizes);
   const rows = [];
   colors.forEach(color => {

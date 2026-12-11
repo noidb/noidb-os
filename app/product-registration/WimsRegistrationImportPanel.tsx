@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { diffWimsStatuses, parseWimsClipboard, wimsRowKey, type WimsRegistrationRow, type WimsRegistrationSnapshot } from "@/lib/wms/wims-registration";
+import { diffWimsStatuses, extractModelSku, parseWimsClipboard, wimsRowKey, type WimsRegistrationRow, type WimsRegistrationSnapshot } from "@/lib/wms/wims-registration";
 import type { WimsRegistrationAudit } from "@/lib/wms/wims-registration-audit";
 import { ensureNoidbActionSession } from "@/lib/wms/noidb-action-session-client";
 import { wmsColors } from "@/lib/wms/ui-tokens";
@@ -105,7 +105,8 @@ export default function WimsRegistrationImportPanel() {
     const show = (saved: SavedSnapshot) => {
       if (cancelled || !saved?.capturedAt || !Array.isArray(saved.snapshot?.rows) || saved.capturedAt <= shownAt) return;
       shownAt = saved.capturedAt;
-      const visible = dropOldRegistrations(saved.snapshot);
+      // 2026-12-11: 예전 저장본은 사이즈 숫자 붙은 모델SKU(wb011425SI1621)를 빈칸으로 저장했다 → 열 때 다시 읽는다.
+      const visible = dropOldRegistrations({ ...saved.snapshot, rows: saved.snapshot.rows.map(row => row.modelSku ? row : { ...row, modelSku: extractModelSku(row.productName) }) });
       setSnapshot(visible);
       setCapturedAt(saved.capturedAt);
       setCapture(saved.capture || null);
@@ -365,6 +366,14 @@ export default function WimsRegistrationImportPanel() {
   const changesAcknowledged = Boolean(previous && ackedBaseline && ackedBaseline === previous.capturedAt);
   const recentRejectedRows = useMemo(() => audit?.rows.filter(row => row.wims.status === "rejected" && !["등록불가", "재등록시도"].includes(row.productDbStatus || "") && isRecent(row)) || [], [audit]);
 
+  // 2026-12-11: 접힌 날짜 줄에서도 '미반영 SKU'가 보이게 한다. 모델SKU를 못 읽었거나 제품DB와 연결이 안 된(대조 결과 unmatched·conflict) 검수중·검수완료 건.
+  const unresolvedByKey = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of snapshot?.rows || []) if (row.status !== "rejected" && !row.modelSku) map.set(wimsRowKey(row), "상품명에서 모델SKU를 읽지 못했습니다.");
+    for (const row of audit?.rows || []) if (row.wims.status !== "rejected" && (row.type === "unmatched" || row.type === "conflict")) map.set(wimsRowKey(row.wims), row.message);
+    return map;
+  }, [snapshot, audit]);
+
   function actionLabel(row: WimsRegistrationAudit["rows"][number]) {
     if (row.type === "rejected") return { title: "반려 · 자동 연결 제외", color: "#c0392b", guide: "반려된 등록 건이라 SKU·바코드를 제품DB에 자동 반영하지 않습니다." };
     if (row.type === "conflict") return { title: "충돌 · 자동반영 금지", color: "#c0392b", guide: row.message };
@@ -488,8 +497,9 @@ export default function WimsRegistrationImportPanel() {
                   </p>
                   <div style={{ display: "grid", gap: "6px", marginTop: "10px" }}>
                     {resultSummary.days.map(group => {
-                      const bad = group.rejected + group.unknown > 0;
-                      const parts = [group.reviewing > 0 && `검수중 ${group.reviewing}`, group.approved > 0 && `검수완료 ${group.approved}`, group.rejected > 0 && `반려 ${group.rejected}`, group.unknown > 0 && `확인필요 ${group.unknown}`].filter(Boolean).join(" · ");
+                      const unresolved = group.rows.filter(row => unresolvedByKey.has(wimsRowKey(row))).length;
+                      const bad = group.rejected + group.unknown + unresolved > 0;
+                      const parts = [group.reviewing > 0 && `검수중 ${group.reviewing}`, group.approved > 0 && `검수완료 ${group.approved}`, group.rejected > 0 && `반려 ${group.rejected}`, group.unknown > 0 && `확인필요 ${group.unknown}`, unresolved > 0 && `미반영 SKU 확인 ${unresolved}`].filter(Boolean).join(" · ");
                       const open = Boolean(openDays[group.sortKey]);
                       // 그날 반려 카드(등록불가·재등록시도 버튼 있음) + 나머지(검수중·검수완료 등)는 간단한 줄
                       const dayCards = recentRejectedRows.filter(row => {
@@ -509,11 +519,13 @@ export default function WimsRegistrationImportPanel() {
                           {open && (
                             <div style={{ display: "grid", gap: "7px", marginTop: "7px" }}>
                               {otherRows.map((row, index) => {
-                                const color = row.status === "rejected" || row.status === "unknown" ? "#c0392b" : wmsColors.greenDark;
+                                const unresolvedMessage = unresolvedByKey.get(wimsRowKey(row));
+                                const color = row.status === "rejected" || row.status === "unknown" || unresolvedMessage ? "#c0392b" : wmsColors.greenDark;
                                 return (
                                   <div key={`${wimsRowKey(row)}-${index}`} data-wims-key={wimsRowKey(row)} style={{ border: `1px solid ${color}55`, borderLeft: `4px solid ${color}`, borderRadius: "9px", padding: "8px 12px", fontSize: "12px", background: "#fff" }}>
-                                    <strong style={{ color }}>{row.modelSku || "모델SKU 확인 필요"} · {statusText[row.status]}</strong>
+                                    <strong style={{ color }}>{row.modelSku || "모델SKU 확인 필요"} · {statusText[row.status]}{unresolvedMessage ? " · 미반영" : ""}</strong>
                                     <div style={{ marginTop: "2px" }}>{row.productName}</div>
+                                    {unresolvedMessage && <div style={{ marginTop: "2px", color: "#c0392b" }}>{unresolvedMessage}</div>}
                                   </div>
                                 );
                               })}
