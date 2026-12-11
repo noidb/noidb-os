@@ -17,7 +17,7 @@ import type { ProductCatalogItem } from "@/lib/wms/product-catalog";
 import { resolveVendorOrderCatalog } from "@/lib/wms/vendor-order/resolve-catalog";
 import { displayVendorOrderMemo } from "@/lib/wms/vendor-order/display-memo";
 
-import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { usePickingWaveRepository } from "@/lib/wms/picking-wave/context";
 import { useVendorOrderRepository } from "@/lib/wms/vendor-order/context";
 import { recalculateAutoVendorOrderLines } from "@/lib/wms/vendor-order/recalculate";
@@ -118,6 +118,26 @@ export default function VendorOrdersPage({ params, sharedSnapshot, historyView =
   const [openVendorKeys, setOpenVendorKeys] = useState<Set<string>>(new Set());
   const linesRef = useRef(lines);
   linesRef.current = lines;
+  // 2026-12-11: 맨 아래 '주문 전' 카드에서 주문완료를 누르면 그 카드가 위쪽(주문완료 묶음)으로 정렬되면서
+  // 브라우저가 그 카드를 따라 화면을 위로 올려 버렸다. 누르기 직전에 바로 아래 카드의 화면 위치를 기억했다가
+  // 다시 그린 직후 같은 자리에 오도록 스크롤을 맞춰, 다음 카드를 바로 이어서 누를 수 있게 한다.
+  const scrollAnchor = useRef<{ element: Element; top: number } | null>(null);
+  function rememberScrollAnchor(lineId: string) {
+    const card = document.querySelector(`[data-line-id="${CSS.escape(lineId)}"]`);
+    const element = card?.nextElementSibling || card?.parentElement?.nextElementSibling || card?.parentElement;
+    scrollAnchor.current = element ? { element, top: element.getBoundingClientRect().top } : null;
+  }
+  useLayoutEffect(() => {
+    const anchor = scrollAnchor.current;
+    if (!anchor) return;
+    scrollAnchor.current = null;
+    if (!anchor.element.isConnected) return;
+    const delta = anchor.element.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(delta) < 1) return;
+    let scroller: HTMLElement | null = anchor.element.parentElement;
+    while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement;
+    if (scroller) scroller.scrollTop += delta; else window.scrollBy(0, delta);
+  }, [lines]);
   const draftsRef = useRef(draftsByVendor);
   draftsRef.current = draftsByVendor;
   const completionRequest = useRef(0);
@@ -1011,6 +1031,7 @@ export default function VendorOrdersPage({ params, sharedSnapshot, historyView =
     const now = new Date().toISOString();
     const nextLines = linesRef.current.map(item => item.id === line.id ? { ...item, orderedAt: ordered ? now : undefined } : item);
     linesRef.current = nextLines;
+    rememberScrollAnchor(line.id);
     setLines(nextLines);
     const vendorLines = nextLines.filter(item => (item.vendorName || UNASSIGNED_VENDOR_NAME) === vendorName && item.shortageQuantity > 0 && !excludedLineIds.has(item.id) && !removedLineIds.has(item.id));
     const allOrdered = ordered && vendorLines.length > 0 && vendorLines.every(item => item.orderedAt);
@@ -1510,6 +1531,8 @@ function VendorOrderLineCard({
   const [vendorSaveError, setVendorSaveError] = useState<string | null>(null);
   const [editingVendor, setEditingVendor] = useState(false);
   const [statusSaving, setStatusSaving] = useState<"단종" | "과재고" | "재발주" | null>(null);
+  // 2026-12-11: 입고완료 되돌리기·저장 중에는 같은 카드의 다른 결과처리 버튼을 잠근다(같은 품목 동시 변경 충돌 방지).
+  const [receivingPending, setReceivingPending] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const receiptShortage = line.shipmentReceiptDetails?.reduce((sum, detail) => sum + detail.shortageQuantity, 0);
   const suggestedOrderQuantity = receiptShortage && line.vendorName.trim() && line.vendorName !== UNASSIGNED_VENDOR_NAME
@@ -1792,13 +1815,13 @@ function VendorOrderLineCard({
       </div>
       {delaySummary?.active && delaySummary.memo && <p style={{ margin: "6px 0 0", fontSize: "12px", color: wmsColors.muted, overflowWrap: "anywhere" }}>{delaySummary.memo}</p>}
       {(processingSent || orderedDraft) && <div aria-label="상품 결과처리" style={{display:"grid",gridTemplateColumns:"repeat(3, minmax(0, 1fr))",gridAutoRows:"minmax(48px, 1fr)",gap:12,marginTop:12}}>
-        <CompleteReceivingButton line={line} stockOnly onSaved={onReceivingSaved} style={{height:"100%"}} />
-        <button type="button" onClick={() => handleSetCatalogStatus("단종")} disabled={Boolean(statusSaving)} style={{...wmsWarnButton,width:"100%",height:"100%",minHeight:48,fontSize:13}}>{statusSaving === "단종" ? "단종으로 이동 중..." : "단종으로 이동"}</button>
-        {processingSent && <SentVendorChangeButton line={line} options={knownVendorNames} onMoved={onVendorMoved} style={{height:"100%"}} />}
-        {orderedDraft && <button type="button" disabled={Boolean(optionsBusy)} onClick={() => { setVendorDraft(line.vendorName); setEditingVendor(true); setVendorSaveError(null); }} style={{...wmsSecondaryButton,width:"100%",height:"100%",minHeight:48,fontSize:13}}>거래처 수정</button>}
-        <button type="button" disabled={delayDisabled} onClick={onDelay} style={{...wmsSecondaryButton,width:"100%",height:"100%",minHeight:48,fontSize:13}}>{delaySummary?.active ? "입고지연 해제" : "입고지연"}</button>
-        {(processingSent || orderedDraft) && deletionAvailable && <button type="button" onClick={onRemove} disabled={Boolean(deleteBlockReason) || optionsBusy} style={{...wmsWarnButton,width:"100%",height:"100%",minHeight:48,fontSize:13,opacity:deleteBlockReason ? .5 : 1}}>삭제</button>}
-        {orderedDraft && onOrdered && <button type="button" onClick={() => { if (window.confirm(`SKU ${line.skuId} 주문완료를 취소할까요?`)) onOrdered(false); }} disabled={orderBusy} style={{...wmsSecondaryButton,width:"100%",height:"100%",minHeight:48,fontSize:13}}>주문완료 취소</button>}
+        <CompleteReceivingButton line={line} stockOnly onSaved={onReceivingSaved} onPendingChange={setReceivingPending} style={{height:"100%"}} />
+        <button type="button" onClick={() => handleSetCatalogStatus("단종")} disabled={Boolean(statusSaving) || receivingPending} style={{...wmsWarnButton,width:"100%",height:"100%",minHeight:48,fontSize:13}}>{statusSaving === "단종" ? "단종으로 이동 중..." : "단종으로 이동"}</button>
+        {processingSent && <SentVendorChangeButton line={line} options={knownVendorNames} onMoved={onVendorMoved} disabled={receivingPending} style={{height:"100%"}} />}
+        {orderedDraft && <button type="button" disabled={Boolean(optionsBusy) || receivingPending} onClick={() => { setVendorDraft(line.vendorName); setEditingVendor(true); setVendorSaveError(null); }} style={{...wmsSecondaryButton,width:"100%",height:"100%",minHeight:48,fontSize:13}}>거래처 수정</button>}
+        <button type="button" disabled={delayDisabled || receivingPending} onClick={onDelay} style={{...wmsSecondaryButton,width:"100%",height:"100%",minHeight:48,fontSize:13}}>{delaySummary?.active ? "입고지연 해제" : "입고지연"}</button>
+        {(processingSent || orderedDraft) && deletionAvailable && <button type="button" onClick={onRemove} disabled={Boolean(deleteBlockReason) || optionsBusy || receivingPending} style={{...wmsWarnButton,width:"100%",height:"100%",minHeight:48,fontSize:13,opacity:deleteBlockReason ? .5 : 1}}>삭제</button>}
+        {orderedDraft && onOrdered && <button type="button" onClick={() => { if (window.confirm(`SKU ${line.skuId} 주문완료를 취소할까요?`)) onOrdered(false); }} disabled={orderBusy || receivingPending} style={{...wmsSecondaryButton,width:"100%",height:"100%",minHeight:48,fontSize:13}}>주문완료 취소</button>}
       </div>}
       {orderedDraft && editingVendor && <div style={{ marginTop: 10, display: "flex", gap: "6px", flexWrap: "wrap" }}>
         <VendorNameSelect value={vendorDraft} onChange={setVendorDraft} options={knownVendorNames} disabled={vendorSaving} />
@@ -1807,7 +1830,7 @@ function VendorOrderLineCard({
       </div>}
       {orderedDraft && vendorSaveError && <p style={{ fontSize: 12, color: "#c0392b", margin: "6px 0 0" }}>{vendorSaveError}</p>}
       {orderedDraft && deletionAvailable && deleteBlockReason && <p style={{fontSize:12,color:wmsColors.muted}}>{deleteBlockReason}</p>}
-      {(processingSent || orderedDraft) && <SentVendorMemoInput line={line} disabled={delayDisabled || Boolean(optionsBusy)} onSaved={onReceivingSaved} />}
+      {(processingSent || orderedDraft) && <SentVendorMemoInput line={line} disabled={delayDisabled || Boolean(optionsBusy) || receivingPending} onSaved={onReceivingSaved} />}
       {/* 영수증 단가가 다르면 여기서 받은 수량·입고단가를 고치고, 확인 후 제품DB 원가(부가세 포함)에 백업과 함께 반영한다. */}
       {(processingSent || orderedDraft) && <CostPriceEditor skuId={line.skuId} currentCost={currentCost} supplyPrice={supplyPrice} onSaved={onCostSaved} />}
       {(processingSent || orderedDraft) && statusMessage && <p role="status" style={{fontSize:12,color:wmsColors.warn}}>{statusMessage}</p>}

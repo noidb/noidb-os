@@ -6,7 +6,7 @@ import { targetVendorVersion, transferSentVendorLine, type SentVendorTransferInp
 import { wmsGhostButton, wmsSecondaryButton, wmsSageButton } from "@/lib/wms/ui-tokens";
 import VendorNameSelect from "./VendorNameSelect";
 
-export default function SentVendorChangeButton({ line, options, onMoved, style }: { line: VendorOrderDraftLine; options: string[]; onMoved: (line: VendorOrderDraftLine, snapshot: PickingWaveStoreSnapshot) => void; style?: CSSProperties }) {
+export default function SentVendorChangeButton({ line, options, onMoved, style, disabled = false }: { line: VendorOrderDraftLine; options: string[]; onMoved: (line: VendorOrderDraftLine, snapshot: PickingWaveStoreSnapshot) => void; style?: CSSProperties; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [vendor, setVendor] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [preview, setPreview] = useState<{ input: SentVendorTransferInput; quantity: number } | null>(null);
@@ -27,7 +27,7 @@ export default function SentVendorChangeButton({ line, options, onMoved, style }
     } catch (e) { setError(e instanceof Error ? e.message : "저장하지 못했습니다."); setPreview(null); } finally { setBusy(false); }
   }
   return <>
-    <button type="button" style={{ ...wmsSecondaryButton, width: "100%", minHeight: 48, fontSize: 13, ...style }} onClick={() => { setOpen(true); setPreview(null); setError(""); }}>거래처 수정</button>
+    <button type="button" disabled={disabled} style={{ ...wmsSecondaryButton, width: "100%", minHeight: 48, fontSize: 13, ...style }} onClick={() => { setOpen(true); setPreview(null); setError(""); }}>거래처 수정</button>
     {open && <div style={{ position: "fixed", inset: 0, zIndex: 1100, background: "#0008", padding: 14, display: "grid", placeItems: "center" }}>
       <section role="dialog" aria-modal="true" aria-label="전송완료 거래처 수정" style={{ width: "100%", maxWidth: 440, maxHeight: "85dvh", overflowY: "auto", boxSizing: "border-box", padding: 18, borderRadius: 16, background: "white", display: "grid", gap: 12 }}>
         <strong>거래처 수정 · SKU {line.skuId}</strong>
