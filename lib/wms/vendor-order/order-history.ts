@@ -99,6 +99,7 @@ export interface SkuOrderSummary {
   coupangConfirmed: number | null; coupangReceived: number; coupangOpen: number | null; coupangUpcoming: number;
 }
 
+/** month: 'YYYY-MM'(그 달) 또는 'YYYY'(그 해) 또는 null(전체). */
 export function summarizeBySku(rows: readonly VendorOrderHistoryRow[], coupang: CoupangRecords, month: string | null, today = kstDay(new Date().toISOString())): SkuOrderSummary[] {
   const result = new Map<string, SkuOrderSummary>();
   const entry = (skuId: string) => {
@@ -109,7 +110,7 @@ export function summarizeBySku(rows: readonly VendorOrderHistoryRow[], coupang: 
   const vendorSkus = new Set<string>();
   for (const row of rows) {
     vendorSkus.add(row.skuId);
-    if (month && row.month !== month) continue;
+    if (month && !row.month.startsWith(month)) continue;
     const item = entry(row.skuId);
     if (!item.vendorNames.includes(row.vendorName)) item.vendorNames.push(row.vendorName);
     item.productName ||= row.productName; item.optionLabel ||= row.optionLabel; item.modelName ||= row.modelName; item.imageUrl ||= row.imageUrl; item.barcode ||= row.barcode;
@@ -125,12 +126,12 @@ export function summarizeBySku(rows: readonly VendorOrderHistoryRow[], coupang: 
     const key = JSON.stringify([event.orderNo, event.skuId]);
     const confirmedLine = confirmedByKey.get(key);
     const eventMonth = (confirmedLine?.expectedDate || event.inboundDate).slice(0, 7);
-    if (month && eventMonth !== month) continue;
+    if (month && !eventMonth.startsWith(month)) continue;
     entry(event.skuId).coupangReceived += event.quantity;
     receivedByKey.set(key, (receivedByKey.get(key) || 0) + event.quantity);
   }
   for (const [key, line] of confirmedByKey) {
-    if (month && line.expectedDate.slice(0, 7) !== month) continue;
+    if (month && !line.expectedDate.slice(0, 7).startsWith(month)) continue;
     const item = entry(line.skuId);
     item.coupangConfirmed = (item.coupangConfirmed || 0) + line.confirmedQuantity;
     const remaining = Math.max(0, line.confirmedQuantity - (receivedByKey.get(key) || 0));

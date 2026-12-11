@@ -49,7 +49,7 @@ import SentVendorMemoInput from "./SentVendorMemoInput";
 import { isVendorLineResolved, vendorLineClassification } from "@/lib/wms/vendor-order/receiving-state";
 import ImageEditSheet from "../ImageEditSheet";
 import { ExternalLinkIcon } from "../../../../icons";
-import { buildVendorOrderHistory, duplicateOrderWarnings, extractCoupangRecords, duplicateWarningText, type DuplicateOrderWarning } from "@/lib/wms/vendor-order/order-history";
+import { buildVendorOrderHistory, duplicateOrderWarnings, extractCoupangRecords, duplicateWarningText, type CoupangInboundLine, type DuplicateOrderWarning } from "@/lib/wms/vendor-order/order-history";
 
 /**
  * 거래처별 부족분 발주서(초안) 화면. 완료된 통합 피킹(웨이브)의 부족 수량을 제품DB "거래처" 기준으로
@@ -404,7 +404,15 @@ export default function VendorOrdersPage({ params, sharedSnapshot, historyView =
   // 2026-11-13 사용자 요청: 거래처·주문완료 여부와 상관없이 발주 목록에 이미 있는 SKU는 다시 넣지 않는다.
   // 2026-12-11 중복발주 방지: 같은 SKU를 이미 주문(미입고)했거나 최근 30일 안에 입고받아 쿠팡에 다 못 보냈으면 '주문 전' 카드에 알린다.
   // 공용 기록(sharedSnapshot)에 이 화면에서 방금 바꾼 줄을 덮어 계산한다.
-  const coupangInbound = useMemo(() => sharedSnapshot ? extractCoupangRecords(sharedSnapshot).inbound : [], [sharedSnapshot]);
+  // 중복경고에서 빼는 쿠팡 입고수량: 입고결과(마감 쉽먼트) 기록을 한 번 읽어 온다. 못 읽으면 확장이 모은 작은 목록으로 대신한다.
+  const [coupangInboundRecords, setCoupangInboundRecords] = useState<CoupangInboundLine[] | null>(null);
+  useEffect(() => {
+    if (!sharedSnapshot || historyView) return;
+    let disposed = false;
+    void fetch("/api/wms/vendor-orders/coupang-records", { cache: "no-store" }).then(response => response.json()).then(data => { if (!disposed && data?.ok && Array.isArray(data.inbound)) setCoupangInboundRecords(data.inbound); }).catch(() => undefined);
+    return () => { disposed = true; };
+  }, [Boolean(sharedSnapshot), historyView]);
+  const coupangInbound = useMemo(() => coupangInboundRecords || (sharedSnapshot ? extractCoupangRecords(sharedSnapshot).inbound : []), [coupangInboundRecords, sharedSnapshot]);
   const duplicateWarnings = useMemo(() => {
     if (!sharedSnapshot) return new Map<string, DuplicateOrderWarning>();
     const byId = new Map(sharedSnapshot.vendorOrderLines.map(line => [line.id, line]));
