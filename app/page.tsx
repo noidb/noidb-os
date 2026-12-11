@@ -1065,6 +1065,38 @@ export default function Home() {
       ? variantThumbs[variant.key]
       : variants.filter(item => item.color === variant.color).length === 1 ? optionThumbs[variant.color] || null : null,
   ])), [variants, variantThumbs, optionThumbs]);
+  // 2026-12-11 3번 기본정보에서 카테고리·성별·색상·사이즈를 바꾸면 옵션 칸 이름이 바뀌어, 칸에 넣어 둔 사진이 화면과 목록에서 모두 사라졌다(wh011196).
+  // 이제 칸이 없어진 옵션 사진은 같은 색상·사이즈의 새 칸으로 옮기고, 옮길 칸이 없으면 5번 이미지 목록으로 되돌린다. 어떤 값을 고쳐도 사진이 사라지지 않는다.
+  useEffect(() => {
+    if (variantOptions.error) return;
+    const liveKeys = new Set(variants.map(variant => variant.key));
+    const liveColors = new Set(variants.map(variant => variant.color));
+    const orphanKeys = Object.keys(variantThumbs).filter(key => variantThumbs[key]?.dataUrl && !liveKeys.has(key));
+    const orphanColors = Object.keys(optionThumbs).filter(color => optionThumbs[color]?.dataUrl && !liveColors.has(color));
+    if (!orphanKeys.length && !orphanColors.length) return;
+    const nextThumbs: Record<string, SlotImage | null> = { ...variantThumbs };
+    const toPool: SlotImage[] = [];
+    for (const key of orphanKeys) {
+      const slot = nextThumbs[key]!;
+      delete nextThumbs[key];
+      let color = "", size = "";
+      try { const parsed = JSON.parse(key); color = String(parsed?.[1] ?? ""); size = String(parsed?.[2] ?? ""); } catch { /* 예전 형식 키 */ }
+      const target = variants.find(variant => variant.color === color && variant.size === size && !nextThumbs[variant.key]?.dataUrl);
+      if (target) nextThumbs[target.key] = slot;
+      else toPool.push(slot);
+    }
+    if (orphanKeys.length) setVariantThumbs(nextThumbs);
+    if (orphanColors.length) {
+      orphanColors.forEach(color => toPool.push(optionThumbs[color]!));
+      setOptionThumbs(prev => Object.fromEntries(Object.entries(prev).filter(([color]) => !orphanColors.includes(color))));
+    }
+    if (toPool.length) {
+      setUploadPool(prev => toPool.reduce((list, slot) => insertIntoPool(list, poolOriginal(slot)), prev));
+      setMessage(`옵션이 바뀌어 칸이 없어진 사진 ${toPool.length}장을 5번 이미지 목록으로 되돌렸습니다. 새 옵션 칸에 다시 끌어 넣어 주세요.`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [variants, variantThumbs, optionThumbs, variantOptions.error]);
+
   const legacyColorThumbs = Object.entries(optionThumbs).filter(([color, slot]) =>
     slot?.dataUrl && variants.filter(variant => variant.color === color).length > 1);
   const requireVariantImages = () => {
@@ -2599,6 +2631,17 @@ export default function Home() {
       .map(image => ({ dataUrl: image.source || image.dataUrl, fileName: image.fileName }));
   }, [uploadPool, mainWear, allOptions, detailCut, wear01, wear02, customSlots]);
 
+  // 2026-12-11 AI 사진편집이 '이미 추가됨'을 판단할 때 지금 5번 목록·모든 칸에 실제로 있는 사진만 인정한다.
+  const presentImages = useMemo(() => {
+    const set = new Set<string>();
+    const all: Array<SlotImage | null | undefined> = [
+      ...uploadPool, mainWear, allOptions, detailCut, wear01, wear02, extra01, extra02, extra03,
+      ...customSlots.map(item => item.slot), ...Object.values(variantThumbs), ...Object.values(optionThumbs),
+    ];
+    all.forEach(image => { [image?.dataUrl, image?.source, image?.originDataUrl].forEach(value => { if (value) set.add(value); }); });
+    return set;
+  }, [uploadPool, mainWear, allOptions, detailCut, wear01, wear02, extra01, extra02, extra03, customSlots, variantThumbs, optionThumbs]);
+
   const openPhotoSelect = async (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
     const hasWork = Boolean(product.modelNo?.trim() || product.modelName?.trim() || photos.length || uploadPool.length);
     if (!model || !hasWork) return;
@@ -4077,6 +4120,7 @@ export default function Home() {
             modelName={model}
             category={product.category}
             poolImages={quickRemakePool}
+            presentImages={presentImages}
             incomingFile={incomingDetailFile}
             incomingToken={incomingDetailToken}
             preparedDetail={preparedDetail}

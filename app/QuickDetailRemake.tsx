@@ -82,6 +82,8 @@ type Props = {
   reviewHostId?: string;
   /** 5번 쿠팡 등록이미지(목록·칸)의 사진. 상세페이지 없이 여기서 골라 바로 AI 편집을 시작할 수 있다. */
   poolImages?: Array<{ dataUrl: string; fileName: string }>;
+  /** 2026-12-11 지금 5번 이미지 목록·칸에 실제로 있는 사진(dataUrl·source). 여기서 빠진 사진은 '추가됨'으로 보지 않고 다시 넣을 수 있게 한다. */
+  presentImages?: Set<string>;
 };
 
 /** 2026-11-04 쿠팡은 상세페이지 가로 780px 미만을 반려한다. 기존 상세페이지를 자르거나 로고를 붙인 결과가 더 좁으면 780px로 키운다(780 이상이면 그대로). */
@@ -298,10 +300,14 @@ function makeWearLook(style: QuickDetailStyle = "clean"): WearLook {
   };
 }
 
-export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", incomingFile, incomingToken, preparedDetail = null, onComplete, onAddToList, request = null, reviewHostId, poolImages = [] }: Props) {
+export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", incomingFile, incomingToken, preparedDetail = null, onComplete, onAddToList, request = null, reviewHostId, poolImages = [], presentImages }: Props) {
   const [pickingPool, setPickingPool] = useState(false);
   /** 이미 5번 목록에 넣은 AI 사진 — "이어서 만들기"를 다시 눌러도 같은 사진이 두 번 들어가지 않게 한다. */
   const alreadyAdded = useRef(new Set<string>());
+  // 2026-12-11 한 번 넣었더라도 5번 목록·칸에서 사라졌으면(옵션 변경 등) '추가됨'으로 보지 않는다 → "등록이미지에 추가"로 다시 넣을 수 있다.
+  const presentRef = useRef(presentImages);
+  presentRef.current = presentImages;
+  const isAdded = (source: string) => alreadyAdded.current.has(source) && (!presentRef.current || presentRef.current.has(source));
   /** 같은 상세페이지의 착용컷은 모두 같은 모델 느낌(머리색·피부·옷·배경)이 되도록 한 번만 정해서 계속 쓴다. */
   const wearLookRef = useRef<WearLook | null>(null);
   /** 2026-11-30 사용자가 "기준 얼굴로 정하기"를 누른 착용컷. 나머지 착용컷은 이 사진의 얼굴·머리·옷을 따라 만든다(없으면 먼저 끝난 착용컷). */
@@ -428,9 +434,9 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     return originalSections.filter(section => {
       const edited = editedById.get(section.id);
       const source = sectionActions[section.id] !== "original" && edited ? edited.dataUrl : section.dataUrl;
-      return !alreadyAdded.current.has(source);
+      return !isAdded(source);
     }).length;
-  }, [originalSections, editedById, sectionActions, addedVersion]);
+  }, [originalSections, editedById, sectionActions, addedVersion, presentImages]);
 
   useEffect(() => {
     void listQuickDrafts().then(items => { setDrafts(items); setDraftsReady(true); }).catch(() => setDraftsReady(true));
@@ -630,7 +636,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       const items: Array<{ fileName: string; dataUrl: string; source: string }> = [];
       for (let index = 0; index < sections.length; index += 1) {
         const source = sections[index].dataUrl;
-        if (alreadyAdded.current.has(source)) continue;
+        if (isAdded(source)) continue;
         items.push({ fileName: `${base}-cut-${stamp.slice(-4)}-${String(index + 1).padStart(2, "0")}.jpg`, dataUrl: await extendToSquareCanvas(source, await listSquareSize(source)), source });
         alreadyAdded.current.add(source);
       }
@@ -720,7 +726,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         const useEdited = sectionActions[section.id] !== "original" && edited;
         const source = useEdited ? edited.dataUrl : section.dataUrl;
         // 이미 목록에 들어간 사진(AI 편집 후 자동 추가 포함)은 다시 넣지 않는다.
-        if (alreadyAdded.current.has(source)) continue;
+        if (isAdded(source)) continue;
         // 제품컷·착용컷을 확인한 사진만 구분을 함께 넘긴다(빈 칸 자동 채우기에 쓴다).
         items.push({ fileName: `${base}-cut-${stamp}-${String(index + 1).padStart(2, "0")}.jpg`, dataUrl: await extendToSquareCanvas(source, await listSquareSize(source)), source, kind: section.reason !== UNSORTED_REASON ? section.kind : undefined });
         alreadyAdded.current.add(source);
