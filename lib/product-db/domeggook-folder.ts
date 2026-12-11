@@ -362,3 +362,75 @@ async function appendMoveLog(modelDir: FileSystemDirectoryHandle, report: MoveRe
   await writable.write(before + lines.join("\n") + "\n");
   await writable.close();
 }
+
+/** 도매꾹용 상세이미지 분할: 세로 조각 높이(px)와 JPEG 화질. */
+export const DETAIL_SPLIT_HEIGHT = 1200;
+export const DETAIL_SPLIT_QUALITY = 0.95;
+
+/** 조각 경계 계산(테스트용으로 따로 둔다): [시작 y, 높이] 목록. 마지막 조각은 남은 높이만큼. */
+export function detailSplitRanges(totalHeight: number, pieceHeight = DETAIL_SPLIT_HEIGHT): [number, number][] {
+  const out: [number, number][] = [];
+  for (let y = 0; y < totalHeight; y += pieceHeight) out.push([y, Math.min(pieceHeight, totalHeight - y)]);
+  return out;
+}
+
+export function detailSplitName(model: string, index: number) {
+  return `${model}_${String(index + 1).padStart(2, "0")}.jpg`;
+}
+
+/**
+ * 2026-12-11 긴 상세이미지(모델명.jpg)를 가로 그대로, 세로 1200px씩 잘라 모델명_01.jpg, 모델명_02.jpg … 로 만든다.
+ * 브라우저 캔버스에서 JPEG 95로 만든다. 원본 blob은 바꾸지 않는다.
+ */
+export async function splitDetailImage(blob: Blob, model: string, pieceHeight = DETAIL_SPLIT_HEIGHT): Promise<{ name: string; blob: Blob }[]> {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const pieces: { name: string; blob: Blob }[] = [];
+    const ranges = detailSplitRanges(bitmap.height, pieceHeight);
+    for (let i = 0; i < ranges.length; i++) {
+      const [y, h] = ranges[i];
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("캔버스를 만들 수 없습니다.");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, y, bitmap.width, h, 0, 0, bitmap.width, h);
+      const piece = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", DETAIL_SPLIT_QUALITY));
+      if (!piece) throw new Error(`${detailSplitName(model, i)} 만들기 실패`);
+      pieces.push({ name: detailSplitName(model, i), blob: piece });
+    }
+    return pieces;
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** 모델 폴더의 하위 폴더에서 파일 하나를 읽는다(이름 대소문자 무시). 없으면 null. */
+export async function readModelFile(model: ModelDirResult, subfolder: string, fileName: string): Promise<File | null> {
+  const dir = await model.dir.getDirectoryHandle(subfolder).catch(() => null);
+  if (!dir) return null;
+  const key = fileName.toLowerCase();
+  for await (const [name, entry] of (dir as any).entries()) {
+    if (entry.kind === "file" && name.toLowerCase() === key) return (entry as FileSystemFileHandle).getFile();
+  }
+  return null;
+}
+
+/** 다시 저장해 조각 수가 줄었을 때 남는 예전 조각(모델명_NN.jpg, NN > keep)을 지운다. 지운 파일 이름을 돌려준다. */
+export async function removeStaleDetailPieces(model: ModelDirResult, subfolder: string, modelName: string, keep: number) {
+  const dir = await model.dir.getDirectoryHandle(subfolder).catch(() => null);
+  if (!dir) return [];
+  const prefix = `${modelName.toLowerCase()}_`;
+  const stale: string[] = [];
+  for await (const [name, entry] of (dir as any).entries()) {
+    if (entry.kind !== "file") continue;
+    const lower = name.toLowerCase();
+    if (!lower.startsWith(prefix) || !lower.endsWith(".jpg")) continue;
+    const num = lower.slice(prefix.length, -4);
+    if (/^\d{2,}$/.test(num) && Number(num) > keep) stale.push(name);
+  }
+  for (const name of stale) await dir.removeEntry(name).catch(() => undefined);
+  return stale;
+}

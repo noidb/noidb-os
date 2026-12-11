@@ -1436,7 +1436,7 @@ export default function ProductCatalogPage() {
     setFinishMessages(current => ({ ...current, [folder.path]: "" }));
     try {
       const dbRoot = await loadDirectoryHandle();
-      if (!dbRoot) throw new Error("상품등록자동저장 폴더가 이 컴퓨터에 연결되어 있지 않습니다. 메인(상품등록) 화면에서 상품DB 폴더를 먼저 선택해주세요.");
+      if (!dbRoot) throw new Error("상품등록자동저장 폴더가 이 컴퓨터에 연결되어 있지 않습니다. 메인(상품등록) 화면에서 상품등록자동저장 폴더를 먼저 선택해주세요.");
       if (!(await ensureReadWritePermission(dbRoot))) throw new Error("상품등록자동저장 폴더에 쓰기 권한이 필요합니다. 허용을 눌러주세요.");
       const result = await finishWaitingFolder(folder.path, await resolveProductDbRoot(dbRoot));
       setFolderMessage(`저장완료 · ${folder.name}: ${result.targets.map(target => `${target.folder} ${target.copied}장`).join(" · ")} (신상등록대기에서 정리됨)`);
