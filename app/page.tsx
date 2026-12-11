@@ -1583,8 +1583,8 @@ export default function Home() {
     setDomeQuickBusy(true);
     try {
       const dbModel = await getDomeModelDir();
-      const slot = domeThumbKey ? activeVariantThumbs[domeThumbKey] : null;
-      if (!slot?.dataUrl) throw new Error("먼저 옵션 썸네일 카드에서 '도매꾹 썸네일로 지정'을 눌러 한 장을 골라주세요.");
+      const slot = domeThumbKey ? getSlotValue(domeThumbKey) : null;
+      if (!slot?.dataUrl) throw new Error("먼저 5번 이미지 칸의 사진 카드에서 '도매꾹 썸네일로 지정'을 눌러 한 장을 골라주세요.");
       const blob = await makeDomeThumbBlob(slot.dataUrl);
       const savedAt = await writeModelFiles(dbModel, DOMEGGOOK_SUBFOLDER_NAME, [{ name: domeThumbName(model.trim()), blob }]);
       setDomeQuickMessage(`도매꾹 썸네일 저장 완료 → ${savedAt}\\${domeThumbName(model.trim())} (다른 파일·시트는 건드리지 않음)`);
@@ -2110,6 +2110,7 @@ export default function Home() {
   const toggleAiChecked = (key: string) => setAiCheckedSlots(prev => prev.includes(key) ? prev.filter(item => item !== key) : [...prev, key]);
   const aiSlotProps = (key: string) => ({
     aiEdit: { checked: aiCheckedSlots.includes(key), onToggle: () => toggleAiChecked(key), onEdit: () => requestAiEdit([key]) },
+    domeThumb: { selected: domeThumbKey === key, onToggle: () => setDomeThumbKey(prev => prev === key ? null : key) },
   });
 
   const swapSlots = (sourceKey: string, targetKey: string) => {
@@ -3073,7 +3074,7 @@ export default function Home() {
         pieces = await splitDetailImage(detailFile.blob, model.trim());
         splitNote = `상세 분할 ${pieces.length}조각(${pieces.map(piece => piece.name).join(", ")})`;
       }
-      const domeThumbSlot = domeThumbKey ? activeVariantThumbs[domeThumbKey] : null;
+      const domeThumbSlot = domeThumbKey ? getSlotValue(domeThumbKey) : null;
       const domeThumbFile = domeThumbSlot?.dataUrl ? [{ name: domeThumbName(model.trim()), blob: await makeDomeThumbBlob(domeThumbSlot.dataUrl) }] : [];
       const savedAt = await writeModelFiles(dbModel, DOMEGGOOK_SUBFOLDER_NAME, [...files.map(file => ({ name: file.filename, blob: file.blob })), ...pieces, ...domeThumbFile]);
       const removedStale = pieces.length ? await removeStaleDetailPieces(dbModel, DOMEGGOOK_SUBFOLDER_NAME, model.trim(), pieces.length) : [];
@@ -4157,7 +4158,6 @@ export default function Home() {
               title={`${variant.label} 썸네일`}
               filename={`${model || "모델명"}${variant.thumbFile}`}
               value={activeVariantThumbs[variant.key] || null}
-              domeThumb={{ selected: domeThumbKey === variant.key, onToggle: () => setDomeThumbKey(prev => prev === variant.key ? null : variant.key) }}
               onChange={slot => void setOptionThumbCovered(variant.key, slot)}
               onPoolDrop={index => assignPoolItem(index, `opt:${variant.key}`)}
               onReturnToPool={returnToPool}
