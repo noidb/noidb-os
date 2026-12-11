@@ -1101,11 +1101,12 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         </div>
         <div className={styles.colorPick}>
           <strong>의상 (착용컷)</strong>
-          <div role="radiogroup" aria-label="의상 선택">
-            {([["auto", "자동"], ["winter", "겨울(니트·코트·목도리)"], ["summer", "여름"]] as const).map(([value, title]) => <button key={value} type="button" role="radio" aria-checked={outfit === value} disabled={busy}
-              className={outfit === value ? styles.colorSelected : ""}
+          {/* 2026-12-11 의상 선택도 '제품 컬러'처럼 칸이 보이는 카드형(아이콘 원+이름+짧은 설명)으로 바꿈. 값(auto·winter·summer)은 그대로. */}
+          <div role="radiogroup" aria-label="의상 선택" className={styles.outfitChoices}>
+            {([["auto", "자동", "사진에 맞춤", "✨"], ["winter", "겨울", "니트·코트·목도리", "🧣"], ["summer", "여름", "가벼운 옷", "☀️"]] as const).map(([value, title, sub, icon]) => <button key={value} type="button" role="radio" aria-checked={outfit === value} disabled={busy}
+              className={outfit === value ? styles.colorSelected : ""} title={`${title} (${sub})`}
               onClick={() => { if (outfit === value) return; setOutfit(value); invalidateResult(); }}>
-              {title}
+              <i aria-hidden>{icon}</i>{title}<small>{sub}</small>
             </button>)}
           </div>
           <input type="text" value={outfitNote} maxLength={200} disabled={busy} placeholder="추가 요청 (예: 검은 코트에 목도리)" aria-label="의상 추가 요청"
