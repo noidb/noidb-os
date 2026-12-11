@@ -593,6 +593,8 @@ export default function Home() {
   const [batchMode, setBatchMode] = useState<"practice" | "actual" | "edit" | "domeggook">("actual");
   const [quoteQueue, setQuoteQueue] = useState<QuoteQueueRecord[]>([]);
   const [quoteQueueBusy, setQuoteQueueBusy] = useState("");
+  /** 2026-12-11 묶음 견적서 칩에 보일 대표 사진(모델명 소문자 → 제품DB 이미지 URL). 마지막 값을 기억해 바로 보여 준다. */
+  const [quoteThumbs, setQuoteThumbs] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<ListedProductDraft[]>([]);
   const [showDrafts, setShowDrafts] = useState(false);
   const [draftStatus, setDraftStatus] = useState("");
@@ -1682,8 +1684,10 @@ export default function Home() {
       const response = await fetch("/api/google-sheet?action=quoteQueueList", { cache: "no-store" });
       const data = await response.json();
       if (!response.ok || data.error) throw new Error(data.error || "견적서 대기목록 조회 실패");
-      setQuoteQueue(Array.isArray(data.records) ? data.records : []);
+      const records: QuoteQueueRecord[] = Array.isArray(data.records) ? data.records : [];
+      setQuoteQueue(records);
       if (data.configured === false) setExportMessage("Google 시트 연결 후 견적서 대기목록을 사용할 수 있습니다.");
+      void loadQuoteThumbs(records);
     } catch (error) {
       setExportMessage(`오류: ${error instanceof Error ? error.message : "견적서 대기목록 조회 실패"}`);
     } finally {
@@ -1691,8 +1695,29 @@ export default function Home() {
     }
   };
 
+  // 대기목록 모델의 대표 사진을 제품DB 이미지 칸에서 찾는다(사진이 아직 없는 모델만, 화면은 기다리지 않음).
+  const loadQuoteThumbs = async (records: QuoteQueueRecord[]) => {
+    const wanted = new Set(records.map(record => String(record.model || "").trim().toLowerCase()).filter(Boolean));
+    const known: Record<string, string> = (() => { try { return JSON.parse(localStorage.getItem("noidb-quote-thumbs") || "{}"); } catch { return {}; } })();
+    if (![...wanted].some(model => !known[model])) return;
+    try {
+      const response = await fetch("/api/wms/product-catalog", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok || !Array.isArray(data.items)) return;
+      const next: Record<string, string> = {};
+      for (const item of data.items as { modelName?: string; imageUrl?: string }[]) {
+        const model = String(item.modelName || "").trim().toLowerCase();
+        if (wanted.has(model) && !next[model] && item.imageUrl) next[model] = String(item.imageUrl);
+      }
+      wanted.forEach(model => { if (!next[model] && known[model]) next[model] = known[model]; });
+      localStorage.setItem("noidb-quote-thumbs", JSON.stringify(next));
+      setQuoteThumbs(next);
+    } catch { /* 사진은 없어도 상품명으로 구분할 수 있다 */ }
+  };
+
   // 페이지를 다시 열어도 마지막 대기목록을 자동으로 표시한다. 버튼은 수동 새로고침용으로 남긴다.
   useEffect(() => {
+    try { setQuoteThumbs(JSON.parse(localStorage.getItem("noidb-quote-thumbs") || "{}")); } catch { /* 없으면 새로 찾는다 */ }
     void loadQuoteQueue();
   // 최초 화면 진입 시 한 번만 불러온다.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -4392,9 +4417,14 @@ export default function Home() {
                   <span>{group.models.toLocaleString()}모델 · {group.skuCount.toLocaleString()} SKU행</span>
                   <span className="quoteModelNames">포함 모델:</span>
                   <span className="quoteModelChips">
-                    {group.modelNames.map(modelName => (
+                    {group.modelNames.map(modelName => {
+                      const record = group.records.find(item => item.model === modelName);
+                      const title = String(record?.payload?.title || "").trim();
+                      const thumb = getWmsDisplayImageUrl(quoteThumbs[modelName.trim().toLowerCase()] || "");
+                      return (
                       <span className="quoteModelChip" key={modelName}>
-                        {modelName}
+                        {thumb && <img className="quoteModelThumb" src={thumb} alt="" loading="lazy" />}
+                        <span className="quoteModelText"><b>{modelName}</b>{title && <em>{title}</em>}</span>
                         <button
                           type="button"
                           aria-label={`${modelName} 대기목록에서 삭제`}
@@ -4403,7 +4433,8 @@ export default function Home() {
                           onClick={() => void deleteQuoteModel(modelName)}
                         >×</button>
                       </span>
-                    ))}
+                      );
+                    })}
                   </span>
                 </div>
                 <div className="quoteGroupActions">
