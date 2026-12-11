@@ -1,4 +1,5 @@
 import type { ProductDbFile } from "./files";
+import { assertProductDbRoot } from "./idb";
 
 async function getOrCreateDir(parent: FileSystemDirectoryHandle, name: string) {
   return parent.getDirectoryHandle(name, { create: true });
@@ -28,6 +29,7 @@ export async function writeProductDbFiles(
   files: ProductDbFile[],
   options: { overwriteExisting?: boolean } = {}
 ) {
+  assertProductDbRoot(root);
   const categoryDir = await getOrCreateDir(root, category);
   const modelDir = await getOrCreateDir(categoryDir, model);
   const saved: string[] = [];
@@ -67,6 +69,7 @@ export async function ensureProductFolderTree(
   category: string,
   model: string
 ) {
+  assertProductDbRoot(root);
   const categoryDir = await getOrCreateDir(root, category);
   return getOrCreateDir(categoryDir, model);
 }
@@ -92,6 +95,7 @@ export async function assertProductDbFilesWritable(
   model: string,
   files: ProductDbFile[]
 ) {
+  assertProductDbRoot(root);
   const categoryDir = await getOrCreateDir(root, category);
   const modelDir = await getOrCreateDir(categoryDir, model);
   const existing: string[] = [];

@@ -1,4 +1,4 @@
-import { ensureReadWritePermission, loadDomeggookRoot, saveDomeggookRoot } from "./idb";
+import { assertProductDbRoot, ensureReadWritePermission, loadDomeggookRoot, saveDomeggookRoot } from "./idb";
 
 /**
  * 2026-12-10 한 모델의 이미지는 상품등록자동저장(상품DB 폴더)의 카테고리\\모델명 한 곳에 모은다.
@@ -94,6 +94,7 @@ export async function ensureDbModelDir(dbRoot: FileSystemDirectoryHandle, model:
   const name = safeModelFolderName(model);
   const cat = safeModelFolderName(category || "");
   if (!name || !cat) return null;
+  assertProductDbRoot(dbRoot);
   const categoryDir = await dbRoot.getDirectoryHandle(cat, { create: true });
   return { dir: await categoryDir.getDirectoryHandle(name, { create: true }), rel: `${cat}\\${name}` };
 }

@@ -8,6 +8,7 @@ import AppNavigation from "./AppNavigation";
 import {
   ensureReadWritePermission,
   loadDirectoryHandle,
+  resolveProductDbRoot,
   saveDirectoryHandle,
   supportsDirectoryPicker,
 } from "@/lib/product-db/idb";
@@ -692,12 +693,14 @@ export default function Home() {
     setDbSupported(supportsDirectoryPicker());
     (async () => {
       try {
-        const handle = await loadDirectoryHandle();
-        if (!handle) return;
-        if (!(await ensureReadWritePermission(handle))) {
+        const saved = await loadDirectoryHandle();
+        if (!saved) return;
+        if (!(await ensureReadWritePermission(saved))) {
           setDbStatus("저장된 폴더 권한이 없습니다. 다시 선택해주세요.");
           return;
         }
+        // ★전체제품사진으로 연결돼 있으면 그 안의 상품등록자동저장을 쓴다(카테고리 폴더가 엉뚱한 곳에 생기지 않게).
+        const handle = await resolveProductDbRoot(saved);
         setDbHandle(handle);
         setDbFolderName(handle.name);
         setDbStatus(`저장폴더 연결 완료: ${handle.name}`);
@@ -1437,7 +1440,9 @@ export default function Home() {
     if (!dbHandle) return setStatus("먼저 상품DB 폴더를 선택해주세요.");
     if (!model || !product.category) return setStatus("카테고리와 모델명을 먼저 확인해주세요.");
     try {
-      const modelDir = await ensureProductFolderTree(dbHandle, product.category, model);
+      // 상품등록자동저장\카테고리\모델명 을 연다. 이미 있는 모델 폴더(대소문자 무시)를 먼저 찾는다.
+      const existing = await findDbModelDir(dbHandle, model.trim());
+      const modelDir = existing?.dir || await ensureProductFolderTree(dbHandle, product.category, model);
       const picker = (window as any).showOpenFilePicker;
       if (typeof picker !== "function") {
         setStatus("이 브라우저에서는 파일 목록 바로가기를 지원하지 않습니다.");
@@ -1756,14 +1761,18 @@ export default function Home() {
     }
     try {
       if (!(await ensureReadWritePermission(dbHandle))) throw new Error("상품DB 폴더 권한이 필요합니다.");
-      const categoryDir = await dbHandle.getDirectoryHandle(group.category, { create: true });
+      // 2026-12-11: 폴더를 새로 만들지 않는다. 상품등록자동저장\카테고리 를 열고, 없으면 상품등록자동저장을 연다.
+      const root = await resolveProductDbRoot(dbHandle);
+      if (root !== dbHandle) setDbHandle(root);
+      const categoryDir = await root.getDirectoryHandle(group.category).catch(() => null);
+      if (!categoryDir) setExportMessage(`${root.name} 안에 아직 ${group.category} 폴더가 없어 ${root.name} 폴더를 엽니다. 묶음 견적서를 다운로드하면 ${group.category} 폴더가 생깁니다.`);
       const picker = (window as any).showOpenFilePicker;
       if (typeof picker !== "function") {
         setExportMessage("이 브라우저에서는 폴더 파일 목록 바로가기를 지원하지 않습니다.");
         return;
       }
       const handles = await picker({
-        startIn: categoryDir,
+        startIn: categoryDir || root,
         multiple: false,
         types: [{
           description: "Excel 견적서",
@@ -2589,12 +2598,14 @@ export default function Home() {
       return;
     }
     try {
-      const handle = await window.showDirectoryPicker({ mode: "readwrite" });
-      if (!(await ensureReadWritePermission(handle))) {
+      const picked = await window.showDirectoryPicker({ mode: "readwrite" });
+      if (!(await ensureReadWritePermission(picked))) {
         setDbStatus("폴더 쓰기 권한이 필요합니다.");
         return;
       }
-      await saveDirectoryHandle(handle);
+      await saveDirectoryHandle(picked);
+      // ★전체제품사진을 골랐으면 그 안의 상품등록자동저장으로 자동 전환한다.
+      const handle = await resolveProductDbRoot(picked);
       setDbHandle(handle);
       setDbFolderName(handle.name);
       setDbStatus(`저장폴더 연결 완료: ${handle.name}`);

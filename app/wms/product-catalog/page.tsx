@@ -9,7 +9,7 @@ import { resolveDisplayNameAndOption } from "@/lib/wms/display-name";
 import type { ProductCatalogItem } from "@/lib/wms/product-catalog";
 import { MAX_SELECTED_PHOTOS, clearPhotoSearch, connectPhotoFolder, FOLDER_TIER_LABELS, loadPhotoSearch, loadSavedThumbnail, saveThumbnail, openPhotoFolders, openModelFolderDirect, openSavedPhotos, photoFolderName, photoFolderReady, savePhotoSearch, searchPhotoFolder, savePreparedPhotos, photoScanIssues, noteScanIssue, inspectPhotoFolders, type FolderInspectRow, type FolderTier, type LocalPhoto } from "@/lib/image-search/browser-folder";
 import { finishWaitingFolder, modelsInFolderName } from "@/lib/image-search/browser-folder";
-import { ensureReadWritePermission, loadDirectoryHandle } from "@/lib/product-db/idb";
+import { ensureReadWritePermission, loadDirectoryHandle, resolveProductDbRoot } from "@/lib/product-db/idb";
 import { findNewProductFolders, loadWaitingFolders, openNewProductFolder, readProductInfoText, refreshWaitingFolders, type NewProductFolder, type WaitingFolders } from "@/lib/image-search/browser-folder";
 import { deletePhotoFiles, loadPreparedDetail, reopenPhotoUrl, requestPhotoDeletePermission, savePreparedDetail } from "@/lib/image-search/browser-folder";
 import { identifyPhoto, modelFolderOf, photoPriority, photoTier, type PhotoIdentity, type PhotoTier } from "@/lib/image-search/photo-kind";
@@ -1438,7 +1438,7 @@ export default function ProductCatalogPage() {
       const dbRoot = await loadDirectoryHandle();
       if (!dbRoot) throw new Error("상품등록자동저장 폴더가 이 컴퓨터에 연결되어 있지 않습니다. 메인(상품등록) 화면에서 상품DB 폴더를 먼저 선택해주세요.");
       if (!(await ensureReadWritePermission(dbRoot))) throw new Error("상품등록자동저장 폴더에 쓰기 권한이 필요합니다. 허용을 눌러주세요.");
-      const result = await finishWaitingFolder(folder.path, dbRoot);
+      const result = await finishWaitingFolder(folder.path, await resolveProductDbRoot(dbRoot));
       setFolderMessage(`저장완료 · ${folder.name}: ${result.targets.map(target => `${target.folder} ${target.copied}장`).join(" · ")} (신상등록대기에서 정리됨)`);
       window.scrollTo({ top: 0, behavior: "smooth" });
       void reloadWaitingFolders();
