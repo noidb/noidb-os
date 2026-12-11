@@ -4430,6 +4430,7 @@ export default function Home() {
 
       {/* 2026-11-11 자주 쓰는 저장 메뉴: 스크롤 위치와 상관없이 화면에 따라다닌다(7번 칸의 같은 버튼과 같은 동작). */}
       <nav className={"floatingSaveBar" + (saveBarLeft !== null ? " floatingSaveBarBeside" : "")} style={saveBarLeft !== null ? { left: saveBarLeft } : undefined} aria-label="자주 쓰는 저장 메뉴">
+        <button type="button" className="softBeigeButton" onClick={() => router.push("/wms/work-center")} title="작업센터 홈으로 갑니다">🏠 홈</button>
         <button type="button" className="softBeigeButton" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} title="화면 맨 위로 부드럽게 올라갑니다">▲ 맨 위로</button>
         <button type="button" className="softBeigeButton" onClick={openPhotoSelectInNewTab} title="새 탭에서 제품사진선택 화면을 엽니다">제품사진선택</button>
         <button type="button" className="softSageButton" disabled={draftSaving} onClick={() => void saveDraft()}>

@@ -37,11 +37,10 @@ function findContentRightEdge(self: HTMLElement | null): number | null {
 
 /**
  * 2026-12-11: 모든 화면 공통 '홈'·'맨 위로' 버튼(루트 layout에 한 번만 둔다).
- * - 넓은 화면: 본문 오른쪽 바로 옆 아래쪽에 붙어 따라다닌다(화면 끝에 있으면 안 보인다는 요청).
- *   본문 옆에 자리가 없거나 좁은 화면(모바일)은 화면 오른쪽 아래.
+ * - 화면 세로 가운데 높이에서 따라다닌다(사용자 요청: 아래쪽은 잘 안 보임). 홈이 위, 맨 위로가 아래.
+ * - 넓은 화면: 본문 오른쪽 바로 옆. 본문 옆에 자리가 없거나 좁은 화면(모바일)은 화면 오른쪽 가장자리.
  * - '홈'은 항상 보이고 작업센터(/wms/work-center)로 간다. 작업센터 화면에서는 숨긴다.
- * - '맨 위로'는 약 한 화면(최소 400px) 이상 내려가면 보인다. 상품등록 첫 화면("/")은 저장 메뉴에 이미 있어 숨긴다.
- * - 화면 아래 고정 작업 바(data-bottom-bar)가 보이면 그 위로 비켜 선다.
+ * - '맨 위로'는 약 한 화면(최소 400px) 이상 내려가면 보인다.
  * - z-index는 팝업(1000 이상)보다 낮아 팝업이 열리면 팝업이 버튼을 가린다.
  */
 export default function ScrollTopButton() {
@@ -49,7 +48,6 @@ export default function ScrollTopButton() {
   const router = useRouter();
   const groupRef = useRef<HTMLDivElement | null>(null);
   const [showTop, setShowTop] = useState(false);
-  const [bottom, setBottom] = useState(0);
   const [left, setLeft] = useState<number | null>(null);
   const lastEdgeRef = useRef<{ edge: number; vw: number } | null>(null);
 
@@ -59,12 +57,6 @@ export default function ScrollTopButton() {
     const update = () => {
       frame = 0;
       setShowTop(window.scrollY > Math.max(400, window.innerHeight * 0.8));
-      let lift = 0;
-      document.querySelectorAll<HTMLElement>("[data-bottom-bar]").forEach(bar => {
-        const rect = bar.getBoundingClientRect();
-        if (rect.height > 0 && rect.top < window.innerHeight) lift = Math.max(lift, window.innerHeight - rect.top);
-      });
-      setBottom(lift);
       const vw = document.documentElement.clientWidth;
       if (vw <= 760) { setLeft(null); return; }
       // 화면 아래쪽처럼 본문이 안 보이는 순간에는 마지막으로 찾은 본문 위치를 그대로 쓴다.
@@ -87,12 +79,13 @@ export default function ScrollTopButton() {
     };
   }, [pathname]);
 
+  // 상품등록 첫 화면("/")은 오른쪽 저장 메뉴(floatingSaveBar) 맨 위에 홈·맨 위로가 이미 있어 이 그룹을 띄우지 않는다.
+  if (pathname === "/") return null;
   const showHome = pathname !== HOME_PATH;
-  const topVisible = showTop && pathname !== "/";
+  const topVisible = showTop;
   if (!showHome && !topVisible) return null;
   const style: React.CSSProperties = {};
   if (left !== null) { style.left = left; style.right = "auto"; }
-  if (bottom > 0) style.bottom = `calc(${Math.round(bottom)}px + 12px)`;
   return (
     <div ref={groupRef} className="floatingNavGroup" style={style} aria-label="화면 이동">
       {showHome && (

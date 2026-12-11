@@ -941,7 +941,7 @@ html,body{overflow-x:clip}
 .pageCutPanel .detailActions button{padding:9px 12px;white-space:nowrap}
 .pageCutPanel .detailMessage{margin:8px 0}
 @media (max-width:900px){.pageCutPanel .detailActions{flex-wrap:wrap;flex-direction:row}.pageCutPanel .detailActions button{width:auto}}
-/* 2026-12-11 모든 화면 공통 '홈'·'맨 위로' 버튼(app/ScrollTopButton.tsx). 넓은 화면은 컴포넌트가 본문 옆으로 left를 정하고, 아래 고정 바가 있으면 bottom을 올린다. */
-.floatingNavGroup{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));z-index:95;display:flex;flex-direction:column;gap:8px;width:92px}
+/* 2026-12-11 모든 화면 공통 '홈'·'맨 위로' 버튼(app/ScrollTopButton.tsx). 화면 세로 가운데(홈 버튼 높이 기준)에 고정, 넓은 화면은 컴포넌트가 본문 옆으로 left를 정한다. */
+.floatingNavGroup{position:fixed;right:max(14px,env(safe-area-inset-right));top:calc(50% - 21px);z-index:95;display:flex;flex-direction:column;gap:8px;width:92px}
 .floatingNavGroup button{width:100%;min-height:42px;padding:0 8px;font-size:13px;font-weight:700;white-space:nowrap;box-shadow:0 4px 14px rgba(37,37,37,.18)!important}
-@media(max-width:600px){.floatingNavGroup{right:max(10px,env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));width:84px}.floatingNavGroup button{min-height:40px;font-size:12px}}
+@media(max-width:600px){.floatingNavGroup{right:max(10px,env(safe-area-inset-right));width:84px}.floatingNavGroup button{min-height:40px;font-size:12px}}
