@@ -34,6 +34,7 @@ export default function VendorOrderHistoryPage() {
   const [month, setMonth] = useState(thisMonth());
   const [year, setYear] = useState(thisMonth().slice(0, 4));
   const [metric, setMetric] = useState<YearMetric>("vendorOrdered");
+  const [cumulativeTab, setCumulativeTab] = useState<"months" | "years">("months");
   const [search, setSearch] = useState("");
   const [openOnly, setOpenOnly] = useState(false);
   const [openVendors, setOpenVendors] = useState<Set<string>>(new Set());
@@ -85,10 +86,17 @@ export default function VendorOrderHistoryPage() {
   // 누적(연도) SKU 표: 1~12월 칸과 연간·전체 누적.
   const yearly = useMemo(() => {
     if (view !== "sku" || period !== "all" || query || !rows) return null;
-    const months = Array.from({ length: 12 }, (_, index) => new Map(summarizeBySku(rows, coupang, `${year}-${String(index + 1).padStart(2, "0")}`).map(item => [item.skuId, item])));
-    const allTime = new Map(summarizeBySku(rows, coupang, null).map(item => [item.skuId, item]));
-    return { months, allTime };
-  }, [view, period, query, rows, coupang, year]);
+    const allTimeList = summarizeBySku(rows, coupang, null);
+    const allTime = new Map(allTimeList.map(item => [item.skuId, item]));
+    if (cumulativeTab === "years") {
+      // 연도별: 발주·쿠팡 기록이 있는 해를 모두 열로.
+      const years = [...new Set([...rows.map(row => row.month.slice(0, 4)), ...coupang.inbound.map(line => line.inboundDate.slice(0, 4)), ...coupang.confirmed.map(line => line.expectedDate.slice(0, 4))].filter(value => /^\d{4}$/.test(value)))].sort();
+      const items = allTimeList.filter(item => matchesQuery([item.skuId, item.barcode, item.productName, item.optionLabel, item.modelName, ...item.vendorNames])).filter(item => !openOnly || item.vendorOpen > 0 || (item.coupangOpen || 0) > 0);
+      return { items, columns: years.map(value => ({ label: `${value}년`, map: new Map(summarizeBySku(rows, coupang, value).map(item => [item.skuId, item])) })), allTime, totalLabel: "" };
+    }
+    const columns = Array.from({ length: 12 }, (_, index) => ({ label: `${index + 1}월`, map: new Map(summarizeBySku(rows, coupang, `${year}-${String(index + 1).padStart(2, "0")}`).map(item => [item.skuId, item])) }));
+    return { items: skuRows, columns, allTime, totalLabel: `${year} 합계` };
+  }, [view, period, query, rows, coupang, year, cumulativeTab, skuRows, openOnly]);
   const yearCounts = useMemo(() => { const map = new Map<string, number>(); for (const row of rows || []) map.set(row.month.slice(0, 4), (map.get(row.month.slice(0, 4)) || 0) + 1); return map; }, [rows]);
   const monthCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -150,7 +158,13 @@ export default function VendorOrderHistoryPage() {
       </div>
       {view === "orders" && <p style={{ margin: "0 0 8px", fontSize: 13, color: wmsColors.muted }}>{periodLabel} · {visible.length}건 · 주문 {totalQuantity.toLocaleString("ko-KR")}개 · 미입고 {openCount}건</p>}
 
-      {view === "sku" ? (rows === null ? <p style={{ color: wmsColors.muted }}>불러오는 중…</p> : (yearly ? <YearlySkuTable items={skuRows} months={yearly.months} allTime={yearly.allTime} year={year} metric={metric} onMetric={setMetric} /> : <SkuSummaryList items={skuRows} period={periodLabel} />)) : rows === null ? <p style={{ color: wmsColors.muted }}>불러오는 중…</p> : !visible.length ? <p style={{ color: wmsColors.muted, fontSize: 13 }}>{query ? "찾는 상품의 발주 기록이 없습니다." : wholePeriod ? "주문한 기록이 없습니다." : period === "all" ? "이 해에 주문한 기록이 없습니다." : "이 달에 주문한 기록이 없습니다."}</p> : (
+      {view === "sku" ? (rows === null ? <p style={{ color: wmsColors.muted }}>불러오는 중…</p> : (yearly ? <>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+          <button type="button" className={cumulativeTab === "months" ? "softSageButton" : "softApricotButton"} onClick={() => setCumulativeTab("months")} style={{ fontSize: 13, minHeight: 36, padding: "6px 4px" }}>누적 · 월별 ({year}년 1~12월)</button>
+          <button type="button" className={cumulativeTab === "years" ? "softSageButton" : "softApricotButton"} onClick={() => setCumulativeTab("years")} style={{ fontSize: 13, minHeight: 36, padding: "6px 4px" }}>누적 · 연도별</button>
+        </div>
+        <YearlySkuTable items={yearly.items} columns={yearly.columns} allTime={yearly.allTime} totalLabel={yearly.totalLabel} caption={cumulativeTab === "months" ? `${year}년 월별` : "연도별"} metric={metric} onMetric={setMetric} />
+      </> : <SkuSummaryList items={skuRows} period={periodLabel} />)) : rows === null ? <p style={{ color: wmsColors.muted }}>불러오는 중…</p> : !visible.length ? <p style={{ color: wmsColors.muted, fontSize: 13 }}>{query ? "찾는 상품의 발주 기록이 없습니다." : wholePeriod ? "주문한 기록이 없습니다." : period === "all" ? "이 해에 주문한 기록이 없습니다." : "이 달에 주문한 기록이 없습니다."}</p> : (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {vendorGroups.map(group => {
             const open = Boolean(query) || openVendors.has(group.vendorName);
@@ -221,7 +235,8 @@ const tableStyle: React.CSSProperties = { width: "100%", borderCollapse: "collap
 const thStyle: React.CSSProperties = { position: "sticky", top: 0, background: "#f4f1ec", borderBottom: "1px solid #e5dace", padding: "6px 6px", textAlign: "left", whiteSpace: "nowrap", fontWeight: 800 };
 const tdStyle: React.CSSProperties = { borderBottom: "1px solid #efe8de", padding: "4px 6px", whiteSpace: "nowrap", verticalAlign: "middle" };
 const numStyle: React.CSSProperties = { ...tdStyle, textAlign: "right", fontVariantNumeric: "tabular-nums" };
-const nameCell: React.CSSProperties = { maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis" };
+// 2026-12-11: 상품명은 자르지 않고 줄바꿈해서 전부 보인다.
+const nameCell: React.CSSProperties = { minWidth: 240, maxWidth: 420, whiteSpace: "normal", wordBreak: "keep-all", lineHeight: 1.35 };
 
 function Thumb({ url }: { url: string }) {
   const image = getWmsDisplayImageUrl(url);
@@ -234,36 +249,36 @@ const YEAR_METRICS: Array<{ key: YearMetric; label: string }> = [
   { key: "vendorOrdered", label: "거래처 주문" }, { key: "warehouseReceived", label: "창고 입고" }, { key: "vendorOpen", label: "거래처 미입고" }, { key: "coupangReceived", label: "쿠팡 입고" },
 ];
 
-/** 누적(연도) 표: SKU 한 줄에 1~12월 수량, 연간 합계, 전체 누적. 보여 줄 수량은 위 버튼으로 고른다. */
-function YearlySkuTable({ items, months, allTime, year, metric, onMetric }: { items: SkuSummary[]; months: Map<string, SkuSummary>[]; allTime: Map<string, SkuSummary>; year: string; metric: YearMetric; onMetric: (metric: YearMetric) => void }) {
+/** 누적 표: SKU 한 줄에 월(1~12월) 또는 연도별 수량, 합계, 전체 누적. 보여 줄 수량은 위 버튼으로 고른다. */
+function YearlySkuTable({ items, columns, allTime, totalLabel, caption, metric, onMetric }: { items: SkuSummary[]; columns: Array<{ label: string; map: Map<string, SkuSummary> }>; allTime: Map<string, SkuSummary>; totalLabel: string; caption: string; metric: YearMetric; onMetric: (metric: YearMetric) => void }) {
   const value = (item: SkuSummary | undefined) => item ? item[metric] : 0;
-  const totals = months.map(map => items.reduce((sum, item) => sum + value(map.get(item.skuId)), 0));
+  const totals = columns.map(column => items.reduce((sum, item) => sum + value(column.map.get(item.skuId)), 0));
   return (
     <>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8, marginBottom: 8 }}>
         {YEAR_METRICS.map(option => <button key={option.key} type="button" className={metric === option.key ? "softSageButton" : "softApricotButton"} onClick={() => onMetric(option.key)} style={{ fontSize: 13, padding: "8px 4px", minHeight: 36 }}>{option.label}</button>)}
       </div>
-      <p style={{ margin: "0 0 8px", fontSize: 13, color: wmsColors.muted }}>{year}년 · SKU {items.length}개 · 월별 {YEAR_METRICS.find(option => option.key === metric)?.label} 수량 · 연간 합계 · 전체 누적</p>
-      {!items.length ? <p style={{ color: wmsColors.muted, fontSize: 13 }}>이 해에 표시할 SKU가 없습니다.</p> : (
+      <p style={{ margin: "0 0 8px", fontSize: 13, color: wmsColors.muted }}>{caption} · SKU {items.length}개 · {YEAR_METRICS.find(option => option.key === metric)?.label} 수량{totalLabel ? ` · ${totalLabel}` : ""} · 전체 누적</p>
+      {!items.length ? <p style={{ color: wmsColors.muted, fontSize: 13 }}>표시할 SKU가 없습니다.</p> : (
         <div style={{ overflowX: "auto", border: "1px solid #e5dace", borderRadius: 8 }}>
           <table style={tableStyle}>
-            <thead><tr>{["사진", "SKU", "상품명", "거래처", ...Array.from({ length: 12 }, (_, index) => `${index + 1}월`), `${year} 합계`, "전체 누적"].map(label => <th key={label} style={thStyle}>{label}</th>)}</tr></thead>
+            <thead><tr>{["사진", "SKU", "상품명", "거래처", ...columns.map(column => column.label), ...(totalLabel ? [totalLabel] : []), "전체 누적"].map(label => <th key={label} style={thStyle}>{label}</th>)}</tr></thead>
             <tbody>
               {items.map(item => (
                 <tr key={item.skuId}>
                   <td style={tdStyle}><Thumb url={item.imageUrl} /></td>
                   <td style={tdStyle}>{item.skuId}</td>
-                  <td style={{ ...tdStyle, ...nameCell, maxWidth: 220 }} title={[item.productName, item.optionLabel].filter(Boolean).join(", ")}>{[item.productName, item.optionLabel].filter(Boolean).join(", ") || item.modelName || "상품명 없음"}</td>
-                  <td style={{ ...tdStyle, maxWidth: 100, overflow: "hidden", textOverflow: "ellipsis" }}>{item.vendorNames.join(", ") || "-"}</td>
-                  {months.map((map, index) => { const amount = value(map.get(item.skuId)); return <td key={index} style={{ ...numStyle, color: amount ? wmsColors.ink : "#c9c2b8" }}>{amount ? amount.toLocaleString("ko-KR") : "·"}</td>; })}
-                  <td style={{ ...numStyle, fontWeight: 800, background: "#f4f1ec" }}>{value(item).toLocaleString("ko-KR")}</td>
+                  <td style={{ ...tdStyle, ...nameCell }}>{[item.productName, item.optionLabel].filter(Boolean).join(", ") || item.modelName || "상품명 없음"}</td>
+                  <td style={{ ...tdStyle, whiteSpace: "normal", minWidth: 70 }}>{item.vendorNames.join(", ") || "-"}</td>
+                  {columns.map(column => { const amount = value(column.map.get(item.skuId)); return <td key={column.label} style={{ ...numStyle, color: amount ? wmsColors.ink : "#c9c2b8" }}>{amount ? amount.toLocaleString("ko-KR") : "·"}</td>; })}
+                  {totalLabel && <td style={{ ...numStyle, fontWeight: 800, background: "#f4f1ec" }}>{value(item).toLocaleString("ko-KR")}</td>}
                   <td style={{ ...numStyle, fontWeight: 800 }}>{value(allTime.get(item.skuId)).toLocaleString("ko-KR")}</td>
                 </tr>
               ))}
               <tr>
-                <td style={{ ...tdStyle, fontWeight: 800 }} colSpan={4}>월 합계</td>
+                <td style={{ ...tdStyle, fontWeight: 800 }} colSpan={4}>합계</td>
                 {totals.map((total, index) => <td key={index} style={{ ...numStyle, fontWeight: 800 }}>{total ? total.toLocaleString("ko-KR") : "·"}</td>)}
-                <td style={{ ...numStyle, fontWeight: 800, background: "#f4f1ec" }}>{items.reduce((sum, item) => sum + value(item), 0).toLocaleString("ko-KR")}</td>
+                {totalLabel && <td style={{ ...numStyle, fontWeight: 800, background: "#f4f1ec" }}>{items.reduce((sum, item) => sum + value(item), 0).toLocaleString("ko-KR")}</td>}
                 <td style={{ ...numStyle, fontWeight: 800 }}>{items.reduce((sum, item) => sum + value(allTime.get(item.skuId)), 0).toLocaleString("ko-KR")}</td>
               </tr>
             </tbody>
@@ -290,7 +305,7 @@ function SkuSummaryList({ items, period }: { items: ReturnType<typeof summarizeB
                 <td style={tdStyle}><Thumb url={item.imageUrl} /></td>
                 <td style={tdStyle}>{item.skuId}</td>
                 <td style={{ ...tdStyle, ...nameCell }} title={[item.productName, item.optionLabel].filter(Boolean).join(", ")}>{[item.productName, item.optionLabel].filter(Boolean).join(", ") || item.modelName || "상품명 없음"}</td>
-                <td style={{ ...tdStyle, maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis" }}>{item.vendorNames.join(", ") || "-"}</td>
+                <td style={{ ...tdStyle, whiteSpace: "normal", minWidth: 70 }}>{item.vendorNames.join(", ") || "-"}</td>
                 <td style={numStyle}>{num(item.vendorOrdered)}</td>
                 <td style={numStyle}>{num(item.warehouseReceived)}</td>
                 <td style={{ ...numStyle, ...alert(item.vendorOpen) }}>{num(item.vendorOpen)}</td>

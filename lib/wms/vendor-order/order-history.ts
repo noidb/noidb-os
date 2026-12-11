@@ -108,12 +108,28 @@ export function summarizeBySku(rows: readonly VendorOrderHistoryRow[], coupang: 
     return item;
   };
   const vendorSkus = new Set<string>();
+  // 상품명·사진·거래처는 기간과 상관없이 그 SKU의 모든 발주 기록에서 채운다(2026-12-11: 다른 달에 주문하고
+  // 이 달엔 쿠팡 발주만 있는 SKU가 '상품명 없음'으로 보이던 문제).
+  const looks = new Map<string, Pick<SkuOrderSummary, "productName" | "optionLabel" | "modelName" | "imageUrl" | "barcode" | "vendorNames">>();
+  for (const row of rows) {
+    const look = looks.get(row.skuId) || { productName: "", optionLabel: "", modelName: "", imageUrl: "", barcode: "", vendorNames: [] };
+    look.productName ||= row.productName; look.optionLabel ||= row.optionLabel; look.modelName ||= row.modelName; look.imageUrl ||= row.imageUrl; look.barcode ||= row.barcode;
+    if (!look.vendorNames.includes(row.vendorName)) look.vendorNames.push(row.vendorName);
+    looks.set(row.skuId, look);
+  }
+  const baseEntry = entry;
+  const entryWithLook = (skuId: string) => {
+    const item = baseEntry(skuId);
+    const look = looks.get(skuId);
+    if (look && !item.productName && !item.modelName) Object.assign(item, { productName: look.productName, optionLabel: look.optionLabel, modelName: look.modelName, imageUrl: look.imageUrl, barcode: look.barcode });
+    if (look && !item.vendorNames.length) item.vendorNames = [...look.vendorNames];
+    return item;
+  };
   for (const row of rows) {
     vendorSkus.add(row.skuId);
     if (month && !row.month.startsWith(month)) continue;
-    const item = entry(row.skuId);
+    const item = entryWithLook(row.skuId);
     if (!item.vendorNames.includes(row.vendorName)) item.vendorNames.push(row.vendorName);
-    item.productName ||= row.productName; item.optionLabel ||= row.optionLabel; item.modelName ||= row.modelName; item.imageUrl ||= row.imageUrl; item.barcode ||= row.barcode;
     item.vendorOrdered += row.orderedQuantity;
     item.warehouseReceived += row.receivedQuantity;
     if (row.state === "입고대기" || row.state === "일부입고" || row.state === "입고지연") item.vendorOpen += Math.max(0, row.orderedQuantity - row.receivedQuantity);
@@ -127,12 +143,12 @@ export function summarizeBySku(rows: readonly VendorOrderHistoryRow[], coupang: 
     const confirmedLine = confirmedByKey.get(key);
     const eventMonth = (confirmedLine?.expectedDate || event.inboundDate).slice(0, 7);
     if (month && !eventMonth.startsWith(month)) continue;
-    entry(event.skuId).coupangReceived += event.quantity;
+    entryWithLook(event.skuId).coupangReceived += event.quantity;
     receivedByKey.set(key, (receivedByKey.get(key) || 0) + event.quantity);
   }
   for (const [key, line] of confirmedByKey) {
     if (month && !line.expectedDate.slice(0, 7).startsWith(month)) continue;
-    const item = entry(line.skuId);
+    const item = entryWithLook(line.skuId);
     item.coupangConfirmed = (item.coupangConfirmed || 0) + line.confirmedQuantity;
     const remaining = Math.max(0, line.confirmedQuantity - (receivedByKey.get(key) || 0));
     // 입고예정일이 아직 안 지난 발주서는 미입고가 아니라 입고예정으로 따로 센다.
