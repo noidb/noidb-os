@@ -18,7 +18,6 @@ import {
   collectProductImageFiles,
   collectProductDbFiles,
   syncProductDbToGoogleSheet,
-  replaceOverstockThumbsOnly,
   previewOverstockSheet,
   createLabelBlob,
 } from "@/lib/product-db/files";
@@ -45,6 +44,7 @@ import { CategoryExtraFields, CategoryManager, ColorFamilyFields, ManageLink, Op
 import { BUILTIN_CATEGORIES, DEFAULT_GENDERS, DEFAULT_MATERIALS, DEFAULT_SUPPLIER, canonicalSupplierName, categoryLetter, categoryNames } from "@/lib/product-options/defaults";
 import { PRODUCT_INFO_STORAGE_KEY, parseProductInfo, parseProductTitle } from "@/lib/product-info";
 import { extractDimensionFromOcrText, findSizeLineIndex, orderStripsForOcr, parseDimensionLine, pickBestDimension, planOcrStrips, textLikeScore, type DimensionParse } from "@/lib/dimension-ocr";
+import type { ImageReplaceCandidate as SheetImageCandidate } from "@/lib/wms/sheet-image-replace";
 import type { OptionListKey, ProductOptionsConfig } from "@/lib/product-options/types";
 import { ACTIVE_REGISTRATION_TAB_KEY, ADD_PHOTOS_CHANNEL, type AddPhotosAck, type AddPhotosRequest } from "@/lib/registration-photo-channel";
 
@@ -500,6 +500,7 @@ export default function Home() {
   const [variantThumbs, setVariantThumbs] = useState<Record<string, SlotImage | null>>({});
   /** 도매꾹 썸네일로 지정한 옵션 칸(variant.key). 한 장만, 다시 누르면 해제. */
   const [domeThumbKey, setDomeThumbKey] = useState<string | null>(null);
+  const [sheetImagePick, setSheetImagePick] = useState<{ candidates: SheetImageCandidate[]; selected: number[]; notFound: string[] } | null>(null);
   const [domeQuickMessage, setDomeQuickMessage] = useState("");
   const [domeQuickBusy, setDomeQuickBusy] = useState(false);
   const variantUploadRevision = useRef<Record<string, number>>({});
@@ -1718,24 +1719,63 @@ export default function Home() {
   };
 
   /**
-   * 2026-12-14 제품DB(재고과다 탭) 썸네일만 바꾸기: 5번 옵션 사진 칸(=제품DB 썸네일, 제품컷)만 시트 '이미지' 칸에 다시 넣는다.
-   * 도매꾹 썸네일(목록용 예쁜 사진)은 따로 '도매꾹 썸네일로 지정'으로 정하므로 여기서 건드리지 않는다.
+   * 2026-12-14 구글시트 이미지 변경(전 탭): 5번 옵션 사진 칸(색상별 'OO 썸네일' 카드, 제품컷)으로
+   * 제품DB·재고과다 등 모든 탭에서 같은 상품 줄의 '이미지' 칸만 바꾼다. 먼저 바뀔 줄 목록을 보여 주고 체크한 줄만 바꾼다.
+   * 사이트(패킹·피킹·거래처발주)는 제품DB 탭 이미지를 읽으므로 여기서 바꾸면 따라 바뀐다. 도매꾹 썸네일은 건드리지 않는다.
    */
-  const replaceDbThumbOnly = async () => {
+  const sheetImageTargets = () => variants
+    .filter(variant => activeVariantThumbs[variant.key]?.dataUrl)
+    .map(variant => ({ key: variant.key, modelSku: `${model.trim()}${variant.sku}`, color: variant.color, size: variant.size || "" }));
+  const previewSheetImages = async () => {
     if (domeQuickBusy) return;
     if (!model.trim()) return setDomeQuickMessage("오류: 모델명을 먼저 입력해주세요.");
-    const filled = variants.filter(variant => activeVariantThumbs[variant.key]?.dataUrl);
-    if (!filled.length) return setDomeQuickMessage("오류: 5번 옵션 사진 칸이 비어 있습니다. 제품DB에 넣을 제품컷을 옵션 칸에 넣어 주세요.");
-    if (!window.confirm(
-      `구글시트 '재고과다' 탭에서 ${model.trim()}의 이미지 칸만 지금 5번 옵션 사진(${filled.length}개)으로 바꿀까요?\n\n` +
-      "· 다른 칸(가격·상태 등)·폴더 파일·도매꾹 썸네일은 그대로입니다.\n" +
-      "· 바뀌기 전 사진은 숨은 탭 '재고과다_덮어쓰기기록'에 남습니다."
-    )) return setDomeQuickMessage("제품DB 썸네일 바꾸기를 취소했습니다. 아무것도 바꾸지 않았습니다.");
+    const targets = sheetImageTargets();
+    if (!targets.length) return setDomeQuickMessage("오류: 5번 옵션 사진 칸(색상별 'OO 썸네일' 카드)이 비어 있습니다. 시트에 넣을 제품컷을 넣어 주세요.");
     setDomeQuickBusy(true);
-    setDomeQuickMessage("제품DB(재고과다 탭) 썸네일만 바꾸고 있습니다...");
+    setSheetImagePick(null);
+    setDomeQuickMessage("구글시트 전 탭에서 바꿀 줄을 찾고 있습니다(아직 아무것도 바꾸지 않음)...");
     try {
-      const result = await replaceOverstockThumbsOnly(await buildCollectInput());
-      setDomeQuickMessage(result.ok ? result.message : `오류: ${result.message}`);
+      const res = await fetch("/api/wms/sheet-image-replace", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "preview", model: model.trim(), targets: targets.map(({ key: _key, ...rest }) => rest), extraModels: [reregisterModelName.trim()].filter(Boolean) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      const candidates: SheetImageCandidate[] = data.candidates || [];
+      if (!candidates.length) return setDomeQuickMessage(`오류: 구글시트 어느 탭에서도 ${targets.map(t => t.modelSku).join(", ")} 줄을 찾지 못했습니다. 시트는 변경하지 않았습니다.`);
+      setSheetImagePick({ candidates, selected: candidates.map((item, index) => item.checked ? index : -1).filter(index => index >= 0), notFound: data.notFound || [] });
+      setDomeQuickMessage("아래 목록에서 바꿀 줄을 확인·체크한 뒤 '체크한 줄 이미지 바꾸기'를 눌러 주세요.");
+    } catch (e) {
+      setDomeQuickMessage(`오류: 구글시트 줄 찾기 실패 (${e instanceof Error ? e.message : "알 수 없는 오류"}) · 시트는 변경하지 않았습니다.`);
+    } finally {
+      setDomeQuickBusy(false);
+    }
+  };
+  const applySheetImages = async () => {
+    const pick = sheetImagePick;
+    if (!pick || domeQuickBusy) return;
+    const chosen = pick.selected.map(index => pick.candidates[index]).filter(Boolean);
+    if (!chosen.length) return setDomeQuickMessage("오류: 바꿀 줄을 하나 이상 체크해 주세요.");
+    setDomeQuickBusy(true);
+    setDomeQuickMessage(`체크한 ${chosen.length}줄의 이미지 칸만 바꾸고 있습니다...`);
+    try {
+      const targets = sheetImageTargets();
+      const images: Record<string, string> = {};
+      for (const sku of [...new Set(chosen.map(item => item.targetSku))]) {
+        const target = targets.find(t => t.modelSku === sku);
+        const source = target ? activeVariantThumbs[target.key]?.dataUrl : "";
+        if (source) images[sku] = await normalizeCoupangImage(source, 1000);
+      }
+      const res = await fetch("/api/wms/sheet-image-replace", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "apply", model: model.trim(), images, picks: chosen.map(item => ({ tab: item.tab, row: item.row, rowSku: item.rowSku, rowModel: item.rowModel, targetSku: item.targetSku })) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      setSheetImagePick(null);
+      setDomeQuickMessage(`구글시트 이미지 변경 완료 · ${(data.changed || []).join(", ")} · 다른 칸·폴더 파일·도매꾹 썸네일은 그대로 · 바뀌기 전 사진은 숨은 탭 '이미지변경기록'에 보관` + ((data.skipped || []).length ? ` · 건너뜀: ${data.skipped.join(", ")}` : ""));
+    } catch (e) {
+      setDomeQuickMessage(`오류: ${e instanceof Error ? e.message : "구글시트 이미지 변경 실패"}`);
     } finally {
       setDomeQuickBusy(false);
     }
@@ -4400,11 +4440,34 @@ export default function Home() {
               {exportLoading === "images" ? "이미지 묶는 중..." : "썸네일 + 추가이미지만 다운로드"}
             </button>
             <button className="pillButtonBeige" type="button" disabled={domeQuickBusy} onClick={() => void saveDomeThumbOnly()} title="'도매꾹 썸네일로 지정'한 사진 한 장만 모델명 폴더의 도매꾹 폴더에 모델명_썸네일.jpg로 저장합니다. 시트 저장·원본 이동은 하지 않습니다.">{domeQuickBusy ? "저장 중..." : "도매꾹 썸네일만 저장"}</button>
-            <button className="pillButtonBeige" type="button" disabled={domeQuickBusy} onClick={() => void replaceDbThumbOnly()} title="5번 옵션 사진 칸(제품컷)으로 구글시트 재고과다 탭의 이미지 칸만 바꿉니다. 다른 칸·파일·도매꾹 썸네일은 그대로입니다.">{domeQuickBusy ? "저장 중..." : "제품DB 썸네일만 바꾸기"}</button>
+            <button className="pillButtonBeige" type="button" disabled={domeQuickBusy} onClick={() => void previewSheetImages()} title="5번 색상별 썸네일 카드(제품컷)로 제품DB·재고과다 등 구글시트 모든 탭의 이미지 칸만 바꿉니다. 바꿀 줄을 먼저 보여 주고 체크한 줄만 바꿉니다.">{domeQuickBusy ? "처리 중..." : "구글시트 이미지 변경"}</button>
             <button className="resetImagesButton" type="button" onClick={resetCoupangImages} title="5번의 사진 목록과 모든 칸의 사진을 비웁니다.">이미지 초기화</button>
           </div>
         </div>
         {domeQuickMessage && <p className={domeQuickMessage.startsWith("오류") ? "error" : "detailMessage"}>{domeQuickMessage}</p>}
+        {sheetImagePick && (
+          <div className="dbFileList" role="group" aria-label="구글시트 이미지 바꿀 줄">
+            <h3>이미지 칸을 바꿀 줄을 체크하세요 (이미지 칸만 바뀜)</h3>
+            <p className="saveExplain">5번 색상별 썸네일 카드 사진으로 바꿉니다. 재등록 목록 탭(판매중지·실적저조·그 외 재등록)과 후보가 여러 줄인 경우는 처음에 체크하지 않았습니다. 필요할 때만 직접 체크하세요.{sheetImagePick.notFound.length ? ` · 시트에서 못 찾은 옵션: ${sheetImagePick.notFound.join(", ")}` : ""}</p>
+            <ul>
+              {sheetImagePick.candidates.map((item, index) => (
+                <li key={`${item.tab}-${item.row}-${item.targetSku}`}>
+                  <label>
+                    <input type="checkbox" checked={sheetImagePick.selected.includes(index)}
+                      onChange={event => setSheetImagePick(prev => prev && ({ ...prev, selected: event.target.checked ? [...prev.selected, index] : prev.selected.filter(i => i !== index) }))} />{" "}
+                    [{item.tab}] {item.row}행 · {item.rowSku || item.rowModel}{item.rowColor ? ` ${item.rowColor}` : ""}{item.skuId ? ` · SKU ID ${item.skuId}` : ""} ← {item.targetSku} 사진 · {item.reason}{item.protectedTab ? " · 재등록 목록 탭" : ""}{item.before ? "" : " · 지금 사진 없음"}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div className="finalSaveActions">
+              <button className="finalSaveAll" type="button" disabled={domeQuickBusy || !sheetImagePick.selected.length} onClick={() => void applySheetImages()}>
+                {domeQuickBusy ? "바꾸는 중..." : `체크한 ${sheetImagePick.selected.length}줄 이미지 바꾸기`}
+              </button>
+              <button type="button" disabled={domeQuickBusy} onClick={() => { setSheetImagePick(null); setDomeQuickMessage("구글시트 이미지 변경을 취소했습니다. 아무것도 바꾸지 않았습니다."); }}>취소</button>
+            </div>
+          </div>
+        )}
         {exportArea === "images" && exportMessage && <p className={exportMessage.startsWith("오류") ? "error" : "detailMessage"}>{exportMessage}</p>}
         <div className="multiUpload imagePoolUpload" onClick={() => void openUploadPoolPicker()}
           onDragOver={e => e.preventDefault()}

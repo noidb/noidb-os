@@ -282,36 +282,6 @@ export async function syncProductDbToGoogleSheet(input: CollectInput, options: {
   }
 }
 
-/**
- * 2026-12-14 제품DB(재고과다 탭) 썸네일만 바꾸기: 5번 옵션 사진(모델SKU별)만 보내 이미 있는 행의 '이미지' 칸만 바꾼다.
- * 다른 칸·파일·도매꾹 썸네일은 건드리지 않는다. 바뀌기 전 이미지 수식은 '재고과다_덮어쓰기기록' 탭에 남는다.
- */
-export async function replaceOverstockThumbsOnly(input: CollectInput): Promise<{ ok: boolean; message: string }> {
-  try {
-    const source = Object.entries(input.skuImages !== undefined ? input.skuImages || {} : {}).filter(([, dataUrl]) => dataUrl?.startsWith("data:image/"));
-    if (!source.length) return { ok: false, message: "5번 옵션 사진 칸이 비어 있습니다. 제품DB에 넣을 제품컷을 옵션 칸에 넣어 주세요. 시트는 변경하지 않았습니다." };
-    let skuImages: Record<string, string> = {};
-    for (const size of [1000, 700, 480]) {
-      skuImages = Object.fromEntries(await Promise.all(source.map(async ([sku, dataUrl]) => [sku, await normalizeCoupangImage(dataUrl, size)])));
-      if (Object.values(skuImages).reduce((sum, value) => sum + value.length, 0) <= 3_000_000) break;
-    }
-    const operationId = globalThis.crypto?.randomUUID?.() || `thumb-only-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const res = await fetch("/api/google-sheet", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...buildGoogleSheetPayload(input, {}, skuImages), syncMode: "overstockImageOnly", operationId }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || data?.error) return { ok: false, message: `제품DB 썸네일 바꾸기 실패 (${data?.error || res.status})` };
-    if (!data?.configured) return { ok: false, message: "Google 시트 연동 미설정" };
-    const updated: string[] = data?.imageOnly?.updated || [];
-    const missing: string[] = data?.imageOnly?.missing || [];
-    return { ok: true, message: `제품DB(재고과다 탭) 썸네일만 바꿈 · ${updated.length}개 옵션(${updated.join(", ")}) · 다른 칸·파일·도매꾹 썸네일은 그대로 · 바뀌기 전 사진은 '재고과다_덮어쓰기기록' 탭에 기록${missing.length ? ` · 재고과다 탭에 행이 없어 건너뜀: ${missing.join(", ")}` : ""}` };
-  } catch (error) {
-    return { ok: false, message: `제품DB 썸네일 바꾸기 실패 (${error instanceof Error ? error.message : "알 수 없는 오류"})` };
-  }
-}
-
 export type OverstockPreview = {
   checked: boolean;
   existing: { sku: string; row: number; status: string; changes: { name: string; before: string; after: string }[] }[];

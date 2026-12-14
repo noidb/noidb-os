@@ -192,44 +192,6 @@ export async function POST(req: NextRequest) {
       const dataUrl = payload.skuImages !== undefined ? payload.skuImages?.[sku.sku] : payload.optionImages?.[sku.color];
       return dataUrl?.startsWith("data:image/") ? [{ filename: sku.thumbFile, dataUrl }] : [];
     });
-    // 2026-12-14 제품DB(재고과다 탭) 썸네일만 바꾸기: 이미 있는 모델SKU 행의 '이미지' 칸만 새 옵션 사진으로 바꾼다.
-    // 다른 칸·새 행 추가 없음. 바뀌기 전 이미지 수식은 '재고과다_덮어쓰기기록'에 먼저 남기고(실패하면 중단), 예전 사진 파일은 지우지 않는다.
-    if (raw.syncMode === "overstockImageOnly") {
-      if (!productImages.length) throw new Error("바꿀 옵션 사진이 없습니다. 5번 옵션 사진 칸에 제품컷을 넣어 주세요.");
-      if (!isWmsGoogleSheetsConfigured()) throw new Error("구글시트 읽기 설정이 없어 기존 행을 확인할 수 없습니다. 시트는 변경하지 않았습니다.");
-      const sheet = await fetchSheetRows(OVERSTOCK_TAB, { valueRenderOption: "FORMULA" });
-      const headers = (sheet[0] || []).map(h => String(h || "").trim());
-      const skuCol = headers.indexOf("모델SKU");
-      const imageCol = headers.indexOf("이미지");
-      if (skuCol < 0 || imageCol < 0) throw new Error("재고과다 탭 1행에서 '모델SKU' 또는 '이미지' 열을 찾지 못했습니다. 시트는 변경하지 않았습니다.");
-      const found = productImages.flatMap(image => {
-        const sku = skus.find(item => item.thumbFile === image.filename)?.sku || "";
-        const index = sku ? sheet.findIndex((row, i) => i > 0 && String(row[skuCol] || "").trim() === sku) : -1;
-        return index > 0 ? [{ sku, row: index + 1, before: String(sheet[index][imageCol] ?? ""), image }] : [];
-      });
-      const missing = skus.filter(item => productImages.some(image => image.filename === item.thumbFile) && !found.some(hit => hit.sku === item.sku)).map(item => item.sku);
-      if (!found.length) throw new Error(`재고과다 탭에 이 모델SKU 행이 없습니다(${missing.join(", ")}). 먼저 '재고과다 탭에 저장'을 해 주세요. 시트는 변경하지 않았습니다.`);
-      const stamp = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" });
-      try {
-        await ensureHiddenSheet(OVERSTOCK_LOG_TAB, OVERSTOCK_LOG_HEADERS);
-        await appendSheetRows(OVERSTOCK_LOG_TAB, found.map(hit => [stamp, payload.model, hit.sku, String(hit.row), "이미지(썸네일만 바꾸기)", hit.before, `(새 사진) ${hit.image.filename}`]));
-      } catch (error) {
-        throw new Error(`바뀌기 전 이미지 기록에 실패해 시트를 바꾸지 않았습니다 (${error instanceof Error ? error.message : "기록 실패"})`);
-      }
-      const calledImage = await callWebhook({
-        secret: process.env.GOOGLE_SHEETS_WEBHOOK_SECRET || "",
-        action: "saveOverstock",
-        model: payload.model,
-        overstockRows: found.map(hit => ({ "모델SKU": hit.sku, "이미지": hit.image.filename })),
-        productImages: found.map(hit => hit.image),
-        operationId: String(raw.operationId || ""),
-      });
-      return NextResponse.json({
-        configured: calledImage.configured,
-        synced: calledImage.configured && calledImage.result?.ok !== false,
-        imageOnly: { updated: found.map(hit => hit.sku), missing },
-      });
-    }
     // 2026-12-08 도매꾹용: 제품DB가 아니라 '재고과다' 탭에 저장한다. 시트 머리글 이름으로 열을 맞추므로 숨은 열도 채워진다.
     // 견적서(quoteRecord)는 보내지 않는다. 같은 모델SKU 행이 있으면 Apps Script가 그 행을 덮어쓴다.
     if (raw.syncMode === "overstock" || raw.syncMode === "overstockPreview") {
