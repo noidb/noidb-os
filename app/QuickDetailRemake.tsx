@@ -1157,12 +1157,12 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
             {([["auto", "자동", "사진에 맞춤", "#d6d3ce"], ["winter", "겨울", "니트·코트·목도리", "#c65a4e"], ["summer", "여름", "가벼운 옷", "#5b84c4"]] as const).map(([value, title, sub, dot]) => <button key={value} type="button" role="radio" aria-checked={outfit === value} disabled={busy}
               className={outfit === value ? styles.colorSelected : ""} title={`${title} (${sub})`}
               onClick={() => { if (outfit === value) return; setOutfit(value); invalidateResult(); }}>
-              <i aria-hidden style={{ background: dot, borderColor: dot }} />{title}<small>{sub}</small>
+              <i aria-hidden style={{ background: dot, borderColor: dot }} />{title}
             </button>)}
           </div>
           <input type="text" value={outfitNote} maxLength={200} disabled={busy} placeholder="옷 추가 요청 (예: 흰색 롱코트에 베이지 터틀넥) · 200자까지" aria-label="의상 추가 요청"
             onChange={event => { setOutfitNote(event.target.value); invalidateResult(); }}
-            style={{ marginTop: 6, width: "100%", boxSizing: "border-box", padding: "6px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 13 }} />
+            style={{ marginTop: 4, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
         </div>
       </article>
       <article>
