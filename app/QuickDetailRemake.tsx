@@ -1103,27 +1103,26 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     <div className={styles.quickSteps} onDragEnter={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragOver={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragLeave={event => { event.preventDefault(); setDragging(false); }} onDrop={dropFile}>
       <article>
         <div className={styles.stepHead}><span>1</span><h3>상세페이지</h3></div>
-        {/* 2026-12-02 [기존상세페이지 사용]을 위로 올리고(연한 핑크), 올리기 박스와 같은 폭·높이(56px)로 맞춤 */}
+        {/* 2026-12-14 순서: 기존 상세페이지 사용 → 상세페이지 업로드 → 도매꾹 분할저장. 세 버튼 글자 크기·굵기 통일, 업로드 설명 문구 삭제(클릭·끌어놓기·Ctrl+V 동작은 그대로). */}
         {preparedDetail && (
-          <button type="button" className="softPinkButton" style={{ width: "100%", flex: "1 1 0", minHeight: 56, marginBottom: 10, boxSizing: "border-box", fontSize: 16, fontWeight: 900 }} disabled={busy} title={`기존 상세페이지 후보: ${preparedDetail.name}`}
-            onClick={() => void startUpload(preparedDetail.file)}>기존상세페이지 사용</button>
+          <button type="button" className="softPinkButton" style={{ width: "100%", flex: "1 1 0", minHeight: 56, marginBottom: 10, boxSizing: "border-box", fontFamily: "inherit", fontSize: 15, fontWeight: 800 }} disabled={busy} title={`기존 상세페이지 후보: ${preparedDetail.name}`}
+            onClick={() => void startUpload(preparedDetail.file)}>기존 상세페이지 사용</button>
         )}
+        <label className={`${styles.quickUpload} ${dragging ? styles.quickUploadDragging : ""}`} style={{ width: "100%", flex: "1 1 0", minHeight: 56, marginBottom: preparedDetail && onDomeSplitOnly ? 10 : 0, padding: "6px 8px", gap: 2, boxSizing: "border-box" }} title={sourceName || "클릭해서 선택하거나, 끌어다 놓거나, 마우스를 올리고 Ctrl+V로 붙여넣으세요"}
+          tabIndex={0} onMouseEnter={event => event.currentTarget.focus()} onPaste={pasteFile}>
+          <strong style={{ fontSize: 15, fontWeight: 800 }}>상세페이지 업로드</strong>
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} />
+        </label>
         {preparedDetail && onDomeSplitOnly && (
           <>
-            <button type="button" className="softBeigeButton" style={{ width: "100%", flex: "1 1 0", minHeight: 56, marginBottom: 10, boxSizing: "border-box", fontSize: 14, fontWeight: 800 }} disabled={busy || domeSplitBusy}
+            <button type="button" className="softBeigeButton" style={{ width: "100%", flex: "1 1 0", minHeight: 56, marginBottom: 10, boxSizing: "border-box", fontFamily: "inherit", fontSize: 15, fontWeight: 800 }} disabled={busy || domeSplitBusy}
               title="불러온 기존 상세페이지를 세로 1200px씩 잘라 모델명_01.jpg, _02.jpg…로 도매꾹 폴더에만 저장합니다. 모델명.jpg·시트·원본 이동은 하지 않습니다."
               onClick={async () => { setDomeSplitBusy(true); setDomeSplitMessage(""); setDomeSplitMessage(await onDomeSplitOnly(preparedDetail.file)); setDomeSplitBusy(false); }}>
-              {domeSplitBusy ? "분할 저장 중..." : "도매꾹 분할만 저장"}
+              {domeSplitBusy ? "분할 저장 중..." : "도매꾹 분할저장"}
             </button>
             {domeSplitMessage && <p className={domeSplitMessage.startsWith("오류") ? "error" : "detailMessage"} style={{ margin: "0 0 10px", fontSize: 12 }}>{domeSplitMessage}</p>}
           </>
         )}
-        <label className={`${styles.quickUpload} ${dragging ? styles.quickUploadDragging : ""}`} style={{ width: "100%", flex: "1 1 0", minHeight: 56, padding: "6px 8px", gap: 2, boxSizing: "border-box" }} title={sourceName || "클릭해서 선택하거나, 끌어다 놓거나, 마우스를 올리고 Ctrl+V로 붙여넣으세요"}
-          tabIndex={0} onMouseEnter={event => event.currentTarget.focus()} onPaste={pasteFile}>
-          <strong>{sourceName ? "다른 상세페이지 올리기" : "상세페이지 올리기"}</strong>
-          <span>클릭 · 끌어놓기 · 마우스를 올리고 Ctrl+V</span>
-          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} />
-        </label>
         <div className={styles.photoSourceButtons} style={{ flex: "0 0 auto", marginTop: 10 }}>
           <button type="button" disabled={busy || !poolImages.length}
             title={poolImages.length ? "5번 쿠팡 등록이미지에서 AI로 편집할 사진을 고릅니다." : "5번 쿠팡 등록이미지에 사진이 없습니다."}
@@ -1150,7 +1149,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           </div>
         </div>
         <div className={styles.colorPick}>
-          <strong>의상 (착용컷)</strong>
+          <strong>의상</strong>
           {/* 2026-12-11 의상 선택도 '제품 컬러'처럼 칸이 보이는 카드형(아이콘 원+이름+짧은 설명)으로 바꿈. 값(auto·winter·summer)은 그대로. */}
           <div role="radiogroup" aria-label="의상 선택" className={styles.outfitChoices}>
             {/* 2026-12-14 아이콘 대신 색 동그라미만(자동 연회색·겨울 레드·여름 파랑). */}
