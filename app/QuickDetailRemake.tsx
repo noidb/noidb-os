@@ -426,6 +426,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     return () => window.clearTimeout(timer);
   }, [zoomCopyMessage]);
   const [progress, setProgress] = useState(0);
+  /** 2026-12-14 이번에 실제로 만드는 장수(체크한 사진 중 아직 안 끝난 것). 진행 표시가 이미 끝난 사진까지 세지 않게 한다. */
+  const [runTotal, setRunTotal] = useState(0);
   const [scanSummary, setScanSummary] = useState<{ found: number; kept: number; excluded: number } | null>(null);
   const [message, setMessage] = useState("상세페이지를 올리거나, 등록이미지에서 사진을 골라주세요.");
   const expectedEdits = originalSections.filter(section => (sectionActions[section.id] || "edit") === "edit").length;
@@ -822,7 +824,11 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     setResult(null);
     const byId = new Map(editedSections.map(section => [section.id, section]));
     const completed: QuickDetailSection[] = [];
-    let editIndex = completedEdits;
+    // 2026-12-14 진행 숫자는 이번에 만드는 사진만 센다(예: 7장 완료 + 2장 체크 → "2장 중 1번째").
+    let runIndex = 0;
+    let total = pendingCount;
+    setRunTotal(total);
+    setProgress(0);
     try {
       // 2026-11-17 가져온 사진은 모두 '제품컷'으로 시작해서, 모델 사진도 배경만 바뀌는 문제가 있었다.
       // 아직 구분하지 않은 사진만 AI 편집 전에 한 번에 구분한다(직접 바꾼 사진·이미 구분된 사진은 건드리지 않는다).
@@ -843,7 +849,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         }
         setOriginalSections(workingSections);
         setEditedSections(Array.from(byId.values()));
-        editIndex = workingSections.filter(section => (sectionActions[section.id] || "edit") === "edit" && byId.has(section.id)).length;
+        total = workingSections.filter(section => (sectionActions[section.id] || "edit") === "edit" && !byId.has(section.id)).length;
+        setRunTotal(total);
       }
       for (const section of workingSections) {
         if ((sectionActions[section.id] || "edit") === "original") {
@@ -853,8 +860,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         let edited = byId.get(section.id);
         if (!edited) {
           if (stopRef.current) throw new Error("STOPPED");
-          setProgress(editIndex);
-          setMessage(`AI 편집 ${expectedEdits}장 중 ${editIndex + 1}번째를 만들고 있습니다. 완성된 사진은 그대로 보관됩니다.`);
+          setProgress(runIndex);
+          setMessage(`체크한 사진 ${total}장 중 ${runIndex + 1}번째를 AI 편집하고 있습니다. 완성된 사진은 그대로 보관됩니다.`);
           // 기준 얼굴로 정한 착용컷이 있으면 그 사진을, 없으면 먼저 끝난 착용컷을 기준으로 삼는다.
           const chosenAnchor = anchorId ? byId.get(anchorId) : undefined;
           const lookAnchor = section.kind === "wear"
@@ -864,11 +871,11 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           if (stopRef.current) { byId.set(section.id, edited); setEditedSections(Array.from(byId.values())); throw new Error("STOPPED"); }
           byId.set(section.id, edited);
           setEditedSections(Array.from(byId.values()));
-          editIndex += 1;
+          runIndex += 1;
         }
         completed.push(edited);
       }
-      setProgress(expectedEdits);
+      setProgress(total);
       // 상세페이지는 만들지 않는다(아래 상세페이지 칸을 덮어쓰지 않음). AI로 새로 만든 사진만 1000×1000으로
       // 5번 쿠팡 등록이미지 목록에 넣고, 썸네일·추가이미지 칸에 쓴 뒤 그 사진들로 상세페이지를 만든다.
       const newlyEdited = completed.filter(section => (sectionActions[section.id] || "edit") === "edit" && !alreadyAdded.current.has(section.dataUrl));
@@ -893,7 +900,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     } catch (error) {
       if (stopRef.current) {
         const done = byId.size;
-        setMessage(`AI 편집을 중단했습니다. 칸의 사진은 바꾸지 않았습니다.${done ? ` 이미 끝난 ${done}장은 보관했고, "이어서 AI 편집"을 누르면 나머지부터 이어서 만듭니다.` : ""}`);
+        setMessage(`AI 편집을 중단했습니다. 칸의 사진은 바꾸지 않았습니다.${done ? ` 이미 끝난 ${done}장은 보관했고, 남은 ${Math.max(total - runIndex, 0)}장은 체크된 채로 있어서, "체크한 ○장 AI 편집"을 누르면 체크된 사진만 만듭니다. 만들지 않을 사진은 체크를 풀어주세요.` : ""}`);
       } else {
         setMessage(`${error instanceof Error ? error.message : "작업 중 문제가 생겼습니다."} 다시 누르면 완료된 AI 사진 다음부터 이어서 만듭니다.`);
       }
@@ -965,8 +972,9 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           {editing
             ? <button type="button" className="softPinkButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800 }} disabled={stopping} onClick={stopEditing}
                 title="AI 편집을 멈춥니다. 끝난 사진은 보관되고 칸의 사진은 바뀌지 않습니다.">{stopping ? "중단하는 중…" : "중단하기"}</button>
-            : completedEdits > 0 && completedEdits < expectedEdits
-              ? <button type="button" className="softSageButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800 }} disabled={busy} onClick={() => void create()}>이어서 AI 편집</button>
+            : pendingCount > 0
+              ? <button type="button" className="softSageButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800 }} disabled={busy} onClick={() => void create()}
+                  title="체크한 사진 중 아직 AI 편집이 안 된 사진만 만듭니다(위 3번 버튼과 같은 동작).">체크한 {pendingCount}장 AI 편집</button>
               : null}
           {message && <span style={{ fontSize: 13, color: "#4b4744", flex: "1 1 240px", minWidth: 0, marginLeft: 8 }}>{message}</span>}
         </div>
@@ -1143,7 +1151,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       </article>
       <article>
         <div className={styles.stepHead}><span>3</span><h3>AI 사진편집</h3></div>
-        <button type="button" className={styles.quickCreate} disabled={!originalSections.length || busy} onClick={() => void create()}>{busy ? `작업 중… (${Math.min(progress + 1, Math.max(expectedEdits, 1))}/${Math.max(expectedEdits, 1)})` : "AI 편집 시작"}</button>
+        <button type="button" className={styles.quickCreate} disabled={!originalSections.length || busy} onClick={() => void create()}>{busy ? `작업 중… (${Math.min(progress + 1, Math.max(runTotal, 1))}/${Math.max(runTotal, 1)})` : pendingCount > 0 && completedEdits > 0 ? `체크한 ${pendingCount}장 AI 편집` : "AI 편집 시작"}</button>
         {editing && <button type="button" className={`softPinkButton ${styles.stopButton}`} disabled={stopping} onClick={stopEditing}>{stopping ? "중단하는 중…" : "중단하기"}</button>}
         <button type="button" className={styles.splitButton} disabled={!cut || busy}
           title={cut ? "올린 상세페이지를 사진별로 나눕니다. 사진 바깥 흰 여백의 글자 줄은 잘라내고, 사진 위 글자는 그대로 둡니다." : "1단계에서 상세페이지를 먼저 올려주세요."}
