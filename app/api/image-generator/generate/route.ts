@@ -57,16 +57,18 @@ function isEarProduct(category: unknown) {
  * 2026-12-11 편집 결과 점검(저렴한 모델, 사진 1장당 편집의 약 1%): 워터마크가 남았는지, 상품 모양이 원본과 달라졌는지 본다.
  * 읽기에 실패하면 빈 목록(경고 없음)이라 편집 자체에는 영향이 없다.
  */
-async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey: string): Promise<{ watermark: boolean; changed: boolean }> {
+type EditCheck = { watermark: boolean; changed: boolean; pose: boolean };
+
+async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey: string, wear = false): Promise<EditCheck> {
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "gpt-4.1-mini",
-        max_output_tokens: 40,
+        max_output_tokens: 60,
         input: [{ role: "user", content: [
-          { type: "input_text", text: "Image 1 is the ORIGINAL product photo and image 2 is its AI-edited version. Answer exactly two lines. Line 1: WATERMARK: yes if image 2 still shows any visible trace of an overlaid watermark, including very faint, low-contrast, semi-transparent ghost letters or shapes (for example a large faint 'NOID-B', 'O-B', 'N' or 'D' across the middle of the product or fabric), lighter or darker letter-shaped patches, shop name or logo text that is not physically part of the product. Look carefully at the center of the product and at plain fabric areas. Otherwise WATERMARK: no. Line 2: PRODUCT: changed if the product itself (hat, jewelry or other item for sale) clearly differs in shape, brim or edge line, size, color (for example orange turned beige or brown, or a clearly paler or different hue), pattern or design between image 1 and image 2, otherwise PRODUCT: same. Ignore differences in the model's face, hair, clothing and background." },
+          { type: "input_text", text: `Image 1 is the ORIGINAL product photo and image 2 is its AI-edited version. Answer exactly ${wear ? "three" : "two"} lines. Line 1: WATERMARK: yes if image 2 still shows any visible trace of an overlaid watermark, including very faint, low-contrast, semi-transparent ghost letters or shapes (for example a large faint 'NOID-B', 'O-B', 'N' or 'D' across the middle of the product or fabric), lighter or darker letter-shaped patches, shop name or logo text that is not physically part of the product. Look carefully at the center of the product and at plain fabric areas. Otherwise WATERMARK: no. Line 2: PRODUCT: changed if the product itself (hat, jewelry or other item for sale) clearly differs in shape, brim or edge line, size, color (for example orange turned beige or brown, or a clearly paler or different hue), pattern or design between image 1 and image 2, otherwise PRODUCT: same. Ignore differences in the model's face, hair, clothing and background.${wear ? " Line 3: POSE: changed if the person in image 2 clearly differs from image 1 in head orientation (for example frontal turned to a side, or side turned to frontal), gaze direction (looking at the camera versus looking away), camera distance or zoom, or where the photo crops the head and body (for example the top of the head is cut off in image 1 but fully visible in image 2), otherwise POSE: same. Ignore face identity, hair color, clothing and background." : ""}` },
           { type: "input_image", image_url: originalUrl, detail: "low" },
           // 흐린 반투명 워터마크는 저해상도로 보면 안 보여서 편집본만 자세히(high) 본다.
           { type: "input_image", image_url: editedUrl, detail: "high" },
@@ -74,19 +76,20 @@ async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey:
       }),
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) return { watermark: false, changed: false };
+    if (!response.ok) return { watermark: false, changed: false, pose: false };
     const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
     const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n") || "";
-    return { watermark: /WATERMARK:\s*yes/i.test(text), changed: /PRODUCT:\s*changed/i.test(text) };
+    return { watermark: /WATERMARK:\s*yes/i.test(text), changed: /PRODUCT:\s*changed/i.test(text), pose: wear && /POSE:\s*changed/i.test(text) };
   } catch {
-    return { watermark: false, changed: false };
+    return { watermark: false, changed: false, pose: false };
   }
 }
 
-function checkWarnings(check: { watermark: boolean; changed: boolean }) {
+function checkWarnings(check: EditCheck) {
   const warnings: string[] = [];
   if (check.watermark) warnings.push("워터마크 흔적이 남은 것 같습니다");
   if (check.changed) warnings.push("상품 모양이 원본과 달라진 것 같습니다");
+  if (check.pose) warnings.push("구도(방향·시선·자르는 위치)가 원본과 달라진 것 같습니다");
   return warnings;
 }
 
@@ -153,7 +156,7 @@ The single input image is the exact photograph to edit. The output must contain 
     const eyesLine = look?.eyes ? `eyes: ${look.eyes}, without changing where the eyes are` : "eyes: a different natural eye shape and eye color, without changing where the eyes are";
     const faceLine = hasLookReference
       ? "face: IDENTICAL to the person in the SECOND input image (same face shape, forehead, eyebrow shape, eye shape and eyelid, nose bridge and tip, lip shape and fullness, jawline, cheek contour and smile style). The face of the first input image must NOT appear in the output at all. The SECOND image defines ONLY who the person is, never the pose: the head orientation (turn left or right, tilt, chin up or down), gaze direction, expression intensity and the placement of the eyes, nose and mouth must follow the FIRST image exactly, even if the SECOND image shows a frontal face"
-      : "face: a CLEARLY DIFFERENT PERSON from the input, who must not be recognizable as the same model even at a glance when the two photos are placed side by side. Change all of these noticeably: face shape (for example oval to softer round or slimmer heart-shaped, different cheekbones and jawline), eyebrow shape and thickness, eye shape and eyelid type (for example double eyelid to inner or single eyelid, rounder to more almond), nose bridge height and nose tip, lip shape and fullness, and overall impression. Still a natural, attractive adult of the same gender and age range. Keep the same head position, angle, expression and the same placement of the eyes, nose and mouth";
+      : "face: a clearly different person from the input: change the facial FEATURES only (face shape and jawline, eyebrow shape, eye shape and eyelid type, nose bridge and tip, lip shape and fullness) so she or he reads as a different person side by side, still a natural, attractive adult of the same gender and age range. This identity change must NEVER change the head orientation, head tilt, gaze direction, expression, face size in the frame, or where the eyes, nose and mouth are placed: those stay exactly as in the input";
     // 2026-11-30 참고 사진(두 번째)의 얼굴을 따르다 보니 3장 모두 같은 정면 얼굴이 되었다. 편집할 사진의 고개 방향을 글로 읽어 따로 못 박는다.
     const headPose = String(body.headPose || "").trim();
     const poseLine = hasLookReference
@@ -162,7 +165,7 @@ The single input image is the exact photograph to edit. The output must contain 
     // 2026-12-14 원본 머리색의 반대로: 검정·진갈색이면 연갈색, 밝은 색이면 검정(원본 모델과 확실히 달라 보이게). 읽기 실패 시 기존 방식.
     const originalHair = String(body.originalHair || "");
     const hairLine = originalHair === "dark"
-      ? "hair color: a soft LIGHT BROWN (light ash or honey brown), clearly lighter than the input photo's dark hair, the same shade on every photo of this set"
+      ? "hair color: a DARK CHOCOLATE BROWN, only slightly lighter than black: clearly brown rather than black, but deep and dark, never light, honey, ash, caramel or golden brown; the same shade on every photo of this set"
       : originalHair === "light"
         ? "hair color: natural BLACK (deep soft black), clearly darker than the input photo's light hair, the same shade on every photo of this set"
         : look?.hair ? `hair color: exactly ${look.hair}, the same shade on every photo of this set` : "hair color: a clearly different natural hair color";
@@ -194,7 +197,7 @@ The single input image is the exact photograph to edit. The output must contain 
       : "";
     return `${shared}${lookNote}
 
-This is a WEAR SHOT. Keep the photograph's composition exactly as it is: the same framing, crop, camera angle and distance, the same pose, the same head and body position and orientation, the same position and scale of the face, ear, neck, hand and shoulders. Nothing may move, rotate, zoom or reframe. Only the following appearance attributes must change, and each change must be clearly visible when the output is compared side by side with the input:
+This is a WEAR SHOT. COMPOSITION LOCK (second only to the product rule, and it overrides every appearance instruction and every reference image): the output must have the SAME composition as the FIRST input image. A frontal face stays frontal and looks straight into the camera; a side or three-quarter view keeps the same side and the same degree of turn; the gaze keeps the same direction; the expression keeps the same smile or mouth shape. The crop edges stay identical: if the top of the head, forehead, chin or shoulders are cut off by the frame in the input, they are cut off at exactly the same place in the output. Keep the same camera distance and zoom, so the face and the product have the same size in the frame; never zoom out to show more of the body, and never zoom in. Never add earrings, necklaces, rings or any other accessory that is not in the input. Keep the photograph's composition exactly as it is: the same framing, crop, camera angle and distance, the same pose, the same head and body position and orientation, the same position and scale of the face, ear, neck, hand and shoulders. Nothing may move, rotate, zoom or reframe. Only the following appearance attributes must change, and each change must be clearly visible when the output is compared side by side with the input:
 - ${skinLine};
 - ${eyesLine};
 - ${faceLine};
@@ -313,23 +316,25 @@ export async function POST(request: NextRequest) {
     if (!encoded) throw new Error("생성된 이미지가 없습니다.");
     let imageDataUrl = `data:image/jpeg;base64,${encoded}`;
     let warnings: string[] = [];
+    const isWearEdit = kind === "quick-detail" && body.sectionKind === "wear";
     if (kind === "quick-detail" && references[0]?.dataUrl) {
-      let check = await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey);
+      let check = await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey, isWearEdit);
       // 2026-12-14 상품 색·모양이 바뀌었으면 1회 다시 편집하고, 다시 한 것이 괜찮을 때만 바꿔 쓴다(바뀐 사진만 편집 1번 추가 비용).
-      if (check.changed && redoEdit && Date.now() - startedAt < 150000) {
+      // 착용컷은 구도(정면·측면·시선·자르는 위치·거리)가 바뀐 경우도 같은 방식으로 1회 다시 편집한다(참고 사진 없이).
+      if ((check.changed || check.pose) && redoEdit && Date.now() - startedAt < 150000) {
         const redone = await (redoEdit as () => Promise<string | null>)();
         if (redone) {
-          const recheck = await checkEditedResult(references[0].dataUrl, redone, apiKey);
-          if (!recheck.changed) { imageDataUrl = redone; check = recheck; }
+          const recheck = await checkEditedResult(references[0].dataUrl, redone, apiKey, isWearEdit);
+          if (!recheck.changed && !(check.pose && recheck.pose)) { imageDataUrl = redone; check = recheck; }
         }
       }
       // 2026-12-14 워터마크가 남았고 상품 모양은 그대로일 때만 1회 다시 다듬는다(남은 사진만 편집 1번 추가 비용).
       if (check.watermark && !check.changed && Date.now() - startedAt < 150000) {
         const cleaned = await cleanupWatermark(imageDataUrl, "1536x1536", apiKey);
         if (cleaned) {
-          const recheck = await checkEditedResult(references[0].dataUrl, cleaned, apiKey);
+          const recheck = await checkEditedResult(references[0].dataUrl, cleaned, apiKey, isWearEdit);
           // 다시 다듬다가 상품 모양이 바뀌었다고 나오면 첫 결과를 그대로 쓴다.
-          if (!recheck.changed) { imageDataUrl = cleaned; check = recheck; }
+          if (!recheck.changed && !recheck.pose) { imageDataUrl = cleaned; check = recheck; }
         }
       }
       warnings = checkWarnings(check);
