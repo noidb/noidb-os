@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { categoryProfile } from "@/lib/image-generator/category-profiles";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+// 2026-12-14 워터마크가 남으면 1회 다시 다듬기 때문에 시간이 더 걸릴 수 있다(120→300초).
+export const maxDuration = 300;
 
 type Reference = { dataUrl?: string; role?: string };
 
@@ -54,7 +55,7 @@ function isEarProduct(category: unknown) {
  * 2026-12-11 편집 결과 점검(저렴한 모델, 사진 1장당 편집의 약 1%): 워터마크가 남았는지, 상품 모양이 원본과 달라졌는지 본다.
  * 읽기에 실패하면 빈 목록(경고 없음)이라 편집 자체에는 영향이 없다.
  */
-async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey: string): Promise<string[]> {
+async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey: string): Promise<{ watermark: boolean; changed: boolean }> {
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
@@ -63,22 +64,52 @@ async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey:
         model: "gpt-4.1-mini",
         max_output_tokens: 40,
         input: [{ role: "user", content: [
-          { type: "input_text", text: "Image 1 is the ORIGINAL product photo and image 2 is its AI-edited version. Answer exactly two lines. Line 1: WATERMARK: yes if image 2 still shows any visible trace of an overlaid watermark, faint large letters, shop name or logo text that is not physically part of the product, otherwise WATERMARK: no. Line 2: PRODUCT: changed if the product itself (hat, jewelry or other item for sale) clearly differs in shape, brim or edge line, size, color, pattern or design between image 1 and image 2, otherwise PRODUCT: same." },
+          { type: "input_text", text: "Image 1 is the ORIGINAL product photo and image 2 is its AI-edited version. Answer exactly two lines. Line 1: WATERMARK: yes if image 2 still shows any visible trace of an overlaid watermark, including very faint, low-contrast, semi-transparent ghost letters or shapes (for example a large faint 'NOID-B', 'O-B', 'N' or 'D' across the middle of the product or fabric), lighter or darker letter-shaped patches, shop name or logo text that is not physically part of the product. Look carefully at the center of the product and at plain fabric areas. Otherwise WATERMARK: no. Line 2: PRODUCT: changed if the product itself (hat, jewelry or other item for sale) clearly differs in shape, brim or edge line, size, color, pattern or design between image 1 and image 2, otherwise PRODUCT: same." },
           { type: "input_image", image_url: originalUrl, detail: "low" },
-          { type: "input_image", image_url: editedUrl, detail: "low" },
+          // 흐린 반투명 워터마크는 저해상도로 보면 안 보여서 편집본만 자세히(high) 본다.
+          { type: "input_image", image_url: editedUrl, detail: "high" },
         ] }],
       }),
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) return [];
+    if (!response.ok) return { watermark: false, changed: false };
     const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
     const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n") || "";
-    const warnings: string[] = [];
-    if (/WATERMARK:\s*yes/i.test(text)) warnings.push("워터마크 흔적이 남은 것 같습니다");
-    if (/PRODUCT:\s*changed/i.test(text)) warnings.push("상품 모양이 원본과 달라진 것 같습니다");
-    return warnings;
+    return { watermark: /WATERMARK:\s*yes/i.test(text), changed: /PRODUCT:\s*changed/i.test(text) };
   } catch {
-    return [];
+    return { watermark: false, changed: false };
+  }
+}
+
+function checkWarnings(check: { watermark: boolean; changed: boolean }) {
+  const warnings: string[] = [];
+  if (check.watermark) warnings.push("워터마크 흔적이 남은 것 같습니다");
+  if (check.changed) warnings.push("상품 모양이 원본과 달라진 것 같습니다");
+  return warnings;
+}
+
+/** 2026-12-14 점검에서 워터마크가 남았다고 나오면 편집본을 한 번 더 다듬는다(워터마크만 지우고 나머지는 그대로). */
+const WATERMARK_CLEANUP_PROMPT = `This photo is already finished. Change NOTHING except one thing: remove every remaining trace of an overlaid watermark. Look very carefully, especially across the middle of the product: there may be a very faint, low-contrast, semi-transparent ghost of large letters or a logo (for example "NOID-B", "O-B", "N" or "D"), visible only as slightly lighter or darker letter-shaped patches or outlines in the knit, fabric, skin, hair or background. Erase it completely so that area has exactly the same color, brightness, knit or fabric texture, stitch pattern and shading as the surrounding area, with no ghost, outline, patch, blur or smudge left.
+
+Keep everything else pixel-identical: the product's exact shape, silhouette, brim and edge lines, size, position, color, lightness, texture and folds; the model, pose, face, background, props, lighting, crop and composition. Do not add anything. Letters, logos or engravings physically printed, sewn or engraved on the product stay as they are.`;
+
+async function cleanupWatermark(editedDataUrl: string, size: string, apiKey: string): Promise<string | null> {
+  try {
+    const parsed = parseDataUrl(editedDataUrl);
+    const form = new FormData();
+    form.append("model", "gpt-image-2");
+    form.append("size", size);
+    form.append("quality", "medium");
+    form.append("output_format", "jpeg");
+    form.append("prompt", WATERMARK_CLEANUP_PROMPT);
+    form.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), "edited.jpg");
+    const response = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form, signal: AbortSignal.timeout(130000) });
+    if (!response.ok) return null;
+    const data = await response.json() as { data?: Array<{ b64_json?: string }> };
+    const encoded = data.data?.[0]?.b64_json;
+    return encoded ? `data:image/jpeg;base64,${encoded}` : null;
+  } catch {
+    return null;
   }
 }
 
@@ -105,7 +136,7 @@ function promptFor(body: Record<string, unknown>) {
     const earProduct = isEarProduct(body.category);
     const shared = `ABSOLUTE TOP PRIORITY RULE (it overrides every other instruction below): the PRODUCT shown in the photograph (jewelry, hat, cap, hair accessory, bag, scarf or any other item for sale) is a rigid, unchangeable object. Never change its shape, silhouette, brim or edge lines, length, size, proportions, position, how it sits on the body, color, material texture, pattern, stitching, hardware, printed or engraved lettering, or logo that is physically part of the product. Never redesign, straighten, lift, shorten, reshape, add or remove any part of it. If the product covers the ears, hair, neck or any body part, it must keep covering them exactly as in the input: never expose an ear or move the product to show anything. It is always better for the output to hide an ear than to alter the product in any way.
 
-WATERMARK REMOVAL (mandatory): any watermark, shop name or brand overlay that was added on top of the photograph (for example large semi-transparent letters such as "NOID-B", "O-B" or "N", copyright marks, corner logos, text overlays, stamps) is NOT part of the product and must be removed completely, even where it lies across the product, the model or the background. Leave no ghost, faint outline, lighter or darker patch, blur or smudge of it. Rebuild the area underneath naturally so it continues the surrounding fabric texture, skin, hair, wall, fur or backdrop seamlessly, and never create white patches, blank areas, borders or empty margins where it was. Only letters, logos or engravings that are physically printed, sewn, stamped or engraved on the product itself stay exactly as they are.
+WATERMARK REMOVAL (mandatory): any watermark, shop name or brand overlay that was added on top of the photograph (for example large semi-transparent letters such as "NOID-B", "O-B" or "N", copyright marks, corner logos, text overlays, stamps) is NOT part of the product and must be removed completely, even where it lies across the product, the model or the background. Watermarks are often VERY FAINT: a large, low-contrast, semi-transparent ghost of letters or a logo placed across the center of the photo or repeated in a grid, visible only as slightly lighter or darker letter-shaped patches in knit, fabric, skin or background. Inspect the whole photo, especially the middle of the product, and treat any such letter-shaped tonal pattern as a watermark to erase. Leave no ghost, faint outline, lighter or darker patch, blur or smudge of it: the cleaned area must have exactly the same color, brightness, knit or fabric texture, stitch pattern and shading as its surroundings. Removing the watermark must never change the product's shape, edges, color or texture. Rebuild the area underneath naturally so it continues the surrounding fabric texture, skin, hair, wall, fur or backdrop seamlessly, and never create white patches, blank areas, borders or empty margins where it was. Only letters, logos or engravings that are physically printed, sewn, stamped or engraved on the product itself stay exactly as they are.
 
 The single input image is the exact photograph to edit. The output must contain the same exact product, not a similar or redesigned item.`;
     if (sectionKind === "wear") {
@@ -204,6 +235,7 @@ Visual direction: ${mood}. Keep a square 1:1 composition suitable for a Korean o
 }
 
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   try {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) return NextResponse.json({ error: "서버에 이미지 생성 API 키가 설정되지 않았습니다." }, { status: 500 });
@@ -248,8 +280,21 @@ export async function POST(request: NextRequest) {
     if (!response.ok) return NextResponse.json({ error: "이미지를 만들지 못했습니다. 완성된 다른 이미지는 그대로 보관됩니다." }, { status: response.status });
     const encoded = data.data?.[0]?.b64_json;
     if (!encoded) throw new Error("생성된 이미지가 없습니다.");
-    const imageDataUrl = `data:image/jpeg;base64,${encoded}`;
-    const warnings = kind === "quick-detail" && references[0]?.dataUrl ? await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey) : [];
+    let imageDataUrl = `data:image/jpeg;base64,${encoded}`;
+    let warnings: string[] = [];
+    if (kind === "quick-detail" && references[0]?.dataUrl) {
+      let check = await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey);
+      // 2026-12-14 워터마크가 남았고 상품 모양은 그대로일 때만 1회 다시 다듬는다(남은 사진만 편집 1번 추가 비용).
+      if (check.watermark && !check.changed && Date.now() - startedAt < 150000) {
+        const cleaned = await cleanupWatermark(imageDataUrl, "1536x1536", apiKey);
+        if (cleaned) {
+          const recheck = await checkEditedResult(references[0].dataUrl, cleaned, apiKey);
+          // 다시 다듬다가 상품 모양이 바뀌었다고 나오면 첫 결과를 그대로 쓴다.
+          if (!recheck.changed) { imageDataUrl = cleaned; check = recheck; }
+        }
+      }
+      warnings = checkWarnings(check);
+    }
     return NextResponse.json({ imageDataUrl, usage: data.usage || null, warnings });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "이미지 생성 중 문제가 생겼습니다." }, { status: 500 });
