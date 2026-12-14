@@ -1110,7 +1110,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         )}
         {preparedDetail && onDomeSplitOnly && (
           <>
-            <button type="button" className="softBeigeButton" style={{ width: "100%", minHeight: 40, marginBottom: 6, boxSizing: "border-box", fontSize: 14, fontWeight: 800 }} disabled={busy || domeSplitBusy}
+            <button type="button" className="softBeigeButton" style={{ width: "100%", flex: "1 1 0", minHeight: 56, marginBottom: 10, boxSizing: "border-box", fontSize: 14, fontWeight: 800 }} disabled={busy || domeSplitBusy}
               title="불러온 기존 상세페이지를 세로 1200px씩 잘라 모델명_01.jpg, _02.jpg…로 도매꾹 폴더에만 저장합니다. 모델명.jpg·시트·원본 이동은 하지 않습니다."
               onClick={async () => { setDomeSplitBusy(true); setDomeSplitMessage(""); setDomeSplitMessage(await onDomeSplitOnly(preparedDetail.file)); setDomeSplitBusy(false); }}>
               {domeSplitBusy ? "분할 저장 중..." : "도매꾹 분할만 저장"}
@@ -1153,13 +1153,14 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           <strong>의상 (착용컷)</strong>
           {/* 2026-12-11 의상 선택도 '제품 컬러'처럼 칸이 보이는 카드형(아이콘 원+이름+짧은 설명)으로 바꿈. 값(auto·winter·summer)은 그대로. */}
           <div role="radiogroup" aria-label="의상 선택" className={styles.outfitChoices}>
-            {([["auto", "자동", "사진에 맞춤", "✨"], ["winter", "겨울", "니트·코트·목도리", "🧣"], ["summer", "여름", "가벼운 옷", "☀️"]] as const).map(([value, title, sub, icon]) => <button key={value} type="button" role="radio" aria-checked={outfit === value} disabled={busy}
+            {/* 2026-12-14 아이콘 대신 색 동그라미만(자동 연회색·겨울 레드·여름 파랑). */}
+            {([["auto", "자동", "사진에 맞춤", "#d6d3ce"], ["winter", "겨울", "니트·코트·목도리", "#c65a4e"], ["summer", "여름", "가벼운 옷", "#5b84c4"]] as const).map(([value, title, sub, dot]) => <button key={value} type="button" role="radio" aria-checked={outfit === value} disabled={busy}
               className={outfit === value ? styles.colorSelected : ""} title={`${title} (${sub})`}
               onClick={() => { if (outfit === value) return; setOutfit(value); invalidateResult(); }}>
-              <i aria-hidden>{icon}</i>{title}<small>{sub}</small>
+              <i aria-hidden style={{ background: dot, borderColor: dot }} />{title}<small>{sub}</small>
             </button>)}
           </div>
-          <input type="text" value={outfitNote} maxLength={200} disabled={busy} placeholder="추가 요청 (예: 검은 코트에 목도리)" aria-label="의상 추가 요청"
+          <input type="text" value={outfitNote} maxLength={200} disabled={busy} placeholder="옷 추가 요청 (예: 흰색 롱코트에 베이지 터틀넥) · 200자까지" aria-label="의상 추가 요청"
             onChange={event => { setOutfitNote(event.target.value); invalidateResult(); }}
             style={{ marginTop: 6, width: "100%", boxSizing: "border-box", padding: "6px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 13 }} />
         </div>
