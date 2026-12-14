@@ -225,6 +225,12 @@ function openExternalUrl(url: string) {
 
 const DEFAULT_WHOLESALE_PRICE = "5:3500, 50:3000, 100:2500";
 const DEFAULT_DOMEMAE_PRICE = "4000";
+/** 도매매 판매가 → 도매꾹 판매가(5개 -500, 50개 -1000, 100개 -1500). 1,500원 이하이면 빈 값 */
+function wholesaleFromDomemae(domemae: string): string {
+  const base = Number(String(domemae ?? "").replace(/[^\d]/g, ""));
+  if (!Number.isFinite(base) || base <= 1500) return "";
+  return `5:${base - 500}, 50:${base - 1000}, 100:${base - 1500}`;
+}
 
 const DEFAULT_PRODUCT: Product = {
   supplier: DEFAULT_SUPPLIER,
@@ -4130,13 +4136,27 @@ export default function Home() {
           <Field label="판매가">
             <input inputMode="numeric" value={product.price} onChange={e => update("price", e.target.value)} />
           </Field>
-          <Field label="도매꾹 판매가 (도매꾹용 저장 때만 사용)">
-            <input value={product.wholesalePrice ?? DEFAULT_WHOLESALE_PRICE} placeholder={DEFAULT_WHOLESALE_PRICE}
-              onChange={e => update("wholesalePrice", e.target.value)} />
-          </Field>
-          <Field label="도매매 판매가 (도매꾹용 저장 때만 사용, 숫자만)">
+          <Field label="도매매 판매가">
             <input inputMode="numeric" value={product.domemaePrice ?? DEFAULT_DOMEMAE_PRICE} placeholder={DEFAULT_DOMEMAE_PRICE}
-              onChange={e => update("domemaePrice", e.target.value.replace(/[^\d]/g, ""))} />
+              onChange={e => {
+                const digits = e.target.value.replace(/[^\d]/g, "");
+                const prevAuto = wholesaleFromDomemae(product.domemaePrice ?? DEFAULT_DOMEMAE_PRICE);
+                const currentWholesale = (product.wholesalePrice ?? DEFAULT_WHOLESALE_PRICE).trim();
+                update("domemaePrice", digits);
+                // 도매꾹 판매가를 직접 고치지 않았을 때(이전 자동값 그대로이거나 비어 있을 때)만 자동으로 바꿈
+                if (!currentWholesale || currentWholesale === prevAuto) update("wholesalePrice", wholesaleFromDomemae(digits));
+              }} />
+          </Field>
+          <Field label="도매꾹 판매가 (도매매가 넣으면 자동)">
+            <input value={product.wholesalePrice ?? DEFAULT_WHOLESALE_PRICE} placeholder={wholesaleFromDomemae(product.domemaePrice ?? DEFAULT_DOMEMAE_PRICE) || DEFAULT_WHOLESALE_PRICE}
+              onChange={e => update("wholesalePrice", e.target.value)} />
+            {(() => {
+              const auto = wholesaleFromDomemae(product.domemaePrice ?? DEFAULT_DOMEMAE_PRICE);
+              const current = (product.wholesalePrice ?? DEFAULT_WHOLESALE_PRICE).trim();
+              if (!auto && (product.domemaePrice ?? "").trim()) return <small style={{ color: "#b45309" }}>도매매 판매가가 1,500원보다 커야 자동으로 채워집니다.</small>;
+              if (auto && current && current !== auto) return <button type="button" className="secondaryButton" style={{ marginTop: 4 }} onClick={e => { e.preventDefault(); update("wholesalePrice", auto); }}>자동값으로 바꾸기 ({auto})</button>;
+              return null;
+            })()}
           </Field>
           </div>
         </div>
