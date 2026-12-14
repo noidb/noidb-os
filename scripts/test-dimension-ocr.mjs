@@ -8,7 +8,22 @@ const source = fs.readFileSync(new URL("../lib/dimension-ocr.ts", import.meta.ur
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const module = { exports: {} };
 vm.runInNewContext(`(function(exports,module){${compiled}\n})(module.exports,module)`, { module });
-const { extractDimensionFromOcrText, parseDimensionLine, pickBestDimension } = module.exports;
+const { extractDimensionFromOcrText, parseDimensionLine, pickBestDimension, planOcrStrips, textLikeScore, orderStripsForOcr } = module.exports;
+
+// 속도: 긴 상세페이지는 겹치는 구역으로 나누고, 끝까지 빠짐없이 덮는다.
+{
+  const strips = planOcrStrips(12800);
+  assert.equal(strips[0].y, 0);
+  assert.equal(strips.at(-1).y + strips.at(-1).h, 12800);
+  strips.slice(1).forEach((s, i) => assert.ok(s.y < strips[i].y + strips[i].h, "구역이 겹쳐야 함"));
+  assert.equal(JSON.stringify(planOcrStrips(900)), JSON.stringify([{ y: 0, h: 900 }]));
+  // 흰 바탕+글씨 구역이 사진(색 있는 구역)보다 먼저 읽힌다.
+  const make = (fn) => { const w = 40, h = 20, d = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [r, g, b] = fn(x, y); d.set([r, g, b, 255], (y * w + x) * 4); } return textLikeScore(d, w, h); };
+  const photo = make((x, y) => [180 + (x * 7 % 40), 120 + (y * 5 % 50), 90]);
+  const text = make((x, y) => (y % 5 === 2 && x % 3 === 0) ? [20, 20, 20] : [255, 255, 255]);
+  assert.ok(text > photo);
+  assert.equal(orderStripsForOcr([photo, text, photo]).join(","), "1,2,0");
+}
 
 const disclaimer = "※ 모든 사이즈와 중량은 재는 위치, 방법에 따라 오차가 있을 수 있습니다.\n※ 모든 제품의 레터링 / 음각 / 체인 / 팬던트 등의 디테일은 모니터에 따라 다를 수 있습니다.";
 const page = sizeLine => `제품명 고급 풍성한 인조 밍크퍼 원형진주고리 머플러\n모델명 wg011334\n분 류 목도리\n컬 러 블랙,화이트\n소 재 인조퍼,메탈\n${sizeLine}\n${disclaimer}`;

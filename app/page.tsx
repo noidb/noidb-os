@@ -42,7 +42,7 @@ import type { ReviewListItem } from "@/lib/review/types";
 import { CategoryExtraFields, CategoryManager, ColorFamilyFields, ManageLink, OptionListManager, OptionSelect, useProductOptions, useTemplateInfo } from "./ProductOptionsPanel";
 import { BUILTIN_CATEGORIES, DEFAULT_GENDERS, DEFAULT_MATERIALS, DEFAULT_SUPPLIER, canonicalSupplierName, categoryLetter, categoryNames } from "@/lib/product-options/defaults";
 import { PRODUCT_INFO_STORAGE_KEY, parseProductInfo, parseProductTitle } from "@/lib/product-info";
-import { extractDimensionFromOcrText, findSizeLineIndex, parseDimensionLine, pickBestDimension, type DimensionParse } from "@/lib/dimension-ocr";
+import { extractDimensionFromOcrText, findSizeLineIndex, orderStripsForOcr, parseDimensionLine, pickBestDimension, planOcrStrips, textLikeScore, type DimensionParse } from "@/lib/dimension-ocr";
 import type { OptionListKey, ProductOptionsConfig } from "@/lib/product-options/types";
 import { ACTIVE_REGISTRATION_TAB_KEY, ADD_PHOTOS_CHANNEL, type AddPhotosAck, type AddPhotosRequest } from "@/lib/registration-photo-channel";
 
@@ -319,6 +319,74 @@ function buildProductTitle(product: Product, cleanedKeyword: string) {
 
 function isAccepted(file: File) {
   return ACCEPTED.includes(file.type) || /\.(jpe?g|png)$/i.test(file.name);
+}
+
+// 치수 자동입력 속도(2026-12-14): 글자인식 일꾼(워커)을 누를 때마다 새로 만들지 않고 잠시 보관해 다시 쓴다.
+// 5분 동안 안 쓰면 정리해 메모리를 돌려준다. 버튼에 마우스를 올리면 미리 준비해 둔다.
+type DimensionOcrWorker = Awaited<ReturnType<typeof import("tesseract.js")["createWorker"]>>;
+let dimensionOcrPages: Promise<DimensionOcrWorker[]> | null = null;
+let dimensionOcrNumber: Promise<DimensionOcrWorker> | null = null;
+let dimensionOcrReleaseTimer: ReturnType<typeof setTimeout> | null = null;
+function holdDimensionOcrWorkers() {
+  if (dimensionOcrReleaseTimer) clearTimeout(dimensionOcrReleaseTimer);
+  dimensionOcrReleaseTimer = null;
+}
+function releaseDimensionOcrWorkersLater() {
+  holdDimensionOcrWorkers();
+  dimensionOcrReleaseTimer = setTimeout(() => {
+    const pages = dimensionOcrPages, number = dimensionOcrNumber;
+    dimensionOcrPages = null;
+    dimensionOcrNumber = null;
+    void pages?.then(list => list.forEach(worker => void worker.terminate())).catch(() => undefined);
+    void number?.then(worker => worker.terminate()).catch(() => undefined);
+  }, 5 * 60 * 1000);
+}
+function getDimensionPageWorkers() {
+  if (!dimensionOcrPages) {
+    // 컴퓨터 코어가 넉넉하면 2개를 동시에 돌린다(구역 두 개를 같이 읽음).
+    const count = typeof navigator !== "undefined" && (navigator.hardwareConcurrency || 2) >= 4 ? 2 : 1;
+    dimensionOcrPages = import("tesseract.js").then(({ createWorker }) => Promise.all(Array.from({ length: count }, () => createWorker("kor+eng", 1))));
+    dimensionOcrPages.catch(() => { dimensionOcrPages = null; });
+  }
+  return dimensionOcrPages;
+}
+function getDimensionNumberWorker() {
+  if (!dimensionOcrNumber) {
+    dimensionOcrNumber = import("tesseract.js").then(async ({ createWorker, PSM }) => {
+      const worker = await createWorker("eng", 1);
+      await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_WORD, tessedit_char_whitelist: "0123456789.cm~x-," });
+      return worker;
+    });
+    dimensionOcrNumber.catch(() => { dimensionOcrNumber = null; });
+  }
+  return dimensionOcrNumber;
+}
+function prewarmDimensionOcr() {
+  void getDimensionPageWorkers().then(() => { if (!dimensionOcrReleaseTimer) releaseDimensionOcrWorkersLater(); }).catch(() => undefined);
+}
+/** 상세페이지 한 구역을 OCR용 그림으로 자르고(원래 크기), 읽는 순서를 정할 점수도 계산한다. */
+function cutOcrStrip(image: HTMLImageElement, y: number, h: number) {
+  const width = image.naturalWidth;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, width, h);
+  ctx.drawImage(image, 0, y, width, h, 0, 0, width, h);
+  const sw = Math.min(215, width);
+  const sh = Math.max(1, Math.round(h * sw / width));
+  const small = document.createElement("canvas");
+  small.width = sw;
+  small.height = sh;
+  const sctx = small.getContext("2d", { willReadFrequently: true });
+  let score = 0;
+  if (sctx) {
+    sctx.drawImage(canvas, 0, 0, sw, sh);
+    score = textLikeScore(sctx.getImageData(0, 0, sw, sh).data, sw, sh);
+  }
+  return { canvas, score };
 }
 
 // 치수 자동입력: 상세페이지에서 사이즈 줄(또는 숫자 한 칸)만 잘라 크게 키운다(작은 글씨 오인식 방지).
@@ -1273,70 +1341,101 @@ export default function Home() {
     }
     setDimensionOcrBusy(true);
     setDimensionOcrMessage("상세페이지에서 치수를 읽고 있습니다...");
+    holdDimensionOcrWorkers();
     try {
-      const { createWorker, PSM } = await import("tesseract.js");
-      const worker = await createWorker("kor+eng", 1);
-      try {
-        const { data } = await worker.recognize(source, {}, { text: true, blocks: true });
-        const first = extractDimensionFromOcrText(String(data.text || ""));
-        // 상세페이지 전체를 한 번에 읽으면 작은 글씨가 잘못 읽힌다('길이'→'20]', '6cm'→'607').
-        // 그래서 사이즈 줄만 잘라 크게 키워 다시 읽고, 단위가 제대로 붙은 결과를 고른다.
-        const ocrLines = (data.blocks || []).flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines));
-        const sizeLine = ocrLines[findSizeLineIndex(ocrLines.map(line => String(line.text || "").replace(/\s+/g, " ").trim()))];
-        const results: DimensionParse[] = first.text ? [first] : [];
-        const image = sizeLine && (!first.text || first.uncertain.length || first.score < 12 * first.text.split(",").length)
-          ? await loadOcrImage(source) : null;
-        if (sizeLine && image) {
-          // 숫자 칸('83cm', '6cm')은 한글 글자인식이 cm를 '07'·'00'으로 잘못 읽기 쉬워서, 숫자만 영어 글자인식으로 한 번 더 읽는다.
-          const numberWorker = await createWorker("eng", 1);
-          try {
-            await numberWorker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_WORD, tessedit_char_whitelist: "0123456789.cm~x-," });
-            await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, preserve_interword_spaces: "1" });
-            for (const scale of [3, 2, 4]) {
-              const lineHeight = sizeLine.bbox.y1 - sizeLine.bbox.y0;
-              const crop = cropForOcr(image, { ...sizeLine.bbox, x1: image.naturalWidth }, scale, 12, Math.max(6, Math.round(lineHeight * 0.35)));
-              if (!crop) break;
-              const { data: zoomed } = await worker.recognize(crop, {}, { text: true, blocks: true });
-              const zoomedLines = (zoomed.blocks || []).flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines));
-              const lineTexts = await Promise.all(zoomedLines.map(async line => {
-                const words = await Promise.all(line.words.map(async word => {
-                  if (!/\d/.test(word.text)) return word.text;
-                  const wordCrop = cropForOcr(crop, word.bbox, 1, 8, 8, 15);
-                  if (!wordCrop) return word.text;
-                  const { data: numberData } = await numberWorker.recognize(wordCrop);
-                  const reread = String(numberData.text || "").trim().replace(/-+$/, "");
-                  return /^\d+(?:\.\d+)?(?:[~x-]\d+(?:\.\d+)?)*(?:cm|mm),?$/.test(reread) ? reread : word.text;
-                }));
-                return words.join(" ").replace(/\s+/g, " ").trim();
-              }));
-              const line = lineTexts[findSizeLineIndex(lineTexts)] || lineTexts.find(item => /\d/.test(item)) || "";
-              const parsed = parseDimensionLine(line);
-              if (parsed.text) results.push(parsed);
-              if (parsed.text && !parsed.uncertain.length && !/(^|, )\d/.test(parsed.text)) break;
-            }
-          } finally {
-            await numberWorker.terminate();
-          }
+      const { PSM } = await import("tesseract.js");
+      const [workers, image] = await Promise.all([getDimensionPageWorkers(), loadOcrImage(source)]);
+      if (!image) throw new Error("상세페이지 그림을 열 수 없습니다.");
+      // 2026-12-14 속도: 예전에는 상세페이지 전체(사진 포함)를 한 번에 읽어 오래 걸렸다.
+      // 이제 가로 구역으로 나눠 정보표처럼 보이는 구역부터 읽고, 사이즈 치수를 찾으면 나머지 구역은 읽지 않는다.
+      const strips = planOcrStrips(image.naturalHeight)
+        .map(strip => ({ ...strip, cut: cutOcrStrip(image, strip.y, strip.h) }))
+        .filter(strip => strip.cut);
+      const order = orderStripsForOcr(strips.map(strip => strip.cut!.score));
+      type StripHit = { worker: DimensionOcrWorker; first: ReturnType<typeof extractDimensionFromOcrText>; sizeLine?: { bbox: OcrBox }; y: number; h: number; last: boolean };
+      const scan: { hit: StripHit | null; labelOnly: StripHit | null } = { hit: null, labelOnly: null };
+      let next = 0;
+      let done = 0;
+      const readStrip = async (worker: DimensionOcrWorker, canvas: HTMLCanvasElement) => {
+        const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
+        const lines = (data.blocks || []).flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines));
+        const sizeLine = lines[findSizeLineIndex(lines.map(line => String(line.text || "").replace(/\s+/g, " ").trim()))];
+        return { first: extractDimensionFromOcrText(String(data.text || "")), sizeLine };
+      };
+      await Promise.all(workers.map(async worker => {
+        await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, preserve_interword_spaces: "0" });
+        while (!scan.hit && next < order.length) {
+          const strip = strips[order[next++]];
+          const read = await readStrip(worker, strip.cut!.canvas);
+          done += 1;
+          if (!scan.hit) setDimensionOcrMessage(`상세페이지에서 치수를 읽고 있습니다... (${done}/${strips.length} 구역)`);
+          if (scan.hit) break;
+          const found: StripHit = { worker, ...read, y: strip.y, h: strip.h, last: strip.y + strip.h >= image.naturalHeight };
+          if (read.first.text) scan.hit = found;
+          else if ((read.first.found || read.sizeLine) && !scan.labelOnly) scan.labelOnly = found;
         }
-        const best = pickBestDimension(results);
-        if (!first.found && !sizeLine) {
-          setDimensionOcrMessage("상세페이지에 ‘사이즈’ 항목이 없습니다(색상만 다른 상품 등). 치수 칸은 그대로 두었습니다.");
-          return;
+      }).map(run => run.catch(error => { if (!scan.hit) throw error; })));
+      const chosen = scan.hit || scan.labelOnly;
+      // 사이즈 줄이 구역 아래 끝에 걸쳤으면 다음 줄이 잘렸을 수 있으니 그 주변만 한 번 더 읽는다.
+      if (chosen?.sizeLine && !chosen.last && chosen.sizeLine.bbox.y1 > chosen.h - 80) {
+        const top = Math.max(0, chosen.y + chosen.sizeLine.bbox.y0 - 80);
+        const around = cutOcrStrip(image, top, Math.min(400, image.naturalHeight - top));
+        if (around) {
+          const reread = await readStrip(chosen.worker, around.canvas);
+          if (reread.first.text || reread.sizeLine) Object.assign(chosen, reread, { y: top, h: around.canvas.height });
         }
-        if (!best?.text) {
-          setDimensionOcrMessage("사이즈 항목에 cm 같은 치수 숫자가 없어 치수 칸은 그대로 두었습니다. 필요하면 직접 입력해주세요.");
-          return;
-        }
-        update("dimension", best.text);
-        setDimensionOcrMessage(best.uncertain.length
-          ? `인식 완료: ${best.text} · 확인 필요: ${best.uncertain.join(", ")} (글씨가 흐려 숫자를 정확히 못 읽었습니다)`
-          : `인식 완료: ${best.text}`);
-      } finally {
-        await worker.terminate();
       }
+      const worker = chosen?.worker || workers[0];
+      const first = chosen?.first || extractDimensionFromOcrText("");
+      const sizeLine = chosen?.sizeLine ? { bbox: { ...chosen.sizeLine.bbox, y0: chosen.sizeLine.bbox.y0 + chosen.y, y1: chosen.sizeLine.bbox.y1 + chosen.y } } : undefined;
+      // 상세페이지 전체를 한 번에 읽으면 작은 글씨가 잘못 읽힌다('길이'→'20]', '6cm'→'607').
+      // 그래서 사이즈 줄만 잘라 크게 키워 다시 읽고, 단위가 제대로 붙은 결과를 고른다(필요할 때만).
+      const results: DimensionParse[] = first.text ? [first] : [];
+      if (sizeLine && (!first.text || first.uncertain.length || first.score < 12 * first.text.split(",").length)) {
+        // 숫자 칸('83cm', '6cm')은 한글 글자인식이 cm를 '07'·'00'으로 잘못 읽기 쉬워서, 숫자만 영어 글자인식으로 한 번 더 읽는다.
+        const numberWorker = await getDimensionNumberWorker();
+        await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, preserve_interword_spaces: "1" });
+        for (const scale of [3, 2, 4]) {
+          const lineHeight = sizeLine.bbox.y1 - sizeLine.bbox.y0;
+          const crop = cropForOcr(image, { ...sizeLine.bbox, x1: image.naturalWidth }, scale, 12, Math.max(6, Math.round(lineHeight * 0.35)));
+          if (!crop) break;
+          const { data: zoomed } = await worker.recognize(crop, {}, { text: true, blocks: true });
+          const zoomedLines = (zoomed.blocks || []).flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines));
+          const lineTexts = await Promise.all(zoomedLines.map(async line => {
+            const words = await Promise.all(line.words.map(async word => {
+              if (!/\d/.test(word.text)) return word.text;
+              const wordCrop = cropForOcr(crop, word.bbox, 1, 8, 8, 15);
+              if (!wordCrop) return word.text;
+              const { data: numberData } = await numberWorker.recognize(wordCrop);
+              const reread = String(numberData.text || "").trim().replace(/-+$/, "");
+              return /^\d+(?:\.\d+)?(?:[~x-]\d+(?:\.\d+)?)*(?:cm|mm),?$/.test(reread) ? reread : word.text;
+            }));
+            return words.join(" ").replace(/\s+/g, " ").trim();
+          }));
+          const line = lineTexts[findSizeLineIndex(lineTexts)] || lineTexts.find(item => /\d/.test(item)) || "";
+          const parsed = parseDimensionLine(line);
+          if (parsed.text) results.push(parsed);
+          if (parsed.text && !parsed.uncertain.length && !/(^|, )\d/.test(parsed.text)) break;
+        }
+        await worker.setParameters({ preserve_interword_spaces: "0" });
+      }
+      const best = pickBestDimension(results);
+      if (!first.found && !sizeLine) {
+        setDimensionOcrMessage("상세페이지에 ‘사이즈’ 항목이 없습니다(색상만 다른 상품 등). 치수 칸은 그대로 두었습니다.");
+        return;
+      }
+      if (!best?.text) {
+        setDimensionOcrMessage("사이즈 항목에 cm 같은 치수 숫자가 없어 치수 칸은 그대로 두었습니다. 필요하면 직접 입력해주세요.");
+        return;
+      }
+      update("dimension", best.text);
+      setDimensionOcrMessage(best.uncertain.length
+        ? `인식 완료: ${best.text} · 확인 필요: ${best.uncertain.join(", ")} (글씨가 흐려 숫자를 정확히 못 읽었습니다)`
+        : `인식 완료: ${best.text}`);
     } catch (error) {
       setDimensionOcrMessage(`치수 인식 실패: ${error instanceof Error ? error.message : "다시 시도해주세요."}`);
     } finally {
+      releaseDimensionOcrWorkersLater();
       setDimensionOcrBusy(false);
     }
   };
@@ -3905,6 +4004,7 @@ export default function Home() {
               placeholder="예: 폭 8mm, 길이 42cm" />
             <button type="button" className="existingDetailUseButton compactFieldButton dimensionAutoButton" disabled={dimensionOcrBusy || (!detailPreview && !preparedDetail)}
               onClick={() => void fillDimensionFromExistingDetail()}
+              onPointerEnter={prewarmDimensionOcr} onFocus={prewarmDimensionOcr}
               title="기존 상세페이지의 ‘사이즈’ 항목을 읽어 치수 칸에 넣습니다.">
               {dimensionOcrBusy ? "치수 읽는 중..." : "기존 상세페이지에서 치수 자동입력"}
             </button>

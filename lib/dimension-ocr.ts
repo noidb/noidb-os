@@ -149,3 +149,51 @@ export function pickBestDimension<T extends DimensionParse>(results: T[]): T | u
   // 단위(cm 등)가 하나도 제대로 안 읽힌 결과는 쓰지 않는다(예: 'FREE'를 '66'으로 잘못 읽음).
   return results.filter(result => result.text && result.confirmed > 0).sort((a, b) => b.score - a.score)[0];
 }
+
+// ── 속도 개선(2026-12-14): 상세페이지 전체를 한 번에 읽지 않고 가로 구역으로 나눠, 정보표처럼 보이는 구역부터 읽다가 치수를 찾으면 멈춘다.
+
+/** 긴 상세페이지를 OCR용 가로 구역으로 나눈다(구역끼리 조금 겹쳐 줄이 잘리지 않게 한다). */
+export function planOcrStrips(height: number, stripHeight = 1200, overlap = 120) {
+  const strips: { y: number; h: number }[] = [];
+  if (height <= stripHeight + overlap) return [{ y: 0, h: height }];
+  for (let y = 0; y < height; y += stripHeight - overlap) {
+    const h = Math.min(stripHeight, height - y);
+    strips.push({ y, h });
+    if (y + h >= height) break;
+  }
+  return strips;
+}
+
+/**
+ * 구역이 '흰 바탕 위 작은 글씨(정보표)'에 가까운 정도. 사진 구역은 낮게 나온다.
+ * rgba: 작게 줄인 구역 그림의 픽셀(ImageData.data). 읽는 순서만 정하므로 정확할 필요는 없다.
+ */
+export function textLikeScore(rgba: ArrayLike<number>, width: number, height: number) {
+  if (!width || !height) return 0;
+  let background = 0;
+  let edges = 0;
+  for (let y = 0; y < height; y++) {
+    let prevDark = false;
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const sat = Math.max(r, g, b) - Math.min(r, g, b);
+      if (lum > 225 && sat < 25) background++;
+      const dark = lum < 160 && sat < 80;
+      if (x > 0 && dark !== prevDark) edges++;
+      prevDark = dark;
+    }
+  }
+  const area = width * height;
+  const bgRatio = background / area;
+  // 바탕이 거의 흰색이고(정보표) 글자 경계가 많을수록 높다.
+  return bgRatio * bgRatio * (edges / area) * 1000;
+}
+
+/** 읽을 구역 순서: 글씨가 많아 보이는 구역 먼저, 같으면 아래쪽(정보표는 보통 아래) 먼저. */
+export function orderStripsForOcr(scores: number[]) {
+  return scores.map((score, index) => ({ score, index }))
+    .sort((a, b) => (b.score - a.score) || (b.index - a.index))
+    .map(item => item.index);
+}
