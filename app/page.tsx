@@ -629,6 +629,8 @@ export default function Home() {
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchStatus, setBatchStatus] = useState("");
   const [domeMoveLog, setDomeMoveLog] = useState<string[]>([]);
+  // 확인창이 취소(또는 크롬이 다른 탭에 있다고 자동 차단)됐을 때, 화면 버튼으로 원본 이동을 다시 할 수 있게 보관한다.
+  const [pendingDomeMove, setPendingDomeMove] = useState<{ dbModel: ModelDirResult; scan: Awaited<ReturnType<typeof scanOriginals>>; base: string } | null>(null);
   const [batchMode, setBatchMode] = useState<"practice" | "actual" | "edit" | "domeggook">("actual");
   const [quoteQueue, setQuoteQueue] = useState<QuoteQueueRecord[]>([]);
   const [quoteQueueBusy, setQuoteQueueBusy] = useState("");
@@ -3016,6 +3018,7 @@ export default function Home() {
       return;
     }
     setDomeMoveLog([]);
+    setPendingDomeMove(null);
     // 폴더 선택·권한 창은 버튼을 누른 직후에만 열리므로 다른 작업보다 먼저 확인한다.
     if (!(await ensureReadWritePermission(dbHandle))) {
       setBatchStatus("오류: 상품등록자동저장 폴더 쓰기 권한이 필요합니다. 구글시트와 파일은 아무것도 변경하지 않았습니다.");
@@ -3089,6 +3092,7 @@ export default function Home() {
       const count02 = scan.items.filter(item => item.source === "02").length;
       const countLegacy = scan.items.length - count01 - count02;
       const sizeMb = Math.round(scan.items.reduce((sum, item) => sum + item.size, 0) / 1048576);
+      const askedAt = Date.now();
       if (!window.confirm(
         `기존 원본 파일 ${scan.items.length}개(약 ${sizeMb}MB)를 이동합니다.\n` +
         `· 01 모델 폴더: ${count01}개\n· 02 복합촬영 자료: ${count02}개\n· 예전 제품이미지수정·도매꾹 상세이미지 폴더: ${countLegacy}개\n` +
@@ -3099,10 +3103,27 @@ export default function Home() {
         `복사해서 같은지 확인한 파일만 원래 자리에서 지우고, 같은 파일이 이미 있으면 중복으로 정리합니다.\n` +
         `(드라이브 휴지통에서 30일간 복구할 수 있습니다.) 이동할까요?\n\n취소하면 원본은 그대로 두고, 위에서 저장한 파일과 구글시트만 유지합니다.`
       )) {
-        setBatchStatus(`${base} · 원본 이동은 취소했습니다(원본 ${scan.items.length}개 그대로).`);
+        // 0.3초 안에 취소로 끝나면 사람이 누른 게 아니라 크롬이 확인창을 막은 것(저장 중 다른 탭·창을 보고 있었을 때 등)이다.
+        const blocked = Date.now() - askedAt < 300;
+        setPendingDomeMove({ dbModel, scan, base });
+        setDomeMoveLog(scan.review.map(line => `확인 필요(옮기지 않음): ${line}`));
+        setBatchStatus(blocked
+          ? `${base} · 원본 이동 확인창이 크롬에서 자동으로 막혔습니다(저장 중 다른 탭·창을 보고 있었던 것 같습니다). 원본 ${scan.items.length}개는 그대로입니다. 아래 '원본 ${scan.items.length}개 이동하기' 버튼을 누르면 이동합니다.`
+          : `${base} · 원본 이동은 취소했습니다(원본 ${scan.items.length}개 그대로). 옮기려면 아래 '원본 ${scan.items.length}개 이동하기' 버튼을 누르세요.`);
         return;
       }
       stage = "원본 사진 이동";
+      await runDomeMove(dbModel, scan, base);
+    } catch (e) {
+      setBatchStatus(`오류(${stage} 단계): ${e instanceof Error ? e.message : "저장 실패"}`);
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  /** 도매꾹용 저장 뒤 원본 사진 이동(확인창 또는 화면 버튼에서 호출). */
+  const runDomeMove = async (dbModel: ModelDirResult, scan: Awaited<ReturnType<typeof scanOriginals>>, base: string) => {
+      setPendingDomeMove(null);
       const report = await moveOriginals(dbModel, scan.items, (done, total) => setBatchStatus(`원본 사진을 이동하고 있습니다... ${done}/${total}`), scan.review, scan.legacyDirs);
       setDomeMoveLog([
         ...report.moved.map(line => `이동: ${line}`),
@@ -3112,8 +3133,20 @@ export default function Home() {
       ]);
       const summary = `원본 이동 ${report.moved.length}개 · 중복정리 ${report.duplicates.length}개 · 실패 ${report.failed.length}개 · 확인 필요 ${report.review.length}건 → ${report.target} (기록: 모델명 폴더의 원본이동기록.txt)`;
       setBatchStatus(report.failed.length ? `오류: ${summary} · 실패한 파일은 원래 자리에 그대로 있습니다. 아래 목록을 확인하세요. · ${base}` : `${summary} · ${base}`);
+  };
+
+  /** 화면의 '원본 N개 이동하기' 버튼. 버튼을 누른 것 자체가 확인이므로 확인창을 다시 띄우지 않는다. */
+  const movePendingDomeOriginals = async () => {
+    if (!pendingDomeMove || batchBusy) return;
+    if (dbHandle && !(await ensureReadWritePermission(dbHandle))) {
+      setBatchStatus("폴더 쓰기 권한이 없어 원본을 옮기지 않았습니다. 다시 눌러 권한을 허용해주세요.");
+      return;
+    }
+    setBatchBusy(true);
+    try {
+      await runDomeMove(pendingDomeMove.dbModel, pendingDomeMove.scan, pendingDomeMove.base);
     } catch (e) {
-      setBatchStatus(`오류(${stage} 단계): ${e instanceof Error ? e.message : "저장 실패"}`);
+      setBatchStatus(`오류(원본 사진 이동 단계): ${e instanceof Error ? e.message : "이동 실패"} · 실패한 파일은 원래 자리에 그대로 있습니다.`);
     } finally {
       setBatchBusy(false);
     }
@@ -4460,6 +4493,13 @@ export default function Home() {
         {draftStatus && <p className="detailMessage" role="status" aria-live="polite">{draftStatus}</p>}
         {!dbSupported && <p className="saveExplain">모바일에서는 상품DB ZIP이 다운로드됩니다. 다운로드 완료 후 공유 또는 파일 앱에서 Google Drive에 저장하세요.</p>}
         {batchStatus && <p id="batch-status" className={batchStatus.startsWith("오류") ? "error" : "detailMessage"}>{batchStatus}</p>}
+        {pendingDomeMove && (
+          <div className="finalSaveActions">
+            <button className="finalSaveAll" type="button" disabled={batchBusy} onClick={movePendingDomeOriginals}>
+              {batchBusy ? "이동 중..." : `원본 ${pendingDomeMove.scan.items.length}개 이동하기 → 상품등록자동저장\\${pendingDomeMove.dbModel.rel}`}
+            </button>
+          </div>
+        )}
         {domeMoveLog.length > 0 && (
           <details className="dbFileList" open={domeMoveLog.some(line => line.startsWith("실패"))}><summary>원본 이동 결과 {domeMoveLog.length}건</summary><ul>{domeMoveLog.slice(0, 200).map((line, index) => <li key={index}>{line}</li>)}</ul></details>
         )}
