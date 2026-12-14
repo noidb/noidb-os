@@ -973,3 +973,13 @@ html,body{overflow-x:clip}
   .imageSlotGrid .slotCropTools{flex-wrap:wrap;gap:3px;margin-left:0;width:100%;justify-content:space-between}
   .imageSlotGrid .slotCropTools button{flex:1 1 0;min-width:0;width:auto;height:24px}
 }
+/* 2026-12-14 3번 기본정보(모바일): '목록 관리'를 작은 칩으로(모바일 버튼 48px 규칙 제외), 이름+칩은 왼쪽·선택칸은 오른쪽 한 줄. 입력 칸 높이(46px)는 유지. PC 그대로 */
+@media(max-width:760px){
+  .optionManageLink{min-height:0;height:24px;padding:0 7px;margin-left:0;font-size:11px;line-height:22px;border-radius:6px}
+  .basicInfoCard .formGrid{gap:10px}
+  .basicInfoCard .formGrid>.field{gap:4px}
+  .basicInfoCard .formGrid>.field:has(>.optionManageLink),.basicInfoCard .formGrid>.field:has(>span>.optionManageLink){display:grid;grid-template-columns:78px minmax(0,1fr);align-items:center;column-gap:8px}
+  .basicInfoCard .formGrid>.field:has(>span>.optionManageLink)>span{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+  .basicInfoCard .formGrid>.field:has(>span>.optionManageLink)>:not(span:first-child){grid-column:2}
+  .basicInfoCard .formGrid>.field:has(>span>.optionManageLink)>.optionAddRow{grid-column:1/-1}
+}
