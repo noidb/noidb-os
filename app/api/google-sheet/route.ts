@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildSkuRows, dimensionText, parseNumber, supplierLabel, supplyPrice } from "@/lib/excel/common";
 import type { ExportPayload } from "@/lib/excel/types";
+import { appendSheetRows, ensureHiddenSheet, fetchSheetRows, isWmsGoogleSheetsConfigured } from "@/lib/wms/google-sheets";
 
 export const runtime = "nodejs";
 
@@ -42,6 +43,53 @@ function productDbRow(values: {
     "", "", "", "", "", "", "", "", "", "", "", "",
   ];
 }
+
+const OVERSTOCK_TAB = "재고과다";
+const OVERSTOCK_LOG_TAB = "재고과다_덮어쓰기기록";
+const OVERSTOCK_LOG_HEADERS = ["기록시각", "모델명", "모델SKU", "행번호", "칸", "이전 값", "새 값"];
+const OVERSTOCK_NUMBER_COLUMNS = ["원가(부가세포함)", "쿠팡 판매가", "공급가", "마진", "도매매 판매가"];
+
+function sameOverstockValue(name: string, before: string, after: string) {
+  if (OVERSTOCK_NUMBER_COLUMNS.includes(name)) {
+    const a = Number(before.replace(/[^\d.-]/g, "")), b = Number(after.replace(/[^\d.-]/g, ""));
+    if (Number.isFinite(a) && Number.isFinite(b) && before.trim() !== "" ) return a === b;
+  }
+  return before.replace(/\s+/g, " ").trim() === after.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * 2026-12-14 재고과다 탭(서비스 계정으로 읽기만)에서 같은 모델SKU 행을 찾아, Apps Script가 실제로 덮어쓸 칸 중 값이 달라지는 칸만 돌려준다.
+ * Apps Script 규칙과 같게: 빈 값은 쓰지 않음, 이미지 칸은 사진 수식이라 비교하지 않음, 제조국명은 기존 값이 있으면 유지.
+ */
+async function compareOverstockRows(rows: Record<string, string | number>[]) {
+  if (!isWmsGoogleSheetsConfigured()) return { checked: false, existing: [] as OverstockExisting[], newSkus: [] as string[] };
+  const sheet = await fetchSheetRows(OVERSTOCK_TAB);
+  const headers = (sheet[0] || []).map(h => String(h || "").trim());
+  const skuCol = headers.indexOf("모델SKU");
+  if (skuCol < 0) throw new Error("재고과다 탭 1행에서 '모델SKU' 열을 찾지 못했습니다.");
+  const existing: OverstockExisting[] = [];
+  const newSkus: string[] = [];
+  for (const source of rows) {
+    const sku = String(source["모델SKU"] || "").trim();
+    const index = sheet.findIndex((row, i) => i > 0 && String(row[skuCol] || "").trim() === sku);
+    if (index < 0) { newSkus.push(sku); continue; }
+    const current = sheet[index];
+    const changes: { name: string; before: string; after: string }[] = [];
+    for (const [name, value] of Object.entries(source)) {
+      const c = headers.indexOf(name);
+      if (c < 0 || name === "모델SKU" || name === "이미지") continue;
+      const after = String(value ?? "");
+      if (!after.trim()) continue;
+      const before = String(current[c] ?? "");
+      if (name === "제조국명" && before.trim()) continue;
+      if (!sameOverstockValue(name, before, after)) changes.push({ name, before, after });
+    }
+    existing.push({ sku, row: index + 1, status: String(current[headers.indexOf("현재상태")] ?? "").trim(), changes });
+  }
+  return { checked: true, existing, newSkus };
+}
+
+type OverstockExisting = { sku: string; row: number; status: string; changes: { name: string; before: string; after: string }[] };
 
 export async function GET(req: NextRequest) {
   try {
@@ -146,16 +194,37 @@ export async function POST(req: NextRequest) {
     });
     // 2026-12-08 도매꾹용: 제품DB가 아니라 '재고과다' 탭에 저장한다. 시트 머리글 이름으로 열을 맞추므로 숨은 열도 채워진다.
     // 견적서(quoteRecord)는 보내지 않는다. 같은 모델SKU 행이 있으면 Apps Script가 그 행을 덮어쓴다.
-    if (raw.syncMode === "overstock") {
+    if (raw.syncMode === "overstock" || raw.syncMode === "overstockPreview") {
       const wholesalePrice = String((payload.product as { wholesalePrice?: string }).wholesalePrice ?? "").trim() || "5:3500, 50:3000, 100:2500";
       const domemaePrice = String((payload.product as { domemaePrice?: string }).domemaePrice ?? "").replace(/[^\d]/g, "") || "4000";
-      const overstockRows = productDbRows.map(row => ({
+      const overstockRows: Record<string, string | number>[] = productDbRows.map(row => ({
         "현재상태": "도매꾹 파일생성",
         "거래처": row[1], "성별": row[2], "카테고리": row[3], "모델명/품번": row[4], "모델SKU": row[5],
         "창고번호": row[6], "이미지": row[8], "상품명": row[9], "색상": row[10], "주얼리사이즈": row[11], "치수": row[12],
         "원가(부가세포함)": row[13], "쿠팡 판매가": row[14], "공급가": row[15], "제품링크": row[17], "마진": row[18],
         "제조국명": "중국", "도매꾹 판매가": wholesalePrice, "도매매 판매가": domemaePrice,
       }));
+      // 2026-12-14 덮어쓰기 안전장치: 이미 있는 모델SKU 행과 비교해 바뀌는 칸만 알려준다(읽기만 함).
+      if (raw.syncMode === "overstockPreview") {
+        const check = await compareOverstockRows(overstockRows);
+        return NextResponse.json({ configured: true, ok: true, ...check });
+      }
+      // 실제 저장 직전에 다시 비교해서, 바뀌는 칸의 이전 값을 숨은 탭 '재고과다_덮어쓰기기록'에 먼저 남긴다. 기록을 못 남기면 저장하지 않는다.
+      let backedUp = 0;
+      if (isWmsGoogleSheetsConfigured()) {
+        const check = await compareOverstockRows(overstockRows);
+        const stamp = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" });
+        const logRows = check.existing.flatMap(item => item.changes.map(change => [stamp, payload.model, item.sku, String(item.row), change.name, change.before, change.after]));
+        if (logRows.length) {
+          try {
+            await ensureHiddenSheet(OVERSTOCK_LOG_TAB, OVERSTOCK_LOG_HEADERS);
+            await appendSheetRows(OVERSTOCK_LOG_TAB, logRows);
+            backedUp = logRows.length;
+          } catch (error) {
+            throw new Error(`덮어쓰기 전 기존 값 기록에 실패해 재고과다 탭을 저장하지 않았습니다 (${error instanceof Error ? error.message : "기록 실패"})`);
+          }
+        }
+      }
       const calledOverstock = await callWebhook({
         secret: process.env.GOOGLE_SHEETS_WEBHOOK_SECRET || "",
         action: "saveOverstock",
@@ -169,6 +238,7 @@ export async function POST(req: NextRequest) {
         synced: calledOverstock.configured && calledOverstock.result?.ok !== false,
         duplicate: false,
         result: calledOverstock.result,
+        backedUp,
       });
     }
     // 견적서 대기목록에는 이미지가 필요 없고, 시트 셀 용량을 넘지 않도록 이미지 데이터는 빼고 저장한다.

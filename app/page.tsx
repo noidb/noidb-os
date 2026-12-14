@@ -18,13 +18,14 @@ import {
   collectProductImageFiles,
   collectProductDbFiles,
   syncProductDbToGoogleSheet,
+  previewOverstockSheet,
   createLabelBlob,
 } from "@/lib/product-db/files";
 import { buildSkuRows, costWithVat, parseNumber, stripWrappingQuotes } from "@/lib/excel/common";
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
-import { DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
+import { backupModelFiles, diffModelFiles, DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
 import { buildProductDbZip } from "@/lib/product-db/zip";
 import { compressImageDataUrl } from "@/lib/image/compress";
@@ -3154,6 +3155,15 @@ export default function Home() {
       return;
     }
     const domeRoot = connected.root;
+    // 2026-12-14 도매꾹 썸네일을 깜빡하고 저장하는 일을 막는다.
+    if (!(domeThumbKey && getSlotValue(domeThumbKey)?.dataUrl) && !window.confirm(
+      "도매꾹 썸네일이 지정되지 않았습니다. 그래도 저장할까요?\n\n" +
+      "· 확인 = 그래도 저장(도매꾹 썸네일 파일 없이 저장)\n" +
+      "· 취소 = 저장 안 함 → 5번 사진 카드에서 '도매꾹 썸네일로 지정'을 누른 뒤 다시 저장"
+    )) {
+      setBatchStatus("저장하지 않았습니다. 5번 이미지 칸의 사진 카드에서 '도매꾹 썸네일로 지정'을 누른 뒤 다시 저장해 주세요. 구글시트와 파일은 아무것도 변경하지 않았습니다.");
+      return;
+    }
     setBatchBusy(true);
     let stage = "준비";
     try {
@@ -3177,15 +3187,9 @@ export default function Home() {
       }
       const { files } = await collectProductDbFiles(await buildCollectInput(preview), { syncGoogleSheet: false, skipQuote: true });
       if (!files.length) throw new Error("저장할 파일이 없습니다. 썸네일·추가이미지·상세페이지 중 하나 이상을 넣어주세요.");
-      stage = "구글시트 재고과다 탭 저장";
-      setBatchStatus("구글시트 재고과다 탭에 저장하고 있습니다...");
-      const sync = await syncProductDbToGoogleSheet(await buildCollectInput(preview), { overstock: true });
-      if (!sync.ok) throw new Error(`${sync.message} · 파일과 원본 사진은 변경하지 않았습니다.`);
-      stage = "모델명\\도매꾹 폴더에 저장";
-      setBatchStatus("상품등록자동저장의 모델 폴더(도매꾹)에 파일을 저장하고 있습니다...");
-      // 연결 폴더가 ★전체제품사진이면 그 안 상품등록자동저장으로 바꾼다. 상품등록자동저장이 아니면 저장하지 않는다.
+      // 연결 폴더가 ★전체제품사진이면 그 안 상품등록자동저장으로 바꾼다. 상품등록자동저장이 아니면 시트·파일 모두 저장하지 않는다.
       const dbRoot = await resolveProductDbRoot(dbHandle);
-      if (dbRoot.name !== PRODUCT_DB_FOLDER_NAME) throw new Error(`저장 폴더가 '${PRODUCT_DB_FOLDER_NAME}'가 아닙니다(현재 ${dbRoot.name}). '저장 폴더 바꾸기'에서 ★전체제품사진 안의 ${PRODUCT_DB_FOLDER_NAME} 폴더를 골라주세요. 구글시트는 이미 저장됐지만 파일은 저장하지 않았습니다.`);
+      if (dbRoot.name !== PRODUCT_DB_FOLDER_NAME) throw new Error(`저장 폴더가 '${PRODUCT_DB_FOLDER_NAME}'가 아닙니다(현재 ${dbRoot.name}). '저장 폴더 바꾸기'에서 ★전체제품사진 안의 ${PRODUCT_DB_FOLDER_NAME} 폴더를 골라주세요. 구글시트와 파일은 아무것도 변경하지 않았습니다.`);
       const dbModel = await ensureDbModelDir(dbRoot, model.trim(), product.category);
       if (!dbModel) throw new Error("상품등록자동저장의 모델 폴더를 만들지 못했습니다.");
       // 상세페이지(모델명.jpg)는 그대로 두고, 세로 1200px 조각(모델명_01.jpg …)을 같은 폴더에 추가한다.
@@ -3198,10 +3202,51 @@ export default function Home() {
       }
       const domeThumbSlot = domeThumbKey ? getSlotValue(domeThumbKey) : null;
       const domeThumbFile = domeThumbSlot?.dataUrl ? [{ name: domeThumbName(model.trim()), blob: await makeDomeThumbBlob(domeThumbSlot.dataUrl) }] : [];
-      const savedAt = await writeModelFiles(dbModel, DOMEGGOOK_SUBFOLDER_NAME, [...files.map(file => ({ name: file.filename, blob: file.blob })), ...pieces, ...domeThumbFile]);
+      const writeList = [...files.map(file => ({ name: file.filename, blob: file.blob })), ...pieces, ...domeThumbFile];
+
+      // 2026-12-14 덮어쓰기 안전장치: 이미 저장한 적 있는 상품이면 시트에서 바뀌는 칸과 바뀌는 파일을 먼저 보여 주고 확인받는다.
+      stage = "기존 저장 내용 비교";
+      setBatchStatus("이미 저장된 재고과다 행·도매꾹 파일과 비교하고 있습니다(아직 아무것도 바꾸지 않음)...");
+      const sheetCheck = await previewOverstockSheet(await buildCollectInput(preview));
+      const fileDiff = await diffModelFiles(dbModel, DOMEGGOOK_SUBFOLDER_NAME, writeList, model.trim(), detailFile ? pieces.length : null);
+      const sheetChanges = sheetCheck.existing.flatMap(item => item.changes.map(change => ({ sku: item.sku, ...change })));
+      const doneSkus = sheetCheck.existing.filter(item => item.status.includes("등록완료")).map(item => item.sku);
+      const short = (value: string) => { const v = value.replace(/\s+/g, " ").trim(); return v ? (v.length > 30 ? `${v.slice(0, 30)}…` : v) : "(빈칸)"; };
+      if (sheetChanges.length || fileDiff.changed.length || fileDiff.stale.length) {
+        const lines = sheetChanges.slice(0, 12).map(change => `· ${change.sku} ${change.name}: ${short(change.before)} → ${short(change.after)}`);
+        if (sheetChanges.length > 12) lines.push(`· …외 ${sheetChanges.length - 12}칸`);
+        const askedAt = Date.now();
+        const ok = window.confirm(
+          `⚠ 이미 저장한 적 있는 상품입니다. 아래 내용이 바뀝니다.\n\n` +
+          (doneSkus.length ? `※ 이미 '도매꾹 등록완료'인 옵션: ${doneSkus.join(", ")}\n\n` : "") +
+          (sheetChanges.length ? `[구글시트 재고과다 탭] 바뀌는 칸 ${sheetChanges.length}개\n${lines.join("\n")}\n\n` : `[구글시트 재고과다 탭] 바뀌는 칸 없음${sheetCheck.newSkus.length ? ` (새 옵션 ${sheetCheck.newSkus.length}행 추가)` : ""}\n\n`) +
+          `[파일: ${dbModel.rel}\\도매꾹]\n` +
+          `· 내용이 바뀌어 덮어쓸 파일 ${fileDiff.changed.length}개${fileDiff.changed.length ? `: ${fileDiff.changed.slice(0, 6).join(", ")}${fileDiff.changed.length > 6 ? " …" : ""}` : ""}\n` +
+          (fileDiff.stale.length ? `· 조각 수가 줄어 지울 예전 조각 ${fileDiff.stale.length}개: ${fileDiff.stale.join(", ")}\n` : "") +
+          `· 새 파일 ${fileDiff.added.length}개 · 똑같은 파일 ${fileDiff.same.length}개(그대로)\n\n` +
+          `바뀌기 전 시트 값은 숨은 탭 '재고과다_덮어쓰기기록'에, 바뀌기 전 파일은 '${model.trim()}\\도매꾹_이전파일' 폴더에 먼저 보관합니다.\n\n` +
+          `화면 내용(사진·가격·옵션)이 맞으면 확인, 아니면 취소를 누르세요. 취소하면 아무것도 바꾸지 않습니다.`
+        );
+        if (!ok) {
+          const blocked = Date.now() - askedAt < 300;
+          setBatchStatus(blocked
+            ? "확인창이 크롬에서 자동으로 막혔습니다(저장 중 다른 탭·창을 보고 있었던 것 같습니다). 구글시트와 파일은 아무것도 변경하지 않았습니다. 이 화면을 보면서 다시 저장해 주세요."
+            : `저장을 취소했습니다. 구글시트와 파일은 아무것도 변경하지 않았습니다.${sheetChanges.length ? ` (바뀔 뻔한 칸: ${sheetChanges.slice(0, 5).map(change => `${change.sku} ${change.name}`).join(", ")}${sheetChanges.length > 5 ? " …" : ""})` : ""}`);
+          return;
+        }
+      }
+      stage = "구글시트 재고과다 탭 저장";
+      setBatchStatus("구글시트 재고과다 탭에 저장하고 있습니다...");
+      const sync = await syncProductDbToGoogleSheet(await buildCollectInput(preview), { overstock: true });
+      if (!sync.ok) throw new Error(`${sync.message} · 파일과 원본 사진은 변경하지 않았습니다.`);
+      stage = "모델명\\도매꾹 폴더에 저장";
+      setBatchStatus("상품등록자동저장의 모델 폴더(도매꾹)에 파일을 저장하고 있습니다...");
+      const backupStamp = new Date().toLocaleString("sv-SE").replace(/[: ]/g, "-").slice(0, 16);
+      const backedUpAt = await backupModelFiles(dbModel, DOMEGGOOK_SUBFOLDER_NAME, [...fileDiff.changed, ...fileDiff.stale], backupStamp);
+      const savedAt = await writeModelFiles(dbModel, DOMEGGOOK_SUBFOLDER_NAME, writeList);
       const removedStale = pieces.length ? await removeStaleDetailPieces(dbModel, DOMEGGOOK_SUBFOLDER_NAME, model.trim(), pieces.length) : [];
-      setDbSavedFiles([...files.map(file => file.filename), ...pieces.map(piece => piece.name), ...domeThumbFile.map(item => item.name)]);
-      const base = `${sync.message} · 파일 ${files.length}개 + ${splitNote}${domeThumbFile.length ? ` + 도매꾹 썸네일(${domeThumbFile[0].name})` : ""} 저장 → ${savedAt}\\ (견적서 제외)` + (removedStale.length ? ` · 줄어든 예전 조각 삭제: ${removedStale.join(", ")}` : "");
+      setDbSavedFiles(writeList.map(item => item.name));
+      const base = `${sync.message} · 파일 ${files.length}개 + ${splitNote}${domeThumbFile.length ? ` + 도매꾹 썸네일(${domeThumbFile[0].name})` : " · 도매꾹 썸네일 없음"} 저장 → ${savedAt}\\ (견적서 제외)` + (removedStale.length ? ` · 줄어든 예전 조각 삭제: ${removedStale.join(", ")}` : "") + (backedUpAt ? ` · 바뀌기 전 파일 ${fileDiff.changed.length + fileDiff.stale.length}개 보관 → ${backedUpAt}` : "");
       if (scan.similar.length && !scan.items.some(item => item.source === "01")) {
         setDomeMoveLog(scan.review.map(line => `확인 필요(옮기지 않음): ${line}`));
         setSimilarPick({ root: domeRoot, dbModel, base, model: model.trim(), similar: scan.similar, selected: defaultSimilarPick(scan.similar) });

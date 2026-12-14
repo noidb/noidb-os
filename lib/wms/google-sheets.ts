@@ -140,6 +140,21 @@ export async function appendSheetRow(sheetName: string, values: Array<string | n
   if (!response.ok) throw new Error(`[${sheetName}] 이력 추가 실패: ${data?.error?.message || response.status}`);
 }
 
+/** 2026-12-14 기존 행을 건드리지 않고 여러 행을 한 번에 append한다. 호출 전에 ensureHiddenSheet로 헤더를 검증한다. */
+export async function appendSheetRows(sheetName: string, rows: Array<Array<string | number>>): Promise<void> {
+  if (!rows.length) return;
+  const accessToken = await getWmsGoogleAccessToken();
+  const spreadsheetId = getWmsSpreadsheetId();
+  const range = encodeURIComponent(`'${sheetName}'!A:A`);
+  const response = await fetch(`${SHEETS_API_BASE}/${spreadsheetId}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ values: rows }),
+  });
+  const data = await response.json().catch(() => ({} as any));
+  if (!response.ok) throw new Error(`[${sheetName}] 이력 추가 실패: ${data?.error?.message || response.status}`);
+}
+
 /** 탭마다 남길 자동 백업 수(새로 만든 것 포함) */
 export const BACKUP_KEEP = 5;
 

@@ -271,7 +271,7 @@ export async function syncProductDbToGoogleSheet(input: CollectInput, options: {
     if (!sync?.synced) return { ok: false, message: "Google 시트 (저장 결과를 확인하지 못함)" };
     if (options.overstock) {
       const overstock = sync?.result || {};
-      return { ok: true, message: `재고과다 탭 저장 완료 · 새 행 ${Number(overstock.added || 0)}개 · 덮어쓴 행 ${Number(overstock.updated || 0)}개 · 제품DB는 변경하지 않음${overstock.missingHeaders?.length ? ` · 시트에 없는 열: ${overstock.missingHeaders.join(", ")}` : ""}` };
+      return { ok: true, message: `재고과다 탭 저장 완료 · 새 행 ${Number(overstock.added || 0)}개 · 덮어쓴 행 ${Number(overstock.updated || 0)}개${Number(sync?.backedUp || 0) ? ` (바뀌기 전 값 ${Number(sync.backedUp)}칸은 '재고과다_덮어쓰기기록' 탭에 보관)` : ""} · 제품DB는 변경하지 않음${overstock.missingHeaders?.length ? ` · 시트에 없는 열: ${overstock.missingHeaders.join(", ")}` : ""}` };
     }
     const staged = Number(sync?.registrationStage?.updatedRows || 0);
     if (sync?.result?.colorsAdded) return { ok: true, message: `Google 제품DB에 새 컬러 ${Number(sync.result.added || 0)}행 추가 완료 · 기존 행은 변경하지 않음` };
@@ -280,6 +280,21 @@ export async function syncProductDbToGoogleSheet(input: CollectInput, options: {
   } catch (error) {
     return { ok: false, message: `Google 시트 (${error instanceof Error ? error.message : "누적 실패"})` };
   }
+}
+
+export type OverstockPreview = {
+  checked: boolean;
+  existing: { sku: string; row: number; status: string; changes: { name: string; before: string; after: string }[] }[];
+  newSkus: string[];
+};
+
+/** 2026-12-14 도매꾹용 저장 전에 재고과다 탭의 같은 모델SKU 행과 비교만 한다(시트는 바꾸지 않음, 사진은 보내지 않음). */
+export async function previewOverstockSheet(input: CollectInput): Promise<OverstockPreview> {
+  const body = JSON.stringify({ ...buildGoogleSheetPayload(input, {}, input.skuImages !== undefined ? {} : undefined), syncMode: "overstockPreview" });
+  const res = await fetch("/api/google-sheet", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.error) throw new Error(`재고과다 탭 기존 행 확인 실패 (${data?.error || res.status}) · 구글시트와 파일은 아무것도 변경하지 않았습니다`);
+  return { checked: Boolean(data?.checked), existing: Array.isArray(data?.existing) ? data.existing : [], newSkus: Array.isArray(data?.newSkus) ? data.newSkus : [] };
 }
 
 export function buildAdditionalImagesCsv(model: string, extras: (string | undefined)[]) {

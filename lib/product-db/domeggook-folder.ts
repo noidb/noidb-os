@@ -587,9 +587,7 @@ export async function readModelFile(model: ModelDirResult, subfolder: string, fi
 }
 
 /** 다시 저장해 조각 수가 줄었을 때 남는 예전 조각(모델명_NN.jpg, NN > keep)을 지운다. 지운 파일 이름을 돌려준다. */
-export async function removeStaleDetailPieces(model: ModelDirResult, subfolder: string, modelName: string, keep: number) {
-  const dir = await model.dir.getDirectoryHandle(subfolder).catch(() => null);
-  if (!dir) return [];
+async function listStaleDetailPieces(dir: FileSystemDirectoryHandle, modelName: string, keep: number) {
   const prefix = `${modelName.toLowerCase()}_`;
   const stale: string[] = [];
   for await (const [name, entry] of (dir as any).entries()) {
@@ -599,8 +597,63 @@ export async function removeStaleDetailPieces(model: ModelDirResult, subfolder: 
     const num = lower.slice(prefix.length, -4);
     if (/^\d{2,}$/.test(num) && Number(num) > keep) stale.push(name);
   }
+  return stale;
+}
+
+export async function removeStaleDetailPieces(model: ModelDirResult, subfolder: string, modelName: string, keep: number) {
+  const dir = await model.dir.getDirectoryHandle(subfolder).catch(() => null);
+  if (!dir) return [];
+  const stale = await listStaleDetailPieces(dir, modelName, keep);
   for (const name of stale) await dir.removeEntry(name).catch(() => undefined);
   return stale;
+}
+
+/** 2026-12-14 덮어쓰기 전에 바뀌기 전 파일을 보관하는 폴더(모델 폴더 안). */
+export const DOMEGGOOK_BACKUP_FOLDER_NAME = "도매꾹_이전파일";
+
+export type ModelFileDiff = { added: string[]; changed: string[]; same: string[]; stale: string[] };
+
+async function sameBlob(a: Blob, b: Blob) {
+  if (a.size !== b.size) return false;
+  const [x, y] = await Promise.all([a.arrayBuffer(), b.arrayBuffer()]);
+  const ua = new Uint8Array(x), ub = new Uint8Array(y);
+  for (let i = 0; i < ua.length; i += 1) if (ua[i] !== ub[i]) return false;
+  return true;
+}
+
+/**
+ * 2026-12-14 저장하기 전에(읽기만 함) 폴더에 이미 있는 파일과 비교한다.
+ * added=새 파일, changed=같은 이름인데 내용이 다름(덮어씀), same=똑같음, stale=조각 수가 줄어 지워질 예전 조각.
+ */
+export async function diffModelFiles(model: ModelDirResult, subfolder: string, files: { name: string; blob: Blob }[], modelName: string, keepPieces: number | null): Promise<ModelFileDiff> {
+  const diff: ModelFileDiff = { added: [], changed: [], same: [], stale: [] };
+  const dir = await model.dir.getDirectoryHandle(subfolder).catch(() => null);
+  if (!dir) { diff.added = files.map(file => file.name); return diff; }
+  for (const file of files) {
+    const handle = await dir.getFileHandle(file.name).catch(() => null);
+    if (!handle) { diff.added.push(file.name); continue; }
+    const existing = await handle.getFile().catch(() => null);
+    if (existing && await sameBlob(existing, file.blob)) diff.same.push(file.name);
+    else diff.changed.push(file.name);
+  }
+  if (keepPieces !== null) diff.stale = await listStaleDetailPieces(dir, modelName, keepPieces);
+  return diff;
+}
+
+/** 2026-12-14 덮어쓰거나 지울 파일을 먼저 모델명\도매꾹_이전파일\시각\ 에 복사해 둔다. 복사한 폴더 경로를 돌려준다. */
+export async function backupModelFiles(model: ModelDirResult, subfolder: string, names: string[], stamp: string) {
+  if (!names.length) return "";
+  const dir = await model.dir.getDirectoryHandle(subfolder);
+  const backupRoot = await model.dir.getDirectoryHandle(DOMEGGOOK_BACKUP_FOLDER_NAME, { create: true });
+  const target = await backupRoot.getDirectoryHandle(stamp, { create: true });
+  for (const name of names) {
+    const file = await (await dir.getFileHandle(name)).getFile();
+    const handle = await target.getFileHandle(name, { create: true });
+    const writable = await handle.createWritable();
+    await writable.write(file);
+    await writable.close();
+  }
+  return `${model.rel}\\${DOMEGGOOK_BACKUP_FOLDER_NAME}\\${stamp}`;
 }
 
 /** 도매꾹 썸네일 파일 이름: 모델명_썸네일.jpg */
