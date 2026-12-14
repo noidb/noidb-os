@@ -70,7 +70,7 @@ function isEarProduct(category: unknown) {
  */
 type EditCheck = { watermark: boolean; changed: boolean; pose: boolean };
 
-async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey: string, wear = false, expectedColor = "", target = "product"): Promise<EditCheck> {
+async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey: string, wear = false, expectedColor = "", target = "product", colorRefUrl = ""): Promise<EditCheck> {
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
@@ -83,6 +83,8 @@ async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey:
           { type: "input_image", image_url: originalUrl, detail: "low" },
           // 흐린 반투명 워터마크는 저해상도로 보면 안 보여서 편집본만 자세히(high) 본다.
           { type: "input_image", image_url: editedUrl, detail: "high" },
+          // 2026-12-14 기준컬러: 세 번째 사진은 색 견본(색만 비교).
+          ...(colorRefUrl ? [{ type: "input_image", image_url: colorRefUrl, detail: "low" }] : []),
         ] }],
       }),
       signal: AbortSignal.timeout(15000),
@@ -142,7 +144,9 @@ function promptFor(body: Record<string, unknown>) {
     const metalName = ({ rosegold: "rose gold (a warm pinkish copper-gold)", silver: "polished silver (a cool white-gray metal)", gold: "yellow gold (a warm classic gold)", black: "glossy black metal (a deep, even jet-black plated finish with soft natural highlights, not gray or brown)", white: "glossy white metal (a bright clean pearl-white plated finish with soft natural highlights, not silver, gray or cream)" } as Record<string, string>)[String(body.color || "original")];
     // 2026-12-14 네이비: 금속이 아니라 상품(원단) 자체 색을 바꾼다(머플러·모자 등). 모양·질감은 그대로.
     // 2026-12-14 실제 상품 네이비는 채도 낮은 회청색(스틸 블루, 약 #4f6a8f). 진한 남색으로 만들면 안 된다.
-    const productRecolor = String(body.color || "") === "navy" ? "a soft, muted STEEL-BLUE NAVY: a grayish slate or denim blue of medium-dark lightness and low saturation, close to #4F6A8F. It must NOT be dark midnight navy, ink navy or near-black, NOT bright, royal or cobalt blue, and NOT purple" : "";
+    const productRecolor = body.hasColorReference === true
+      ? "EXACTLY the same color as the product shown in the LAST input image (the COLOR REFERENCE swatch photo): match its hue, saturation and lightness as closely as possible. That last image is used ONLY as a color sample: never copy its shape, item, composition, background, hands or anything else from it"
+      : String(body.color || "") === "navy" ? "a soft, muted STEEL-BLUE NAVY: a grayish slate or denim blue of medium-dark lightness and low saturation, close to #4F6A8F. It must NOT be dark midnight navy, ink navy or near-black, NOT bright, royal or cobalt blue, and NOT purple" : "";
     const recolorTarget = recolorTargetNoun(body.category);
     const colorRule = productRecolor
       ? `\n\nPRODUCT COLOR CHANGE (requested by the user; this overrides every instruction to keep the product color). TARGET: ONLY the ${recolorTarget}. Recolor ONLY that one item to ${productRecolor}, evenly on every part of it, keeping its exact shape, silhouette, size, position, folds, shading, fur, boucle or knit texture and highlights; the result should look like the same item photographed in that color, with natural light and shadow, not darker overall. Keep small trims, stitching or details that are a different color from its main body in their own original color. EVERY OTHER ITEM keeps its exact original color: if the person also wears a hat, cap, scarf, gloves, bag, clothing or jewelry that is not the ${recolorTarget}, never recolor it (a black hat stays black). Do not change the model's skin, hair, clothing or the background because of this; all other instructions still apply.`
@@ -160,7 +164,7 @@ function promptFor(body: Record<string, unknown>) {
 
 WATERMARK REMOVAL (mandatory): any watermark, shop name or brand overlay that was added on top of the photograph (for example large semi-transparent letters such as "NOID-B", "O-B" or "N", copyright marks, corner logos, text overlays, stamps) is NOT part of the product and must be removed completely, even where it lies across the product, the model or the background. Watermarks are often VERY FAINT: a large, low-contrast, semi-transparent ghost of letters or a logo placed across the center of the photo or repeated in a grid, visible only as slightly lighter or darker letter-shaped patches in knit, fabric, skin or background. Inspect the whole photo, especially the middle of the product, and treat any such letter-shaped tonal pattern as a watermark to erase. Leave no ghost, faint outline, lighter or darker patch, blur or smudge of it: the cleaned area must have exactly the same color, brightness, knit or fabric texture, stitch pattern and shading as its surroundings. Removing the watermark must never change the product's shape, edges, color or texture. Rebuild the area underneath naturally so it continues the surrounding fabric texture, skin, hair, wall, fur or backdrop seamlessly, and never create white patches, blank areas, borders or empty margins where it was. Only letters, logos or engravings that are physically printed, sewn, stamped or engraved on the product itself stay exactly as they are.
 
-${productRecolor ? `PRODUCT COLOR: the user asked to recolor the product to ${productRecolor}; apply exactly that color as described in the PRODUCT COLOR CHANGE rule below and keep everything else about the product identical. Never take the product color from any other input image.` : `PRODUCT COLOR LOCK (part of the top priority rule): the product keeps EXACTLY the same hue, saturation and lightness as in the FIRST input image. An orange hat stays the same orange, a gray hat stays the same gray, a black item stays black; never turn it beige, brown, camel, cream, white or any other color, and never desaturate, fade or lighten it. If another input image shows a similar product in another color, ignore that color completely. Every rule below about bright, airy, white, neutral or non-vivid colors applies ONLY to the background, skin and the model's clothing, NEVER to the product.`}
+${productRecolor ? `PRODUCT COLOR: the user asked to recolor the product to ${productRecolor}; apply exactly that color as described in the PRODUCT COLOR CHANGE rule below and keep everything else about the product identical.${body.hasColorReference === true ? " Take the color ONLY from the LAST input image (the color reference); never take it from any other input image." : " Never take the product color from any other input image."}` : `PRODUCT COLOR LOCK (part of the top priority rule): the product keeps EXACTLY the same hue, saturation and lightness as in the FIRST input image. An orange hat stays the same orange, a gray hat stays the same gray, a black item stays black; never turn it beige, brown, camel, cream, white or any other color, and never desaturate, fade or lighten it. If another input image shows a similar product in another color, ignore that color completely. Every rule below about bright, airy, white, neutral or non-vivid colors applies ONLY to the background, skin and the model's clothing, NEVER to the product.`}
 
 The single input image is the exact photograph to edit. The output must contain the same exact product, not a similar or redesigned item.`;
     if (sectionKind === "wear") {
@@ -271,9 +275,13 @@ export async function POST(request: NextRequest) {
     if (!apiKey) return NextResponse.json({ error: "서버에 이미지 생성 API 키가 설정되지 않았습니다." }, { status: 500 });
     const body = await request.json() as Record<string, unknown> & { references?: Reference[] };
     const kind = String(body.kind || "");
-    const references = (body.references || []).filter(item => item.dataUrl?.startsWith("data:image/")).slice(0, 8);
+    const allReferences = (body.references || []).filter(item => item.dataUrl?.startsWith("data:image/")).slice(0, 8);
+    // 2026-12-14 기준컬러 사진(색 견본)은 따로 빼서 맨 마지막 입력 사진으로 보낸다.
+    const colorRef = String(body.color || "") === "reference" ? allReferences.find(item => item.role === "color-reference") : undefined;
+    const references = allReferences.filter(item => item.role !== "color-reference");
+    body.hasColorReference = Boolean(colorRef);
     if (kind !== "model-template" && !references.length) return NextResponse.json({ error: "생성에 사용할 승인 이미지나 제품 사진이 없습니다." }, { status: 400 });
-    if (references.some(item => (item.dataUrl?.length || 0) > 8_000_000)) return NextResponse.json({ error: "참고 사진 용량이 너무 큽니다." }, { status: 413 });
+    if (allReferences.some(item => (item.dataUrl?.length || 0) > 8_000_000)) return NextResponse.json({ error: "참고 사진 용량이 너무 큽니다." }, { status: 413 });
     let response: Response;
     let redoEdit: (() => Promise<string | null>) | null = null;
     if (kind === "model-template") {
@@ -302,6 +310,7 @@ export async function POST(request: NextRequest) {
         }
       }
       form.append("prompt", promptFor(body));
+      if (colorRef) sendRefs = [...sendRefs, colorRef];
       sendRefs.forEach((item, index) => {
         const parsed = parseDataUrl(item.dataUrl!);
         form.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), `reference-${index + 1}.jpg`);
@@ -318,6 +327,10 @@ export async function POST(request: NextRequest) {
         retry.append("prompt", promptFor(retryBody));
         const parsed = parseDataUrl(sendRefs[0].dataUrl!);
         retry.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), "reference-1.jpg");
+        if (colorRef?.dataUrl) {
+          const swatch = parseDataUrl(colorRef.dataUrl);
+          retry.append("image[]", new Blob([swatch.buffer], { type: swatch.mime }), "color-reference.jpg");
+        }
         try {
           const res = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: retry, signal: AbortSignal.timeout(130000) });
           if (!res.ok) return null;
@@ -334,16 +347,16 @@ export async function POST(request: NextRequest) {
     let imageDataUrl = `data:image/jpeg;base64,${encoded}`;
     let warnings: string[] = [];
     const isWearEdit = kind === "quick-detail" && body.sectionKind === "wear";
-    const expectedColor = String(body.color || "") === "navy" ? "a muted steel-blue navy (grayish slate blue, not dark midnight navy)" : "";
+    const expectedColor = colorRef ? "the same color as the product in image 3 (the color reference)" : String(body.color || "") === "navy" ? "a muted steel-blue navy (grayish slate blue, not dark midnight navy)" : "";
     const checkTarget = recolorTargetNoun(body.category);
     if (kind === "quick-detail" && references[0]?.dataUrl) {
-      let check = await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey, isWearEdit, expectedColor, checkTarget);
+      let check = await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || "");
       // 2026-12-14 상품 색·모양이 바뀌었으면 1회 다시 편집하고, 다시 한 것이 괜찮을 때만 바꿔 쓴다(바뀐 사진만 편집 1번 추가 비용).
       // 착용컷은 구도(정면·측면·시선·자르는 위치·거리)가 바뀐 경우도 같은 방식으로 1회 다시 편집한다(참고 사진 없이).
       if ((check.changed || check.pose) && redoEdit && Date.now() - startedAt < 150000) {
         const redone = await (redoEdit as () => Promise<string | null>)();
         if (redone) {
-          const recheck = await checkEditedResult(references[0].dataUrl, redone, apiKey, isWearEdit, expectedColor, checkTarget);
+          const recheck = await checkEditedResult(references[0].dataUrl, redone, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || "");
           if (!recheck.changed && !(check.pose && recheck.pose)) { imageDataUrl = redone; check = recheck; }
         }
       }
@@ -351,7 +364,7 @@ export async function POST(request: NextRequest) {
       if (check.watermark && !check.changed && Date.now() - startedAt < 150000) {
         const cleaned = await cleanupWatermark(imageDataUrl, "1536x1536", apiKey);
         if (cleaned) {
-          const recheck = await checkEditedResult(references[0].dataUrl, cleaned, apiKey, isWearEdit, expectedColor, checkTarget);
+          const recheck = await checkEditedResult(references[0].dataUrl, cleaned, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || "");
           // 다시 다듬다가 상품 모양이 바뀌었다고 나오면 첫 결과를 그대로 쓴다.
           if (!recheck.changed && !recheck.pose) { imageDataUrl = cleaned; check = recheck; }
         }

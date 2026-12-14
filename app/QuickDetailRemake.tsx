@@ -23,6 +23,8 @@ const COLOR_OPTIONS: Array<{ value: QuickDetailColor; title: string; swatch: str
   { value: "white", title: "화이트", swatch: "linear-gradient(135deg,#ffffff,#e9e9e9)" },
   // 2026-12-14 원단 상품(머플러·모자 등) 색 자체를 네이비로 바꾼다.
   { value: "navy", title: "네이비", swatch: "linear-gradient(135deg,#6a84a8,#4f6a8f)" },
+  // 2026-12-14 기준컬러: 아래 '사진별 확인'에서 고른 사진(상품만 크게 나온 사진)의 상품 색으로 모두 맞춘다.
+  { value: "reference", title: "기준컬러", swatch: "conic-gradient(#d9a28f,#d4b04a,#9fb7a4,#6a84a8,#b79fc0,#d9a28f)" },
 ];
 
 type Result = { dataUrl: string; sectionCount: number; width: number; height: number };
@@ -340,6 +342,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const [sourceName, setSourceName] = useState("");
   const [style, setStyle] = useState<QuickDetailStyle>("clean");
   const [color, setColor] = useState<QuickDetailColor>("original");
+  /** 2026-12-14 '기준컬러'로 고른 사진(색 견본). 편집할 때 이 사진을 함께 보내 상품 색을 맞춘다. */
+  const [colorRefId, setColorRefId] = useState("");
   // 2026-12-08 의상 선택(자동=예전 동작 그대로)과 추가 요청 입력칸. 이미 편집된 사진은 그대로 두고 다음 편집부터 적용된다.
   const [outfit, setOutfit] = useState<"auto" | "winter" | "summer">("auto");
   const [outfitNote, setOutfitNote] = useState("");
@@ -483,6 +487,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     setOriginalSections([]);
     setEditedSections([]);
     setPreviousEdits({});
+    setColorRefId("");
     setSectionActions({});
     setFinalSections([]);
     setResult(null);
@@ -792,6 +797,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     const references: Array<{ dataUrl: string; role: string }> = [{ dataUrl: await shrinkForUpload(section.dataUrl), role: section.kind || "detail-section" }];
     // 먼저 완성된 착용컷이 있으면 두 번째 참고 사진으로 보내 같은 모델·같은 분위기로 맞춘다.
     if (isWear && lookAnchor) references.push({ dataUrl: await shrinkForUpload(lookAnchor.dataUrl), role: "approved-look" });
+    const colorRefSection = color === "reference" ? originalSections.find(item => item.id === colorRefId) : undefined;
+    if (colorRefSection) references.push({ dataUrl: await shrinkForUpload(colorRefSection.dataUrl), role: "color-reference" });
     const response = await fetch("/api/image-generator/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -816,6 +823,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   async function create() {
     if (!originalSections.length) return setMessage("상세페이지를 먼저 올려주세요.");
     if (!pendingCount) return setMessage("편집할 사진이 없습니다. 위 \"사진별 확인\"에서 AI로 편집할 사진을 체크해주세요.");
+    if (color === "reference" && !originalSections.some(item => item.id === colorRefId)) return setMessage("기준컬러를 고르셨습니다. 아래 \"사진별 확인\"에서 상품만 크게 나온 사진의 \"색 기준\" 버튼을 눌러 기준 사진을 정해주세요.");
     setBusy(true);
     setEditing(true);
     stopRef.current = false;
@@ -999,6 +1007,11 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
               <button type="button" className={styles.kindToggle} disabled={editing} onClick={() => toggleSectionKind(section.id)}>{unsorted ? "직접 착용컷으로 지정" : section.kind === "wear" ? "착용컷 → 제품컷으로 변경" : "제품컷 → 착용컷으로 변경"}</button>
               <strong>{index + 1}. {unsorted ? "구분 전 · 자동 판정 예정" : section.kind === "wear" ? "착용컷" : "제품컷"}{done ? " · AI 완료" : ""}</strong>
               {unsorted && !done && <small style={{ minHeight: 0 }}>AI 편집을 시작할 때 자동으로 구분합니다.</small>}
+              {color === "reference" && <div className={styles.reviewActions}>
+                <button type="button" className={colorRefId === section.id ? styles.reviewSelected : styles.reviewAnchor} disabled={editing}
+                  title="이 사진 속 상품 색을 기준컬러로 정합니다. 상품만 크게 나온 사진을 고르세요."
+                  onClick={() => { setColorRefId(section.id); invalidateResult(); setMessage(`${index + 1}번 사진을 색 기준으로 정했습니다. AI 편집할 때 상품 색을 이 사진과 같게 맞춥니다(다른 물건 색은 그대로).`); }}>{colorRefId === section.id ? "색 기준 ✓" : "색 기준"}</button>
+              </div>}
               {/* 2026-11-30 "기준"과 "다시 편집"을 한 행에 같은 크기로 둔다. */}
               {done && <div className={styles.reviewActions}>
                 {section.kind === "wear" && <button type="button" className={anchorId === section.id ? styles.reviewSelected : styles.reviewAnchor} disabled={editing} title="이 사진의 얼굴·머리·옷을 기준 얼굴로 정합니다. 나머지 착용컷을 같은 모델로 맞춥니다."
@@ -1131,8 +1144,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           <div role="radiogroup" aria-label="제품 컬러">
             {COLOR_OPTIONS.map(option => <button key={option.value} type="button" role="radio" aria-checked={color === option.value} disabled={busy}
               className={color === option.value ? styles.colorSelected : ""}
-              onClick={() => { if (color === option.value) return; setColor(option.value); invalidateResult(); }}>
-              <i style={{ background: option.swatch }} />{option.title}
+              onClick={() => { if (color === option.value) return; setColor(option.value); invalidateResult(); if (option.value === "reference") setMessage("아래 \"사진별 확인\"에서 상품만 크게 나온 사진의 \"색 기준\" 버튼을 누르면, 그 사진의 상품 색으로 모두 맞춥니다."); }}>
+              <i style={{ background: option.value === "reference" && originalSections.find(item => item.id === colorRefId) ? `url(${originalSections.find(item => item.id === colorRefId)!.dataUrl}) center/cover` : option.swatch }} />{option.title}
             </button>)}
           </div>
         </div>
