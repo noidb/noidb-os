@@ -390,6 +390,46 @@ export async function clearPhotoSearch(model: string) {
   } finally { db.close(); }
 }
 
+/**
+ * 2026-12-14 사진선택 '등록 준비'로 실제 가져온 사진 경로 기록(가장 정확한 원본 위치).
+ * 기록: prepared(마지막 등록 준비 사진), prepared-detail(상세페이지), search-v2:모델명(선택한 사진).
+ * 모델명이 같거나, 성별 글자·숫자가 같은 예전 모델명(wg011335 ↔ wm011335)이면 이 모델 기록으로 본다.
+ */
+export async function recordedPhotoPaths(models: string[]): Promise<string[]> {
+  const parts = (value: string) => value.trim().toLowerCase().match(/^([a-z])[a-z](\d{4,})$/);
+  const wanted = models.map(model => model.trim().toLowerCase()).filter(Boolean);
+  const same = (value: string | undefined) => {
+    const lower = String(value || "").trim().toLowerCase();
+    if (!lower) return false;
+    if (wanted.includes(lower)) return true;
+    const have = parts(lower);
+    return Boolean(have) && wanted.some(model => { const want = parts(model); return Boolean(want) && want![1] === have![1] && want![2] === have![2]; });
+  };
+  const paths = new Set<string>();
+  const prepared = await read<{ model: string; photos: PreparedPhoto[] }>("prepared").catch(() => undefined);
+  if (prepared && same(prepared.model)) for (const photo of prepared.photos || []) if (photo.id) paths.add(photo.id);
+  const detail = await read<{ model: string; detail: PreparedDetail | null }>("prepared-detail").catch(() => undefined);
+  if (detail?.detail?.id && same(detail.model)) paths.add(detail.detail.id);
+  const db = await database();
+  try {
+    const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+      const request = db.transaction("values").objectStore("values").getAllKeys();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    for (const key of keys) {
+      if (typeof key !== "string" || !key.startsWith("search-v2:") || !same(key.slice("search-v2:".length))) continue;
+      const saved = await new Promise<SavedPhotoSearch | undefined>((resolve, reject) => {
+        const request = db.transaction("values").objectStore("values").get(key);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      for (const id of [...(saved?.selectedIds || []), saved?.analysisId || ""]) if (id) paths.add(id);
+    }
+  } catch { /* 기록을 못 읽으면 이름으로만 찾는다 */ } finally { db.close(); }
+  return [...paths];
+}
+
 export async function loadPhotoSearch(model: string) {
   return read<SavedPhotoSearch>(`search-v2:${model}`);
 }
@@ -641,6 +681,7 @@ async function searchTreeIndex(root: FileSystemDirectoryHandle, index: TreeIndex
     } catch { /* 폴더를 못 열면 저장된 목록만 쓴다 */ }
   }
   candidates.sort((a, b) => detailFirst(a.id) - detailFirst(b.id));
+  const missing: string[] = [];
   for (let at = 0; at < candidates.length && existing.length + found.length < MAX_PHOTOS; at += 16) {
     const opened = await Promise.all(candidates.slice(at, at + 16).map(async candidate => {
       try {
@@ -648,7 +689,12 @@ async function searchTreeIndex(root: FileSystemDirectoryHandle, index: TreeIndex
         const dir = await dirFor(segments.slice(1, -1));
         const file = await (await dir.getFileHandle(segments[segments.length - 1])).getFile();
         return { id: candidate.id, name: file.name, file, matchedBy: candidate.matchedBy } as LocalPhoto;
-      } catch { noteScanIssue(candidate.id, "파일을 읽지 못함"); return null; }
+      } catch (e) {
+        // 2026-12-14 NotFoundError = 저장된 경로 목록이 묵어서(폴더 이동·이름 변경) 그 자리에 파일이 없는 것. 진짜 읽기 실패와 나눠 표시한다.
+        if (e instanceof DOMException && (e.name === "NotFoundError" || e.name === "TypeMismatchError")) missing.push(candidate.id);
+        else noteScanIssue(candidate.id, "파일을 읽지 못함(구글드라이브에서 내려받지 못했을 수 있음)");
+        return null;
+      }
     }));
     for (const photo of opened) {
       if (!photo || existing.length + found.length >= MAX_PHOTOS) continue;
@@ -658,15 +704,41 @@ async function searchTreeIndex(root: FileSystemDirectoryHandle, index: TreeIndex
       found.push(photo);
     }
   }
+  if (missing.length) {
+    // 사라진 경로는 목록에서 지워 다음 검색부터 다시 안 걸리게 한다.
+    const gone = new Set(missing);
+    index.files = index.files.filter(id => !gone.has(id));
+    lastMissingPaths = missing;
+    await write(INDEX_KEY, index).catch(() => {});
+  }
   return found;
 }
+
+/** 2026-12-14 마지막 검색에서 '예전 경로라 파일이 없던' 경로(폴더가 옮겨졌거나 이름이 바뀜). */
+let lastMissingPaths: string[] = [];
 
 /** refresh = true(다시 검색)이면 저장된 경로 목록을 쓰지 않고 폴더를 새로 훑는다. */
 export async function searchPhotoFolder(searchTerms: string[], existing: LocalPhoto[] = [], refresh = false): Promise<LocalPhoto[]> {
   const root = await connectedRoot();
   if (!searchTerms.some(term => term.trim())) return [];
-  const index = await treeIndex(root, refresh);
+  let index = await treeIndex(root, refresh);
+  lastMissingPaths = [];
   let found = await searchTreeIndex(root, index, searchTerms, existing);
+  // 2026-12-14 저장된 경로 목록이 묵어 이 모델 사진 경로가 여럿 사라졌으면(폴더 이동·이름 변경) 목록을 지금 새로 만들고 한 번 더 찾는다.
+  // 예: wg011335 사진 172개가 '파일을 읽지 못함'으로 보였던 것은 옮기기 전 경로(_제품별/wg011335 원형 진주고리 등)였다.
+  if (lastMissingPaths.length && !refresh) {
+    const stale = lastMissingPaths;
+    if (stale.length >= 5 || !found.length) {
+      index = await rebuildTreeIndex(root);
+      lastMissingPaths = [];
+      found = await searchTreeIndex(root, index, searchTerms, existing);
+    } else {
+      void rebuildTreeIndex(root).catch(() => {});
+    }
+    const gone = new Set(stale);
+    for (let at = photoScanIssues.length - 1; at >= 0; at--) if (gone.has(photoScanIssues[at].id)) photoScanIssues.splice(at, 1);
+  }
+  for (const id of lastMissingPaths.slice(0, 50)) noteScanIssue(id, "예전 위치에 파일 없음(폴더가 옮겨졌거나 이름이 바뀜 · 다음 검색부터 빠짐)");
   // 2026-11-13 SKU ID로 된 옛 사진만 잡히고 모델명 폴더(예: "wn00321 wn00322 코인 세트")는 목록에 없을 수 있다.
   // 사진이 하나라도 잡혔다고 새 폴더 확인을 건너뛰지 않고, 모델명(첫 검색어)으로 찾은 사진이 없으면 확인한다.
   const primary = searchTerms[0]?.trim().toLowerCase() || "";

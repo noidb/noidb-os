@@ -24,7 +24,7 @@ import { buildSkuRows, costWithVat, parseNumber, stripWrappingQuotes } from "@/l
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
-import { DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, domeThumbName, makeDomeThumbBlob, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
+import { DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, domeThumbName, makeDomeThumbBlob, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
 import { buildProductDbZip } from "@/lib/product-db/zip";
 import { compressImageDataUrl } from "@/lib/image/compress";
@@ -32,7 +32,7 @@ import { splitDetailPage, type QuickDetailSection } from "@/lib/image-generator/
 import QuickDetailRemake, { ensureMinWidth, prependHeader } from "./QuickDetailRemake";
 import { normalizeCoupangImage } from "@/lib/image/normalize-coupang";
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
-import { loadPreparedDetail, loadPreparedPhotos, type PreparedDetail } from "@/lib/image-search/browser-folder";
+import { loadPreparedDetail, loadPreparedPhotos, recordedPhotoPaths, type PreparedDetail } from "@/lib/image-search/browser-folder";
 import { brushToSourceFrac, canvasToSource, cropQuality, defaultFitAdjust, extendToSquareCanvas, fitToWhiteCanvas, drawSquareCrop, makePreviewSource, maxZoomForQuality, removeBlemishes, renderSquareCrop, sharpenAmount, sourceToCanvas, type BlemishStroke, type FitAdjust, type SquareCrop } from "@/lib/thumbnail/fit";
 import { deleteProductDraft, listProductDrafts, saveProductDraft, type ProductDraftRecord } from "@/lib/drafts/idb";
 import { mergeProductDrafts, readDraftResponse, type ListedProductDraft } from "@/lib/drafts/records";
@@ -699,6 +699,8 @@ export default function Home() {
   const [domeMoveLog, setDomeMoveLog] = useState<string[]>([]);
   // 확인창이 취소(또는 크롬이 다른 탭에 있다고 자동 차단)됐을 때, 화면 버튼으로 원본 이동을 다시 할 수 있게 보관한다.
   const [pendingDomeMove, setPendingDomeMove] = useState<{ dbModel: ModelDirResult; scan: Awaited<ReturnType<typeof scanOriginals>>; base: string } | null>(null);
+  // 2026-12-14 이름이 비슷한 원본 폴더(예: wm011335 ↔ 01\_제품별\wg011335 진주셔링퍼)를 찾았을 때 사용자가 체크해서 고르는 목록.
+  const [similarPick, setSimilarPick] = useState<{ root: FileSystemDirectoryHandle; dbModel: ModelDirResult; base: string; model: string; similar: { rel: string; fileCount: number; recorded: boolean }[]; selected: string[] } | null>(null);
   const [batchMode, setBatchMode] = useState<"practice" | "actual" | "edit" | "domeggook">("actual");
   const [quoteQueue, setQuoteQueue] = useState<QuoteQueueRecord[]>([]);
   const [quoteQueueBusy, setQuoteQueueBusy] = useState("");
@@ -3118,6 +3120,7 @@ export default function Home() {
     }
     setDomeMoveLog([]);
     setPendingDomeMove(null);
+    setSimilarPick(null);
     // 폴더 선택·권한 창은 버튼을 누른 직후에만 열리므로 다른 작업보다 먼저 확인한다.
     if (!(await ensureReadWritePermission(dbHandle))) {
       setBatchStatus("오류: 상품등록자동저장 폴더 쓰기 권한이 필요합니다. 구글시트와 파일은 아무것도 변경하지 않았습니다.");
@@ -3143,7 +3146,7 @@ export default function Home() {
       }
       stage = "기존 원본 사진 찾기";
       setBatchStatus("이 모델의 기존 원본 사진을 찾고 있습니다...");
-      const scan = await scanOriginals(domeRoot, model.trim());
+      const scan = await scanOriginals(domeRoot, model.trim(), [], await recordedOriginFolders());
       stage = "상세페이지·파일 만들기";
       setBatchStatus("도매꾹용 파일을 만들고 있습니다...");
       let preview = detailPreview;
@@ -3182,6 +3185,12 @@ export default function Home() {
       const removedStale = pieces.length ? await removeStaleDetailPieces(dbModel, DOMEGGOOK_SUBFOLDER_NAME, model.trim(), pieces.length) : [];
       setDbSavedFiles([...files.map(file => file.filename), ...pieces.map(piece => piece.name), ...domeThumbFile.map(item => item.name)]);
       const base = `${sync.message} · 파일 ${files.length}개 + ${splitNote}${domeThumbFile.length ? ` + 도매꾹 썸네일(${domeThumbFile[0].name})` : ""} 저장 → ${savedAt}\\ (견적서 제외)` + (removedStale.length ? ` · 줄어든 예전 조각 삭제: ${removedStale.join(", ")}` : "");
+      if (scan.similar.length && !scan.items.some(item => item.source === "01")) {
+        setDomeMoveLog(scan.review.map(line => `확인 필요(옮기지 않음): ${line}`));
+        setSimilarPick({ root: domeRoot, dbModel, base, model: model.trim(), similar: scan.similar, selected: defaultSimilarPick(scan.similar) });
+        setBatchStatus(`${base} · ${model.trim()}와 이름이 똑같은 원본 폴더는 없고, 이름이 비슷한 폴더 ${scan.similar.length}개를 찾았습니다(예전 모델명·뒤에 이름 붙음). 아직 아무것도 옮기지 않았습니다. 아래에서 이 상품 원본이 맞는 폴더를 체크하고 '이동하기'를 눌러 주세요.`);
+        return;
+      }
       if (!scan.items.length) {
         setDomeMoveLog(scan.review.map(line => `확인 필요(옮기지 않음): ${line}`));
         setBatchStatus(`${base} · 이동할 기존 원본 파일을 찾지 못했습니다(01·02·예전 폴더에 ${model.trim()} 없음). 원본은 아무것도 옮기지 않았습니다.` + (scan.review.length ? ` 확인 필요 ${scan.review.length}건은 아래 목록을 보세요.` : ""));
@@ -3251,14 +3260,61 @@ export default function Home() {
     }
   };
 
+  /** 2026-12-14 사진선택 '등록 준비' 기록에서 이 모델(또는 예전 모델명 wg↔wm)의 원본 폴더(01\...) 목록을 읽는다. */
+  const recordedOriginFolders = async () => recordedModelFolders(await recordedPhotoPaths([model.trim(), reregisterModelName.trim()]).catch(() => []));
+  /** 목록에서 미리 체크할 폴더: 사진선택 기록에 있는 폴더, 없으면 후보가 하나일 때만 그 폴더. */
+  const defaultSimilarPick = (similar: { rel: string; recorded: boolean }[]) => {
+    const recorded = similar.filter(item => item.recorded).map(item => item.rel);
+    return recorded.length ? recorded : similar.length === 1 ? [similar[0].rel] : [];
+  };
+
+  /** 이름이 비슷한 폴더 중 체크한 폴더의 원본을 옮긴다. 버튼을 누른 것이 확인이다(같은 이름 파일은 덮어쓰지 않고 _2로 저장, 같은 내용은 중복 정리). */
+  const moveSimilarPicked = async () => {
+    if (!similarPick || batchBusy) return;
+    if (!similarPick.selected.length) {
+      setBatchStatus("옮길 폴더를 하나 이상 체크해 주세요. 아무것도 옮기지 않았습니다.");
+      return;
+    }
+    if (dbHandle && !(await ensureReadWritePermission(dbHandle))) {
+      setBatchStatus("폴더 쓰기 권한이 없어 원본을 옮기지 않았습니다. 다시 눌러 권한을 허용해주세요.");
+      return;
+    }
+    if (!(await ensureReadWritePermission(similarPick.root))) {
+      setBatchStatus("★전체제품사진 폴더 쓰기 권한이 없어 원본을 옮기지 않았습니다. 다시 눌러 권한을 허용해주세요.");
+      return;
+    }
+    const pick = similarPick;
+    setBatchBusy(true);
+    try {
+      setBatchStatus("고른 폴더의 원본 사진을 확인하고 있습니다...");
+      const scan = await scanOriginals(pick.root, pick.model, pick.selected, []);
+      if (!scan.items.length) {
+        setBatchStatus("고른 폴더에 옮길 파일이 없습니다. 아무것도 옮기지 않았습니다.");
+        return;
+      }
+      setSimilarPick(null);
+      await runDomeMove(pick.dbModel, scan, pick.base);
+    } catch (e) {
+      setBatchStatus(`오류(원본 사진 이동 단계): ${e instanceof Error ? e.message : "이동 실패"} · 실패한 파일은 원래 자리에 그대로 있습니다.`);
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
   /**
    * 2026-12-10 AI상품등록 저장 때: ★전체제품사진(01\모델명·제품이미지수정·도매꾹 상세이미지·02 복합촬영)에 흩어진 이 모델 사진을
    * 상품등록자동저장\카테고리\모델명\원본(수정·도매꾹) 으로 이동한다. 확인창을 거치고, 복사→내용 비교→원본 삭제 순서. 결과 문구를 돌려준다.
    */
   const gatherOriginalsToDb = async (photoRoot: FileSystemDirectoryHandle, dbModel: ModelDirResult): Promise<string> => {
     setBatchStatus("★전체제품사진에서 이 모델의 사진을 찾고 있습니다...");
-    const scan = await scanOriginals(photoRoot, model.trim());
+    setSimilarPick(null);
+    const scan = await scanOriginals(photoRoot, model.trim(), [], await recordedOriginFolders());
     setDomeMoveLog(scan.review.map(line => `확인 필요(옮기지 않음): ${line}`));
+    if (scan.similar.length && !scan.items.some(item => item.source === "01")) {
+      const base = "등록 저장 완료";
+      setSimilarPick({ root: photoRoot, dbModel, base, model: model.trim(), similar: scan.similar, selected: defaultSimilarPick(scan.similar) });
+      return `사진 모으기: 이름이 똑같은 원본 폴더는 없고 비슷한 폴더 ${scan.similar.length}개를 찾았습니다. 아직 옮기지 않았습니다. 아래에서 맞는 폴더를 체크하고 '이동하기'를 눌러 주세요.`;
+    }
     if (!scan.items.length) return `★전체제품사진에서 옮길 ${model.trim()} 사진을 찾지 못했습니다.` + (scan.review.length ? ` 확인 필요 ${scan.review.length}건은 아래 목록을 보세요.` : "");
     const count = (source: string) => scan.items.filter(item => item.source === source).length;
     const sizeMb = Math.round(scan.items.reduce((sum, item) => sum + item.size, 0) / 1048576);
@@ -4598,6 +4654,32 @@ export default function Home() {
             <button className="finalSaveAll" type="button" disabled={batchBusy} onClick={movePendingDomeOriginals}>
               {batchBusy ? "이동 중..." : `원본 ${pendingDomeMove.scan.items.length}개 이동하기 → 상품등록자동저장\\${pendingDomeMove.dbModel.rel}`}
             </button>
+          </div>
+        )}
+        {similarPick && (
+          <div className="dbFileList" role="group" aria-label="이름이 비슷한 원본 폴더">
+            <h3>{similarPick.model} 원본으로 옮길 폴더를 체크하세요</h3>
+            <p className="saveExplain">이름이 정확히 같지 않은 폴더라 자동으로 옮기지 않았습니다. 이 상품의 원본이 맞는 폴더만 체크하세요. 옮길 곳: 상품등록자동저장\{similarPick.dbModel.rel}\원본 · 같은 이름 파일은 덮어쓰지 않습니다.</p>
+            <ul>
+              {similarPick.similar.map(item => (
+                <li key={item.rel}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={similarPick.selected.includes(item.rel)}
+                      onChange={event => setSimilarPick(prev => prev && ({ ...prev, selected: event.target.checked ? [...prev.selected, item.rel] : prev.selected.filter(rel => rel !== item.rel) }))}
+                    />{" "}
+                    ★전체제품사진\{item.rel} (파일 {item.fileCount}개){item.recorded ? " · 사진선택에서 가져온 폴더" : ""}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div className="finalSaveActions">
+              <button className="finalSaveAll" type="button" disabled={batchBusy || !similarPick.selected.length} onClick={moveSimilarPicked}>
+                {batchBusy ? "이동 중..." : `체크한 폴더 ${similarPick.selected.length}개 원본 이동하기`}
+              </button>
+              <button type="button" disabled={batchBusy} onClick={() => { setSimilarPick(null); setBatchStatus("원본은 옮기지 않았습니다(이름이 비슷한 폴더 그대로)."); }}>옮기지 않기</button>
+            </div>
           </div>
         )}
         {domeMoveLog.length > 0 && (

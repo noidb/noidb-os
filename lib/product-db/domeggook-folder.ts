@@ -99,15 +99,66 @@ export async function ensureDbModelDir(dbRoot: FileSystemDirectoryHandle, model:
   return { dir: await categoryDir.getDirectoryHandle(name, { create: true }), rel: `${cat}\\${name}` };
 }
 
-async function findPhotoModelDirs(root: FileSystemDirectoryHandle, key: string) {
-  const out: { dir: FileSystemDirectoryHandle; rel: string; parent: FileSystemDirectoryHandle; name: string }[] = [];
+/** 모델명 → 성별 글자·숫자 부분(wm011335 → w, 011335). 모양이 다르면 null. */
+function modelParts(value: string) {
+  const m = value.trim().toLowerCase().match(/^([a-z])([a-z])(\d{4,})/);
+  return m ? { gender: m[1], letter: m[2], number: m[3], code: m[0] } : null;
+}
+
+/**
+ * 2026-12-14 이름이 정확히 같지 않지만 같은 모델일 수 있는 폴더인지.
+ *  - 뒤에 이름이 붙음: "wm011335 진주셔링퍼"
+ *  - 카테고리 글자만 다름(예전 모델명): "wg011335", "wg011335 진주셔링퍼" (머플러가 예전 잡화 g로 저장된 경우)
+ * 성별 글자와 숫자 부분은 같아야 하고, 숫자 바로 뒤에 숫자가 더 붙으면(0113350) 아니다. 다른 모델번호가 함께 든 이름도 뺀다.
+ */
+export function isSimilarModelFolder(folderName: string, model: string) {
+  const want = modelParts(model);
+  const lower = folderName.trim().toLowerCase();
+  const have = modelParts(lower);
+  if (!want || !have || lower === model.trim().toLowerCase()) return false;
+  if (have.gender !== want.gender || have.number !== want.number) return false;
+  const rest = lower.slice(have.code.length);
+  if (/^[0-9]/.test(rest)) return false;
+  if (rest && !/^[\s_\-(.]/.test(rest)) return false;
+  return !(rest.match(MODEL_CODE) || []).length;
+}
+
+type PhotoModelDir = { dir: FileSystemDirectoryHandle; rel: string; parent: FileSystemDirectoryHandle; name: string };
+
+/**
+ * 2026-12-14 사진선택 기록 경로(예: ★전체제품사진/01/_제품별/wg011335 진주셔링퍼/1000/a.jpg)에서 01 아래 모델 폴더(01\_제품별\wg011335 진주셔링퍼)를 뽑는다.
+ * 01 바로 아래(또는 01\_제품별 아래) 폴더만 인정한다. 02 복합촬영 같은 공용 폴더는 여기서 쓰지 않는다.
+ */
+export function recordedModelFolders(paths: string[]) {
+  const out = new Map<string, string>();
+  for (const path of paths) {
+    const segments = path.split(/[\\/]+/).filter(Boolean);
+    const at = segments.findIndex((segment, index) => segment === MODEL_PARENT_NAME && (index === 0 || segments[index - 1] === PHOTO_ROOT_NAME));
+    if (at < 0) continue;
+    const legacy = segments[at + 1] === LEGACY_MODEL_PARENT_NAME;
+    const folderAt = at + (legacy ? 2 : 1);
+    if (segments.length <= folderAt + 1) continue;
+    const rel = [...segments.slice(at, folderAt + 1)].join("\\");
+    out.set(rel.toLowerCase(), rel);
+  }
+  return [...out.values()];
+}
+
+async function findPhotoModelDirs(root: FileSystemDirectoryHandle, key: string, recorded: Set<string>) {
+  const out: PhotoModelDir[] = [];
+  const similar: (PhotoModelDir & { recorded: boolean })[] = [];
   for (const segments of [[MODEL_PARENT_NAME], [MODEL_PARENT_NAME, LEGACY_MODEL_PARENT_NAME]]) {
     const parent = await descend(root, segments).catch(() => null);
     if (!parent) continue;
-    const found = await findChildDir(parent, key);
-    if (found) out.push({ dir: found.handle, rel: [...segments, found.name].join("\\"), parent, name: found.name });
+    for await (const [name, entry] of (parent as any).entries()) {
+      if (entry.kind !== "directory" || name.startsWith(".")) continue;
+      const item = { dir: entry as FileSystemDirectoryHandle, rel: [...segments, name].join("\\"), parent, name };
+      const isRecorded = recorded.has(item.rel.toLowerCase());
+      if (name.toLowerCase() === key) out.push(item);
+      else if (isRecorded || isSimilarModelFolder(name, key)) similar.push({ ...item, recorded: isRecorded });
+    }
   }
-  return out;
+  return { exact: out, similar };
 }
 
 const MODEL_CODE = /[mw][a-z]\d{3,}/gi;
@@ -128,7 +179,14 @@ function hasOtherModel(value: string, key: string) {
   return (value.toLowerCase().match(MODEL_CODE) || []).some(code => code !== key && !code.startsWith(key) && !key.startsWith(code));
 }
 
-export type ScanResult = { folders: string[]; items: OriginalItem[]; review: string[]; legacyDirs: { parent: FileSystemDirectoryHandle; name: string }[] };
+export type ScanResult = {
+  folders: string[];
+  items: OriginalItem[];
+  review: string[];
+  legacyDirs: { parent: FileSystemDirectoryHandle; name: string }[];
+  /** 2026-12-14 이름이 비슷한 01 폴더(앞 글자 다름·뒤에 이름 붙음). 자동으로 옮기지 않고, 사용자가 고른 것(includeSimilar)만 옮긴다. */
+  similar: { rel: string; fileCount: number; recorded: boolean }[];
+};
 
 /**
  * 이동 대상 찾기(읽기만 함).
@@ -136,13 +194,15 @@ export type ScanResult = { folders: string[]; items: OriginalItem[]; review: str
  * 제품이미지수정\모델명 → 수정, 도매꾹 상세이미지\모델명(\원본) → 원본, 그 밖의 파일 → 도매꾹.
  * 02\_복합촬영·작업자료: 폴더명·파일명에 모델명이 경계까지 맞게 들어간 것만. 다른 모델번호가 함께 든 이름은 옮기지 않고 review(확인 필요)로 돌려준다.
  */
-export async function scanOriginals(root: FileSystemDirectoryHandle, model: string): Promise<ScanResult> {
+export async function scanOriginals(root: FileSystemDirectoryHandle, model: string, includeSimilar: string[] = [], recordedFolders: string[] = []): Promise<ScanResult> {
   const folders: string[] = [];
   const items: OriginalItem[] = [];
   const review: string[] = [];
   const legacyDirs: ScanResult["legacyDirs"] = [];
+  const similar: ScanResult["similar"] = [];
   const key = model.trim().toLowerCase();
-  if (!key) return { folders, items, review, legacyDirs };
+  if (!key) return { folders, items, review, legacyDirs, similar };
+  const chosen = new Set(includeSimilar.map(rel => rel.toLowerCase()));
   async function collect(dir: FileSystemDirectoryHandle, prefix: string, source: OriginalItem["source"], dest: string, skipTop = new Set<string>()) {
     for await (const [name, entry] of (dir as any).entries()) {
       if (name.startsWith(".") || IGNORED_FILES.has(name.toLowerCase())) continue;
@@ -155,8 +215,24 @@ export async function scanOriginals(root: FileSystemDirectoryHandle, model: stri
       items.push({ name, relPath: `${prefix}/${name}`, parent: dir, handle: entry, size: file.size, lastModified: file.lastModified, source, dest });
     }
   }
-  for (const found of await findPhotoModelDirs(root, key)) {
-    folders.push(found.rel);
+  const photoDirs = await findPhotoModelDirs(root, key, new Set(recordedFolders.map(rel => rel.toLowerCase())));
+  // 사진선택 '등록 준비' 기록에 남은 폴더가 딱 하나면(이름이 같은 폴더가 없을 때) 그 폴더를 바로 쓴다. 여러 개면 목록에서 고르게 한다.
+  const recordedDirs = photoDirs.similar.filter(item => item.recorded);
+  if (!photoDirs.exact.length && recordedDirs.length === 1) chosen.add(recordedDirs[0].rel.toLowerCase());
+  for (const found of photoDirs.similar) {
+    if (chosen.has(found.rel.toLowerCase())) continue;
+    let fileCount = 0;
+    async function count(dir: FileSystemDirectoryHandle) {
+      for await (const [name, entry] of (dir as any).entries()) {
+        if (name.startsWith(".") || IGNORED_FILES.has(name.toLowerCase())) continue;
+        if (entry.kind === "directory") await count(entry); else fileCount += 1;
+      }
+    }
+    await count(found.dir).catch(() => undefined);
+    similar.push({ rel: found.rel, fileCount, recorded: found.recorded });
+  }
+  for (const found of [...photoDirs.exact, ...photoDirs.similar.filter(item => chosen.has(item.rel.toLowerCase()))]) {
+    folders.push("recorded" in found && found.recorded ? `${found.rel}(사진선택 기록)` : found.rel);
     legacyDirs.push({ parent: found.parent, name: found.name });
     const prefix = found.rel.replace(/\\/g, "/");
     // 01\모델명 직속 파일 → 원본. 이미 '수정'·'도매꾹' 하위 폴더가 있으면 그 이름 그대로 옮긴다.
@@ -206,7 +282,7 @@ export async function scanOriginals(root: FileSystemDirectoryHandle, model: stri
     await walk(root02, "02/_복합촬영·작업자료");
     for (const path of found) folders.push(path.replace(/\//g, "\\"));
   }
-  return { folders, items, review, legacyDirs };
+  return { folders, items, review, legacyDirs, similar };
 }
 
 /** 두 파일의 내용이 완전히 같은지 8MB씩 끊어 비교한다. */
