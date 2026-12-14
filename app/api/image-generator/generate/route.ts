@@ -18,29 +18,31 @@ function parseDataUrl(dataUrl: string) {
  * 목 아래만 나온 사진은 얼굴이 없어서 "고개 방향"을 읽을 수 없었고, 참고 사진의 정면 구도를 그대로 베끼는 문제가 있었다.
  * 읽기에 실패하면 faceVisible은 null(→ 기존 방식 그대로), pose는 빈 글자.
  */
-async function describeWearPose(dataUrl: string, apiKey: string): Promise<{ faceVisible: boolean | null; pose: string }> {
+async function describeWearPose(dataUrl: string, apiKey: string): Promise<{ faceVisible: boolean | null; pose: string; hair: "dark" | "light" | null }> {
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "gpt-4.1-mini",
-        max_output_tokens: 160,
+        max_output_tokens: 180,
         input: [{ role: "user", content: [
-          { type: "input_text", text: "Look at this photo. Line 1: write exactly FACE: yes if the person's face (eyes, nose and mouth) is visible in the frame, otherwise write exactly FACE: no. Line 2: in at most two short English sentences, describe the body pose that must be preserved: which way the head or neck is turned or tilted (say viewer's left or right and roughly how many degrees away from facing the camera straight on), the angle and tilt of the shoulders and collarbones, whether the collar or neckline opening is symmetric or shifted to one side, and where the hair falls if it is visible. No other details." },
+          { type: "input_text", text: "Look at this photo. Line 1: write exactly FACE: yes if the person's face (eyes, nose and mouth) is visible in the frame, otherwise write exactly FACE: no. Line 2: write exactly HAIR: dark if the person's hair is black or dark brown, HAIR: light if it is light brown, blonde or another light color, or HAIR: none if no hair is visible. Line 3: in at most two short English sentences, describe the body pose that must be preserved: which way the head or neck is turned or tilted (say viewer's left or right and roughly how many degrees away from facing the camera straight on), the angle and tilt of the shoulders and collarbones, whether the collar or neckline opening is symmetric or shifted to one side, and where the hair falls if it is visible. No other details." },
           { type: "input_image", image_url: dataUrl, detail: "low" },
         ] }],
       }),
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) return { faceVisible: null, pose: "" };
+    if (!response.ok) return { faceVisible: null, pose: "", hair: null };
     const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
     const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n").trim() || "";
     const face = text.match(/FACE:\s*(yes|no)/i);
-    const pose = text.replace(/FACE:\s*(yes|no)/i, "").replace(/[`"\n\r]+/g, " ").trim().slice(0, 400);
-    return { faceVisible: face ? face[1].toLowerCase() === "yes" : null, pose };
+    const hairMatch = text.match(/HAIR:\s*(dark|light|none)/i);
+    const hair = hairMatch && hairMatch[1].toLowerCase() !== "none" ? hairMatch[1].toLowerCase() as "dark" | "light" : null;
+    const pose = text.replace(/FACE:\s*(yes|no)/i, "").replace(/HAIR:\s*(dark|light|none)/i, "").replace(/[`"\n\r]+/g, " ").trim().slice(0, 400);
+    return { faceVisible: face ? face[1].toLowerCase() === "yes" : null, pose, hair };
   } catch {
-    return { faceVisible: null, pose: "" };
+    return { faceVisible: null, pose: "", hair: null };
   }
 }
 
@@ -151,13 +153,19 @@ The single input image is the exact photograph to edit. The output must contain 
     const eyesLine = look?.eyes ? `eyes: ${look.eyes}, without changing where the eyes are` : "eyes: a different natural eye shape and eye color, without changing where the eyes are";
     const faceLine = hasLookReference
       ? "face: IDENTICAL to the person in the SECOND input image (same face shape, forehead, eyebrow shape, eye shape and eyelid, nose bridge and tip, lip shape and fullness, jawline, cheek contour and smile style). The face of the first input image must NOT appear in the output at all. The SECOND image defines ONLY who the person is, never the pose: the head orientation (turn left or right, tilt, chin up or down), gaze direction, expression intensity and the placement of the eyes, nose and mouth must follow the FIRST image exactly, even if the SECOND image shows a frontal face"
-      : "face: a clearly different face impression from the input (different face shape, eyebrow shape, nose shape and lip shape), still a natural adult face of the same gender and age range, with a visibly different eye shape and eyelid, nose bridge and nose tip, lip fullness and jawline, so it reads as a different person when compared side by side, while keeping the same head position, angle, expression and the same placement of the eyes, nose and mouth";
+      : "face: a CLEARLY DIFFERENT PERSON from the input, who must not be recognizable as the same model even at a glance when the two photos are placed side by side. Change all of these noticeably: face shape (for example oval to softer round or slimmer heart-shaped, different cheekbones and jawline), eyebrow shape and thickness, eye shape and eyelid type (for example double eyelid to inner or single eyelid, rounder to more almond), nose bridge height and nose tip, lip shape and fullness, and overall impression. Still a natural, attractive adult of the same gender and age range. Keep the same head position, angle, expression and the same placement of the eyes, nose and mouth";
     // 2026-11-30 참고 사진(두 번째)의 얼굴을 따르다 보니 3장 모두 같은 정면 얼굴이 되었다. 편집할 사진의 고개 방향을 글로 읽어 따로 못 박는다.
     const headPose = String(body.headPose || "").trim();
     const poseLine = hasLookReference
       ? `body pose lock: the head, neck, shoulders and collarbones must keep exactly the same orientation, tilt and angle as the FIRST input image${headPose ? ` (${headPose})` : ""}, and the collar or neckline opening must keep the same shape and the same left-right asymmetry as in the FIRST image. If the FIRST image is turned to a side or tilted, the output must be turned and tilted the same way; never turn the body toward the camera because the SECOND image is frontal. Redraw the SECOND image's identity rotated into the first image's pose, so each photo of the set shows a natural, different angle`
       : `body pose lock: keep exactly the head orientation, neck tilt, shoulder angle and gaze direction of the input${headPose ? ` (${headPose})` : ""}, and keep the same collar or neckline opening shape and the same left-right asymmetry as the input; never turn the body or head toward the camera`;
-    const hairLine = look?.hair ? `hair color: exactly ${look.hair}, the same shade on every photo of this set` : "hair color: a clearly different natural hair color";
+    // 2026-12-14 원본 머리색의 반대로: 검정·진갈색이면 연갈색, 밝은 색이면 검정(원본 모델과 확실히 달라 보이게). 읽기 실패 시 기존 방식.
+    const originalHair = String(body.originalHair || "");
+    const hairLine = originalHair === "dark"
+      ? "hair color: a soft LIGHT BROWN (light ash or honey brown), clearly lighter than the input photo's dark hair, the same shade on every photo of this set"
+      : originalHair === "light"
+        ? "hair color: natural BLACK (deep soft black), clearly darker than the input photo's light hair, the same shade on every photo of this set"
+        : look?.hair ? `hair color: exactly ${look.hair}, the same shade on every photo of this set` : "hair color: a clearly different natural hair color";
     // 2026-12-08 AI 편집 '의상 선택'(자동/겨울/봄·가을/여름)과 추가 요청 입력칸. 자동이고 입력이 없으면 예전과 똑같이 동작한다.
     const outfit = String(body.outfit || "auto");
     const outfitNote = String(body.outfitNote || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
@@ -265,6 +273,7 @@ export async function POST(request: NextRequest) {
       if (kind === "quick-detail" && body.sectionKind === "wear" && references[0]?.dataUrl) {
         const read = await describeWearPose(references[0].dataUrl, apiKey);
         body.headPose = read.pose;
+        body.originalHair = read.hair || "";
         // 2026-12-02 얼굴이 없는 사진(목 아래 컷)은 두 번째 참고 사진을 보내지 않는다. 같은 모델 느낌은 글(look)로 이미 통일되고,
         // 참고 사진을 같이 보내면 AI가 그 사진의 옷 모양·어깨 각도·구도를 그대로 베껴서 원본의 정면/측면 차이가 사라졌다.
         if (body.hasLookReference === true && read.faceVisible === false) {
