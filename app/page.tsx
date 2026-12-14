@@ -18,6 +18,7 @@ import {
   collectProductImageFiles,
   collectProductDbFiles,
   syncProductDbToGoogleSheet,
+  replaceOverstockThumbsOnly,
   previewOverstockSheet,
   createLabelBlob,
 } from "@/lib/product-db/files";
@@ -1716,6 +1717,30 @@ export default function Home() {
     }
   };
 
+  /**
+   * 2026-12-14 제품DB(재고과다 탭) 썸네일만 바꾸기: 5번 옵션 사진 칸(=제품DB 썸네일, 제품컷)만 시트 '이미지' 칸에 다시 넣는다.
+   * 도매꾹 썸네일(목록용 예쁜 사진)은 따로 '도매꾹 썸네일로 지정'으로 정하므로 여기서 건드리지 않는다.
+   */
+  const replaceDbThumbOnly = async () => {
+    if (domeQuickBusy) return;
+    if (!model.trim()) return setDomeQuickMessage("오류: 모델명을 먼저 입력해주세요.");
+    const filled = variants.filter(variant => activeVariantThumbs[variant.key]?.dataUrl);
+    if (!filled.length) return setDomeQuickMessage("오류: 5번 옵션 사진 칸이 비어 있습니다. 제품DB에 넣을 제품컷을 옵션 칸에 넣어 주세요.");
+    if (!window.confirm(
+      `구글시트 '재고과다' 탭에서 ${model.trim()}의 이미지 칸만 지금 5번 옵션 사진(${filled.length}개)으로 바꿀까요?\n\n` +
+      "· 다른 칸(가격·상태 등)·폴더 파일·도매꾹 썸네일은 그대로입니다.\n" +
+      "· 바뀌기 전 사진은 숨은 탭 '재고과다_덮어쓰기기록'에 남습니다."
+    )) return setDomeQuickMessage("제품DB 썸네일 바꾸기를 취소했습니다. 아무것도 바꾸지 않았습니다.");
+    setDomeQuickBusy(true);
+    setDomeQuickMessage("제품DB(재고과다 탭) 썸네일만 바꾸고 있습니다...");
+    try {
+      const result = await replaceOverstockThumbsOnly(await buildCollectInput());
+      setDomeQuickMessage(result.ok ? result.message : `오류: ${result.message}`);
+    } finally {
+      setDomeQuickBusy(false);
+    }
+  };
+
   /** 도매꾹 분할만 저장: 불러온 기존 상세페이지를 모델명_01.jpg … 조각으로만 도매꾹 폴더에 저장한다. 모델명.jpg·시트·원본 이동 없음. */
   const saveDomeSplitOnly = async (file: File): Promise<string> => {
     try {
@@ -3173,7 +3198,11 @@ export default function Home() {
       }
       stage = "기존 원본 사진 찾기";
       setBatchStatus("이 모델의 기존 원본 사진을 찾고 있습니다...");
-      const scan = await scanOriginals(domeRoot, model.trim(), [], await recordedOriginFolders());
+      // 2026-12-14 원본 찾기에서 폴더·파일이 사라져 있어도(이동·정리 직후, 구글드라이브 동기화 중) 저장은 멈추지 않는다. 원본 이동만 건너뛴다.
+      const scan = await scanOriginals(domeRoot, model.trim(), [], await recordedOriginFolders()).catch(error => ({
+        folders: [], items: [], legacyDirs: [], similar: [],
+        review: [`기존 원본 사진 찾기를 건너뜀(${error instanceof Error ? error.message : "폴더를 찾지 못함"}) · 원본은 옮기지 않았습니다`],
+      }) as Awaited<ReturnType<typeof scanOriginals>>);
       stage = "상세페이지·파일 만들기";
       setBatchStatus("도매꾹용 파일을 만들고 있습니다...");
       let preview = detailPreview;
@@ -4371,6 +4400,7 @@ export default function Home() {
               {exportLoading === "images" ? "이미지 묶는 중..." : "썸네일 + 추가이미지만 다운로드"}
             </button>
             <button className="pillButtonBeige" type="button" disabled={domeQuickBusy} onClick={() => void saveDomeThumbOnly()} title="'도매꾹 썸네일로 지정'한 사진 한 장만 모델명 폴더의 도매꾹 폴더에 모델명_썸네일.jpg로 저장합니다. 시트 저장·원본 이동은 하지 않습니다.">{domeQuickBusy ? "저장 중..." : "도매꾹 썸네일만 저장"}</button>
+            <button className="pillButtonBeige" type="button" disabled={domeQuickBusy} onClick={() => void replaceDbThumbOnly()} title="5번 옵션 사진 칸(제품컷)으로 구글시트 재고과다 탭의 이미지 칸만 바꿉니다. 다른 칸·파일·도매꾹 썸네일은 그대로입니다.">{domeQuickBusy ? "저장 중..." : "제품DB 썸네일만 바꾸기"}</button>
             <button className="resetImagesButton" type="button" onClick={resetCoupangImages} title="5번의 사진 목록과 모든 칸의 사진을 비웁니다.">이미지 초기화</button>
           </div>
         </div>

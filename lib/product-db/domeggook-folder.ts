@@ -203,19 +203,27 @@ export async function scanOriginals(root: FileSystemDirectoryHandle, model: stri
   const key = model.trim().toLowerCase();
   if (!key) return { folders, items, review, legacyDirs, similar };
   const chosen = new Set(includeSimilar.map(rel => rel.toLowerCase()));
+  // 2026-12-14 목록에 보였다가 사라진 폴더·파일(방금 이동·빈 폴더 정리·구글드라이브 동기화 중)은 오류로 멈추지 않고 건너뛴다.
+  const skipped = (path: string, error: unknown) => review.push(`${path} (찾지 못해 건너뜀: ${error instanceof Error ? error.message : "없음"})`);
   async function collect(dir: FileSystemDirectoryHandle, prefix: string, source: OriginalItem["source"], dest: string, skipTop = new Set<string>()) {
-    for await (const [name, entry] of (dir as any).entries()) {
-      if (name.startsWith(".") || IGNORED_FILES.has(name.toLowerCase())) continue;
-      if (entry.kind === "directory") {
-        if (skipTop.has(name)) continue;
-        await collect(entry, `${prefix}/${name}`, source, dest);
-        continue;
+    try {
+      for await (const [name, entry] of (dir as any).entries()) {
+        if (name.startsWith(".") || IGNORED_FILES.has(name.toLowerCase())) continue;
+        if (entry.kind === "directory") {
+          if (skipTop.has(name)) continue;
+          await collect(entry, `${prefix}/${name}`, source, dest);
+          continue;
+        }
+        const file = await (entry as FileSystemFileHandle).getFile().catch(error => { skipped(`${prefix}/${name}`, error); return null; });
+        if (!file) continue;
+        items.push({ name, relPath: `${prefix}/${name}`, parent: dir, handle: entry, size: file.size, lastModified: file.lastModified, source, dest });
       }
-      const file = await (entry as FileSystemFileHandle).getFile();
-      items.push({ name, relPath: `${prefix}/${name}`, parent: dir, handle: entry, size: file.size, lastModified: file.lastModified, source, dest });
+    } catch (error) {
+      skipped(prefix, error);
     }
   }
-  const photoDirs = await findPhotoModelDirs(root, key, new Set(recordedFolders.map(rel => rel.toLowerCase())));
+  const photoDirs = await findPhotoModelDirs(root, key, new Set(recordedFolders.map(rel => rel.toLowerCase())))
+    .catch(error => { skipped("01", error); return { exact: [] as PhotoModelDir[], similar: [] as (PhotoModelDir & { recorded: boolean })[] }; });
   // 사진선택 '등록 준비' 기록에 남은 폴더가 딱 하나면(이름이 같은 폴더가 없을 때) 그 폴더를 바로 쓴다. 여러 개면 목록에서 고르게 한다.
   const recordedDirs = photoDirs.similar.filter(item => item.recorded);
   if (!photoDirs.exact.length && recordedDirs.length === 1) chosen.add(recordedDirs[0].rel.toLowerCase());
@@ -243,19 +251,19 @@ export async function scanOriginals(root: FileSystemDirectoryHandle, model: stri
     }
   }
   const editRoot = await root.getDirectoryHandle(LEGACY_EDIT_FOLDER_NAME).catch(() => null);
-  const editDir = editRoot ? await findChildDir(editRoot, key) : null;
+  const editDir = editRoot ? await findChildDir(editRoot, key).catch(() => null) : null;
   if (editRoot && editDir) {
     folders.push(`${LEGACY_EDIT_FOLDER_NAME}\\${editDir.name}`);
     legacyDirs.push({ parent: editRoot, name: editDir.name });
     await collect(editDir.handle, `${LEGACY_EDIT_FOLDER_NAME}/${editDir.name}`, "legacy", EDIT_SUBFOLDER_NAME);
   }
   const domeRoot = await root.getDirectoryHandle(DOMEGGOOK_FOLDER_NAME).catch(() => null);
-  const domeDir = domeRoot ? await findChildDir(domeRoot, key) : null;
+  const domeDir = domeRoot ? await findChildDir(domeRoot, key).catch(() => null) : null;
   if (domeRoot && domeDir) {
     folders.push(`${DOMEGGOOK_FOLDER_NAME}\\${domeDir.name}`);
     legacyDirs.push({ parent: domeRoot, name: domeDir.name });
     const prefix = `${DOMEGGOOK_FOLDER_NAME}/${domeDir.name}`;
-    const originSub = await findChildDir(domeDir.handle, ORIGINAL_FOLDER_NAME);
+    const originSub = await findChildDir(domeDir.handle, ORIGINAL_FOLDER_NAME).catch(() => null);
     if (originSub) await collect(originSub.handle, `${prefix}/${originSub.name}`, "legacy", ORIGINAL_FOLDER_NAME);
     await collect(domeDir.handle, prefix, "legacy", DOMEGGOOK_SUBFOLDER_NAME, new Set([ORIGINAL_FOLDER_NAME]));
   }
@@ -263,6 +271,9 @@ export async function scanOriginals(root: FileSystemDirectoryHandle, model: stri
   if (root02) {
     const found = new Set<string>();
     async function walk(dir: FileSystemDirectoryHandle, prefix: string) {
+      try { await walkInner(dir, prefix); } catch (error) { skipped(prefix, error); }
+    }
+    async function walkInner(dir: FileSystemDirectoryHandle, prefix: string) {
       for await (const [name, entry] of (dir as any).entries()) {
         if (name.startsWith(".") || IGNORED_FILES.has(name.toLowerCase())) continue;
         const path = `${prefix}/${name}`;
@@ -273,7 +284,8 @@ export async function scanOriginals(root: FileSystemDirectoryHandle, model: stri
           await collect(entry, path, "02", ORIGINAL_FOLDER_NAME);
         } else if (hasModel(name, key)) {
           if (hasOtherModel(name, key)) { review.push(`파일 ${path} (다른 모델명도 들어 있음)`); continue; }
-          const file = await (entry as FileSystemFileHandle).getFile();
+          const file = await (entry as FileSystemFileHandle).getFile().catch(error => { skipped(path, error); return null; });
+          if (!file) continue;
           found.add(prefix);
           items.push({ name, relPath: path, parent: dir, handle: entry, size: file.size, lastModified: file.lastModified, source: "02", dest: ORIGINAL_FOLDER_NAME });
         }
