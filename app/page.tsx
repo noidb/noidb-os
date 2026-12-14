@@ -234,12 +234,16 @@ function wholesaleFromDomemae(domemae: string): string {
   return `5:${base - 500}, 50:${base - 1000}, 100:${base - 1500}`;
 }
 
+/** 색상 입력 전 '썸네일' 한 칸의 키(옵션 칸 키는 JSON 배열이라 겹치지 않는다) */
+const SINGLE_THUMB_KEY = "__single_thumb__";
+
 const DEFAULT_PRODUCT: Product = {
   supplier: DEFAULT_SUPPLIER,
   category: "반지",
   gender: "여성",
   material: "써지컬스틸",
-  colors: "로즈골드,골드,실버",
+  // 2026-12-14 사용자 요청: 처음·초기화 때 색상은 비워 둔다(옵션 썸네일 칸 15개 대신 '썸네일' 한 칸만). 색상을 입력하면 옵션 칸이 생긴다.
+  colors: "",
   sizes: "9호,11호,14호,17호,20호",
   modelNo: "1",
   warehouse: "",
@@ -493,8 +497,6 @@ export default function Home() {
   const [message, setMessage] = useState("");
 
   const sizesUserEditedRef = useRef(false);
-  // 2026-12-14 기본값(로즈골드·골드·실버 × 기본 사이즈) 그대로일 때는 옵션 썸네일 칸을 숨긴다. 색상·사이즈를 직접 고치거나 '옵션 썸네일 칸 보기'를 누르면 열린다.
-  const [optionSlotsOpen, setOptionSlotsOpen] = useState(false);
 
   const [mainWear, setMainWear] = useState<SlotImage | null>(null);
   const [allOptions, setAllOptions] = useState<SlotImage | null>(null);
@@ -1194,15 +1196,20 @@ export default function Home() {
       ? variantThumbs[variant.key]
       : variants.filter(item => item.color === variant.color).length === 1 ? optionThumbs[variant.color] || null : null,
   ])), [variants, variantThumbs, optionThumbs]);
-  const optionsAreDefault = (product.colors.trim() === DEFAULT_PRODUCT.colors || (product.gender === "남성" && product.colors.trim() === "실버"))
-    && product.sizes.trim() === defaultSizes(product.gender, product.category);
-  const showVariantSlots = optionSlotsOpen || !optionsAreDefault || Boolean(reregisterModelName)
-    || variants.some(variant => activeVariantThumbs[variant.key]?.dataUrl);
+  // 색상이 아직 비어 있으면(처음·초기화) 옵션 칸 대신 '썸네일' 한 칸만 보여 준다. 색상을 넣으면 이 칸 사진은 첫 옵션 칸으로 옮겨진다.
+  const singleThumbMode = !variants.length && !variantOptions.error;
+  const slotVariants: VariantOption[] = singleThumbMode
+    ? [{ ...({} as VariantOption), key: SINGLE_THUMB_KEY, label: "", color: "", size: "", sku: "", thumbFile: ".jpg" }]
+    : variants;
+  const slotThumbs: Record<string, SlotImage | null> = singleThumbMode
+    ? { ...activeVariantThumbs, [SINGLE_THUMB_KEY]: variantThumbs[SINGLE_THUMB_KEY] || null }
+    : activeVariantThumbs;
   // 2026-12-11 3번 기본정보에서 카테고리·성별·색상·사이즈를 바꾸면 옵션 칸 이름이 바뀌어, 칸에 넣어 둔 사진이 화면과 목록에서 모두 사라졌다(wh011196).
   // 이제 칸이 없어진 옵션 사진은 같은 색상·사이즈의 새 칸으로 옮기고, 옮길 칸이 없으면 5번 이미지 목록으로 되돌린다. 어떤 값을 고쳐도 사진이 사라지지 않는다.
   useEffect(() => {
     if (variantOptions.error) return;
     const liveKeys = new Set(variants.map(variant => variant.key));
+    if (!variants.length) liveKeys.add(SINGLE_THUMB_KEY);
     const liveColors = new Set(variants.map(variant => variant.color));
     const orphanKeys = Object.keys(variantThumbs).filter(key => variantThumbs[key]?.dataUrl && !liveKeys.has(key));
     const orphanColors = Object.keys(optionThumbs).filter(color => optionThumbs[color]?.dataUrl && !liveColors.has(color));
@@ -1214,7 +1221,9 @@ export default function Home() {
       delete nextThumbs[key];
       let color = "", size = "";
       try { const parsed = JSON.parse(key); color = String(parsed?.[1] ?? ""); size = String(parsed?.[2] ?? ""); } catch { /* 예전 형식 키 */ }
-      const target = variants.find(variant => variant.color === color && variant.size === size && !nextThumbs[variant.key]?.dataUrl);
+      const target = key === SINGLE_THUMB_KEY
+        ? variants.find(variant => !nextThumbs[variant.key]?.dataUrl && !optionThumbs[variant.color]?.dataUrl)
+        : variants.find(variant => variant.color === color && variant.size === size && !nextThumbs[variant.key]?.dataUrl);
       if (target) nextThumbs[target.key] = slot;
       else toPool.push(slot);
     }
@@ -1236,7 +1245,6 @@ export default function Home() {
     if (variantOptions.error) throw new Error(variantOptions.error);
     if (!variants.length) throw new Error("색상과 사이즈 옵션을 먼저 입력해주세요.");
     const missing = variants.filter(variant => !activeVariantThumbs[variant.key]?.dataUrl);
-    if (missing.length) setOptionSlotsOpen(true);
     if (missing.length) throw new Error(`옵션 사진을 모두 올려주세요: ${missing.map(variant => variant.label).join(", ")}`);
   };
   const quoteGroups = useMemo(() => {
@@ -1359,7 +1367,6 @@ export default function Home() {
 
   const updateSizes = (value: string) => {
     sizesUserEditedRef.current = true;
-    setOptionSlotsOpen(true);
     setProduct(prev => ({ ...prev, sizes: value }));
   };
 
@@ -1996,7 +2003,6 @@ export default function Home() {
   const resetAll = () => {
     if (!window.confirm("기본값을 제외한 입력값과 업로드 이미지를 모두 초기화할까요?")) return;
     setProduct({ ...DEFAULT_PRODUCT });
-    setOptionSlotsOpen(false);
     setTitleBackup("");
     setTagsBackup("");
     sizesUserEditedRef.current = false;
@@ -2265,7 +2271,7 @@ export default function Home() {
     if (key === "detail") return detailCut;
     if (key === "wear01") return wear01;
     if (key === "wear02") return wear02;
-    if (key.startsWith("opt:")) return activeVariantThumbs[key.slice(4)] || null;
+    if (key.startsWith("opt:")) return slotThumbs[key.slice(4)] || null;
     if (key.startsWith("legacy:")) return optionThumbs[key.slice(7)] || null;
     if (key.startsWith("custom:")) return customSlots.find(item => item.id === key.slice(7))?.slot || null;
     return null;
@@ -3576,7 +3582,6 @@ export default function Home() {
         const newVariants = variants.filter(variant => !modelSkuExists(`${model}${variant.sku}`, model, colorAddExisting));
         if (!newVariants.length) throw new Error("이 모델에 추가할 새 컬러가 없습니다. 색상 칸에 새 컬러를 입력해주세요. 제품DB는 변경하지 않았습니다.");
         const missing = newVariants.filter(variant => !activeVariantThumbs[variant.key]?.dataUrl);
-        if (missing.length) setOptionSlotsOpen(true);
         if (missing.length) throw new Error(`새 컬러 옵션 사진을 올려주세요: ${missing.map(variant => variant.label).join(", ")}`);
       } else {
         requireVariantImages();
@@ -4227,7 +4232,7 @@ export default function Home() {
               onAdd={async value => { await productOptions.send({ action: "addItem", list: "materials", value }); }} />
           </Field>
           <Field label="색상옵션">
-            <input value={product.colors} onChange={e => { setOptionSlotsOpen(true); update("colors", e.target.value); }} />
+            <input value={product.colors} onChange={e => update("colors", e.target.value)} />
           </Field>
           <Field label={<>사이즈{sizeRequired && <span className="requiredMark">(필수입력)</span>}</>}>
             <input value={product.sizes} onChange={e => updateSizes(e.target.value)} />
@@ -4512,8 +4517,6 @@ export default function Home() {
           <button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button>
           <button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button>
           <button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button>
-          {!showVariantSlots && !!variants.length && <button type="button" onClick={() => setOptionSlotsOpen(true)}
-            title="색상·사이즈가 아직 기본값이라 옵션별 썸네일 칸을 숨겨 두었습니다. 색상·사이즈 칸을 고치면 자동으로 생깁니다.">+ 옵션 썸네일 칸 보기({variants.length}칸)</button>}
         </div>
         {slotCopyMessage && <p className="note">{slotCopyMessage}</p>}
         </div>
@@ -4561,14 +4564,14 @@ export default function Home() {
             }
           />
 
-          {showVariantSlots && variants.map(variant => (
+          {slotVariants.map(variant => (
             <ImageSlot
               slotKey={`opt:${variant.key}`}
               {...aiSlotProps(`opt:${variant.key}`)}
               key={variant.key}
-              title={`${variant.label} 썸네일`}
+              title={variant.label ? `${variant.label} 썸네일` : "썸네일"}
               filename={`${model || "모델명"}${variant.thumbFile}`}
-              value={activeVariantThumbs[variant.key] || null}
+              value={slotThumbs[variant.key] || null}
               onChange={slot => void setOptionThumbCovered(variant.key, slot)}
               onPoolDrop={index => assignPoolItem(index, `opt:${variant.key}`)}
               onReturnToPool={returnToPool}
@@ -4576,8 +4579,8 @@ export default function Home() {
               onSlotSwap={swapSlots}
               onExpand={setLightbox}
               onAddDetail={
-                activeVariantThumbs[variant.key]
-                  ? () => pushDetail(`${variant.label} 썸네일`, activeVariantThumbs[variant.key]!.dataUrl)
+                slotThumbs[variant.key]
+                  ? () => pushDetail(variant.label ? `${variant.label} 썸네일` : "썸네일", slotThumbs[variant.key]!.dataUrl)
                   : undefined
               }
             />
@@ -5821,7 +5824,9 @@ function ImageSlot({
           <SlotCropEditor key={value.fileName} value={value} title={title} onChange={onChange} tuneHost={tuneHost} toolsHost={toolsHost} />
         ) : (
           <div className="slotPlaceholder">
-            <span title={pickOnClick ? "이미지를 끌어놓거나 클릭하세요. (마우스를 올리고 Ctrl+V로 붙여넣기)" : "Ctrl+V로 붙여넣거나 이미지를 끌어놓으세요."}>{pickOnClick ? "끌어놓기·클릭·Ctrl+V" : "Ctrl+V·끌어놓기"}</span>
+            <strong>{title}</strong>
+            <span className="slotHintLong">{pickOnClick ? "이미지를 끌어놓거나 클릭하세요. (마우스를 올리고 Ctrl+V로 붙여넣기)" : "Ctrl+V로 붙여넣거나 이미지를 끌어놓으세요."}</span>
+            <span className="slotHintShort">{pickOnClick ? "끌어놓기·클릭·Ctrl+V" : "Ctrl+V·끌어놓기"}</span>
           </div>
         )}
       </div>
