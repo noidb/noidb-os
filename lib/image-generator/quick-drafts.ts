@@ -22,6 +22,8 @@ export type QuickDetailDraft = {
   color?: QuickDetailColor;
   originalSections: QuickDetailSection[];
   editedSections: QuickDetailSection[];
+  /** 2026-12-14 '다시 편집'으로 지운 이전 AI 결과(사진 id별). 예전 보관 작업에는 없다. */
+  previousEdits?: Record<string, QuickDetailSection>;
   finalSections: QuickDetailSection[];
   sectionActions: Record<string, "edit" | "original">;
   result: QuickDraftResult | null;

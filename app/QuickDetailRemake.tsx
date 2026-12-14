@@ -343,6 +343,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const [outfitNote, setOutfitNote] = useState("");
   const [originalSections, setOriginalSections] = useState<QuickDetailSection[]>([]);
   const [editedSections, setEditedSections] = useState<QuickDetailSection[]>([]);
+  /** 2026-12-14 '다시 편집'으로 지운 이전 AI 결과(사진 id별). 실수로 눌러도 '이전 결과'로 되돌릴 수 있다. */
+  const [previousEdits, setPreviousEdits] = useState<Record<string, QuickDetailSection>>({});
   const [sectionActions, setSectionActions] = useState<Record<string, "edit" | "original">>({});
   const [finalSections, setFinalSections] = useState<QuickDetailSection[]>([]);
   const [result, setResult] = useState<Result | null>(null);
@@ -455,14 +457,14 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       if (!draftId) setDraftId(id);
       const draft: QuickDetailDraft = {
         id, savedAt: new Date().toISOString(), modelName, source, sourceName, headerUrl: "", headerName: "", footerUrl: "", footerName: "",
-        style, color, originalSections, editedSections, finalSections, sectionActions, result, scanSummary,
+        style, color, originalSections, editedSections, previousEdits, finalSections, sectionActions, result, scanSummary,
         preview: editedSections[0]?.dataUrl || originalSections[0]?.dataUrl || source,
       };
       void saveQuickDraft(draft).then(items => setDrafts(items)).catch(() => undefined);
     }, 700);
     return () => window.clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftsReady, draftId, source, sourceName, modelName, style, color, originalSections, editedSections, finalSections, sectionActions, result, scanSummary]);
+  }, [draftsReady, draftId, source, sourceName, modelName, style, color, originalSections, editedSections, previousEdits, finalSections, sectionActions, result, scanSummary]);
 
   useEffect(() => {
     if (incomingFile) void startUpload(incomingFile);
@@ -476,6 +478,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     setAnchorId("");
     setOriginalSections([]);
     setEditedSections([]);
+    setPreviousEdits({});
     setSectionActions({});
     setFinalSections([]);
     setResult(null);
@@ -711,10 +714,29 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   // 편집이 끝난 사진을 다시 편집할 수 있게 AI 결과만 지운다(원본 사진은 그대로).
   function redoSection(id: string) {
     if (editing) return;
+    const before = editedById.get(id);
+    if (before) setPreviousEdits(current => ({ ...current, [id]: before }));
     setEditedSections(current => current.filter(section => section.id !== id));
     setSectionActions(current => ({ ...current, [id]: "edit" }));
     invalidateResult();
-    setMessage("이 사진을 다시 편집할 수 있게 했습니다. 컬러를 고르고 3번의 \"AI 편집 시작\"을 누르세요. (이미 등록이미지 목록에 들어간 AI 사진은 그대로 있습니다.)");
+    setMessage("이 사진을 다시 편집할 수 있게 했습니다. 컬러를 고르고 3번의 \"AI 편집 시작\"을 누르세요. 잘못 눌렀으면 사진 아래 \"이전 결과\"를 누르면 되돌아갑니다.");
+  }
+
+  // 2026-12-14 '다시 편집'으로 지운 이전 AI 결과로 되돌린다. 새로 편집한 결과가 있으면 그 결과와 서로 바꿔서, 둘 중 고를 수 있게 한다.
+  function restorePrevious(id: string) {
+    if (editing) return;
+    const previous = previousEdits[id];
+    if (!previous) return;
+    const current = editedById.get(id);
+    setPreviousEdits(map => {
+      const next = { ...map };
+      if (current) next[id] = current; else delete next[id];
+      return next;
+    });
+    setEditedSections(list => [...list.filter(section => section.id !== id), previous]);
+    setSectionActions(map => ({ ...map, [id]: "edit" }));
+    invalidateResult();
+    setMessage(current ? "이전 AI 결과로 바꿨습니다. 다시 \"이전 결과\"를 누르면 방금 결과로 돌아갑니다." : "이전 AI 결과로 되돌렸습니다.");
   }
 
   async function addToRegistrationImages() {
@@ -907,6 +929,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     setColor(draft.color || "original");
     setOriginalSections(draft.originalSections);
     setEditedSections(draft.editedSections);
+    setPreviousEdits(draft.previousEdits || {});
     setFinalSections(draft.finalSections);
     setSectionActions(draft.sectionActions);
     setResult(draft.result);
@@ -970,7 +993,11 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
               {done && <div className={styles.reviewActions}>
                 {section.kind === "wear" && <button type="button" className={anchorId === section.id ? styles.reviewSelected : styles.reviewAnchor} disabled={editing} title="이 사진의 얼굴·머리·옷을 기준 얼굴로 정합니다. 나머지 착용컷을 같은 모델로 맞춥니다."
                   onClick={() => { setAnchorId(section.id); setMessage("이 사진을 기준 얼굴로 정했습니다. 얼굴이 다른 사진은 \"다시 편집\"을 누른 뒤 3번의 \"AI 편집 시작\"을 누르면 이 얼굴로 다시 만듭니다."); }}>{anchorId === section.id ? "기준 ✓" : "기준"}</button>}
-                <button type="button" className={styles.reviewDelete} disabled={editing} title="AI 결과를 지우고 이 사진을 다시 편집할 수 있게 합니다." onClick={() => redoSection(section.id)}>다시 편집</button>
+                {previousEdits[section.id] && <button type="button" className={styles.reviewAnchor} disabled={editing} title="다시 편집하기 전의 AI 결과와 지금 결과를 서로 바꿉니다." onClick={() => restorePrevious(section.id)}>이전 결과</button>}
+                <button type="button" className={styles.reviewDelete} disabled={editing} title="AI 결과를 지우고 이 사진을 다시 편집할 수 있게 합니다. 지운 결과는 '이전 결과'로 되돌릴 수 있습니다." onClick={() => redoSection(section.id)}>다시 편집</button>
+              </div>}
+              {!done && previousEdits[section.id] && <div className={styles.reviewActions}>
+                <button type="button" className={styles.reviewAnchor} disabled={editing} title="다시 편집을 누르기 전의 AI 결과로 되돌립니다." onClick={() => restorePrevious(section.id)}>이전 결과로 되돌리기</button>
               </div>}
             </article>;
           })}
