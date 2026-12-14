@@ -493,6 +493,8 @@ export default function Home() {
   const [message, setMessage] = useState("");
 
   const sizesUserEditedRef = useRef(false);
+  // 2026-12-14 기본값(로즈골드·골드·실버 × 기본 사이즈) 그대로일 때는 옵션 썸네일 칸을 숨긴다. 색상·사이즈를 직접 고치거나 '옵션 썸네일 칸 보기'를 누르면 열린다.
+  const [optionSlotsOpen, setOptionSlotsOpen] = useState(false);
 
   const [mainWear, setMainWear] = useState<SlotImage | null>(null);
   const [allOptions, setAllOptions] = useState<SlotImage | null>(null);
@@ -1192,6 +1194,10 @@ export default function Home() {
       ? variantThumbs[variant.key]
       : variants.filter(item => item.color === variant.color).length === 1 ? optionThumbs[variant.color] || null : null,
   ])), [variants, variantThumbs, optionThumbs]);
+  const optionsAreDefault = (product.colors.trim() === DEFAULT_PRODUCT.colors || (product.gender === "남성" && product.colors.trim() === "실버"))
+    && product.sizes.trim() === defaultSizes(product.gender, product.category);
+  const showVariantSlots = optionSlotsOpen || !optionsAreDefault || Boolean(reregisterModelName)
+    || variants.some(variant => activeVariantThumbs[variant.key]?.dataUrl);
   // 2026-12-11 3번 기본정보에서 카테고리·성별·색상·사이즈를 바꾸면 옵션 칸 이름이 바뀌어, 칸에 넣어 둔 사진이 화면과 목록에서 모두 사라졌다(wh011196).
   // 이제 칸이 없어진 옵션 사진은 같은 색상·사이즈의 새 칸으로 옮기고, 옮길 칸이 없으면 5번 이미지 목록으로 되돌린다. 어떤 값을 고쳐도 사진이 사라지지 않는다.
   useEffect(() => {
@@ -1230,6 +1236,7 @@ export default function Home() {
     if (variantOptions.error) throw new Error(variantOptions.error);
     if (!variants.length) throw new Error("색상과 사이즈 옵션을 먼저 입력해주세요.");
     const missing = variants.filter(variant => !activeVariantThumbs[variant.key]?.dataUrl);
+    if (missing.length) setOptionSlotsOpen(true);
     if (missing.length) throw new Error(`옵션 사진을 모두 올려주세요: ${missing.map(variant => variant.label).join(", ")}`);
   };
   const quoteGroups = useMemo(() => {
@@ -1352,6 +1359,7 @@ export default function Home() {
 
   const updateSizes = (value: string) => {
     sizesUserEditedRef.current = true;
+    setOptionSlotsOpen(true);
     setProduct(prev => ({ ...prev, sizes: value }));
   };
 
@@ -1707,7 +1715,7 @@ export default function Home() {
     try {
       const dbModel = await getDomeModelDir();
       const slot = domeThumbKey ? getSlotValue(domeThumbKey) : null;
-      if (!slot?.dataUrl) throw new Error("먼저 5번 이미지 칸의 사진 카드에서 '도매꾹 썸네일로 지정'을 눌러 한 장을 골라주세요.");
+      if (!slot?.dataUrl) throw new Error("먼저 5번 이미지 칸의 사진 카드에서 '도매꾹썸네일'을 눌러 한 장을 골라주세요.");
       const blob = await makeDomeThumbBlob(slot.dataUrl);
       const savedAt = await writeModelFiles(dbModel, DOMEGGOOK_SUBFOLDER_NAME, [{ name: domeThumbName(model.trim()), blob }]);
       setDomeQuickMessage(`도매꾹 썸네일 저장 완료 → ${savedAt}\\${domeThumbName(model.trim())} (다른 파일·시트는 건드리지 않음)`);
@@ -1988,6 +1996,7 @@ export default function Home() {
   const resetAll = () => {
     if (!window.confirm("기본값을 제외한 입력값과 업로드 이미지를 모두 초기화할까요?")) return;
     setProduct({ ...DEFAULT_PRODUCT });
+    setOptionSlotsOpen(false);
     setTitleBackup("");
     setTagsBackup("");
     sizesUserEditedRef.current = false;
@@ -3224,9 +3233,9 @@ export default function Home() {
     if (!(domeThumbKey && getSlotValue(domeThumbKey)?.dataUrl) && !window.confirm(
       "도매꾹 썸네일이 지정되지 않았습니다. 그래도 저장할까요?\n\n" +
       "· 확인 = 그래도 저장(도매꾹 썸네일 파일 없이 저장)\n" +
-      "· 취소 = 저장 안 함 → 5번 사진 카드에서 '도매꾹 썸네일로 지정'을 누른 뒤 다시 저장"
+      "· 취소 = 저장 안 함 → 5번 사진 카드에서 '도매꾹썸네일'을 누른 뒤 다시 저장"
     )) {
-      setBatchStatus("저장하지 않았습니다. 5번 이미지 칸의 사진 카드에서 '도매꾹 썸네일로 지정'을 누른 뒤 다시 저장해 주세요. 구글시트와 파일은 아무것도 변경하지 않았습니다.");
+      setBatchStatus("저장하지 않았습니다. 5번 이미지 칸의 사진 카드에서 '도매꾹썸네일'을 누른 뒤 다시 저장해 주세요. 구글시트와 파일은 아무것도 변경하지 않았습니다.");
       return;
     }
     setBatchBusy(true);
@@ -3567,6 +3576,7 @@ export default function Home() {
         const newVariants = variants.filter(variant => !modelSkuExists(`${model}${variant.sku}`, model, colorAddExisting));
         if (!newVariants.length) throw new Error("이 모델에 추가할 새 컬러가 없습니다. 색상 칸에 새 컬러를 입력해주세요. 제품DB는 변경하지 않았습니다.");
         const missing = newVariants.filter(variant => !activeVariantThumbs[variant.key]?.dataUrl);
+        if (missing.length) setOptionSlotsOpen(true);
         if (missing.length) throw new Error(`새 컬러 옵션 사진을 올려주세요: ${missing.map(variant => variant.label).join(", ")}`);
       } else {
         requireVariantImages();
@@ -4217,7 +4227,7 @@ export default function Home() {
               onAdd={async value => { await productOptions.send({ action: "addItem", list: "materials", value }); }} />
           </Field>
           <Field label="색상옵션">
-            <input value={product.colors} onChange={e => update("colors", e.target.value)} />
+            <input value={product.colors} onChange={e => { setOptionSlotsOpen(true); update("colors", e.target.value); }} />
           </Field>
           <Field label={<>사이즈{sizeRequired && <span className="requiredMark">(필수입력)</span>}</>}>
             <input value={product.sizes} onChange={e => updateSizes(e.target.value)} />
@@ -4439,7 +4449,7 @@ export default function Home() {
               onClick={() => { setExportArea("images"); void downloadProductImagesOnly(); }}>
               {exportLoading === "images" ? "이미지 묶는 중..." : "썸네일 + 추가이미지만 다운로드"}
             </button>
-            <button className="pillButtonBeige" type="button" disabled={domeQuickBusy} onClick={() => void saveDomeThumbOnly()} title="'도매꾹 썸네일로 지정'한 사진 한 장만 모델명 폴더의 도매꾹 폴더에 모델명_썸네일.jpg로 저장합니다. 시트 저장·원본 이동은 하지 않습니다.">{domeQuickBusy ? "저장 중..." : "도매꾹 썸네일만 저장"}</button>
+            <button className="pillButtonBeige" type="button" disabled={domeQuickBusy} onClick={() => void saveDomeThumbOnly()} title="'도매꾹썸네일'로 고른 사진 한 장만 모델명 폴더의 도매꾹 폴더에 모델명_썸네일.jpg로 저장합니다. 시트 저장·원본 이동은 하지 않습니다.">{domeQuickBusy ? "저장 중..." : "도매꾹 썸네일만 저장"}</button>
             <button className="pillButtonBeige" type="button" disabled={domeQuickBusy} onClick={() => void previewSheetImages()} title="5번 색상별 썸네일 카드(제품컷)로 제품DB·재고과다 등 구글시트 모든 탭의 이미지 칸만 바꿉니다. 바꿀 줄을 먼저 보여 주고 체크한 줄만 바꿉니다.">{domeQuickBusy ? "처리 중..." : "구글시트 이미지 변경"}</button>
             <button className="resetImagesButton" type="button" onClick={resetCoupangImages} title="5번의 사진 목록과 모든 칸의 사진을 비웁니다.">이미지 초기화</button>
           </div>
@@ -4502,6 +4512,8 @@ export default function Home() {
           <button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button>
           <button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button>
           <button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button>
+          {!showVariantSlots && !!variants.length && <button type="button" onClick={() => setOptionSlotsOpen(true)}
+            title="색상·사이즈가 아직 기본값이라 옵션별 썸네일 칸을 숨겨 두었습니다. 색상·사이즈 칸을 고치면 자동으로 생깁니다.">+ 옵션 썸네일 칸 보기({variants.length}칸)</button>}
         </div>
         {slotCopyMessage && <p className="note">{slotCopyMessage}</p>}
         </div>
@@ -4549,7 +4561,7 @@ export default function Home() {
             }
           />
 
-          {variants.map(variant => (
+          {showVariantSlots && variants.map(variant => (
             <ImageSlot
               slotKey={`opt:${variant.key}`}
               {...aiSlotProps(`opt:${variant.key}`)}
@@ -5809,8 +5821,7 @@ function ImageSlot({
           <SlotCropEditor key={value.fileName} value={value} title={title} onChange={onChange} tuneHost={tuneHost} toolsHost={toolsHost} />
         ) : (
           <div className="slotPlaceholder">
-            <strong>{title}</strong>
-            <span>{pickOnClick ? "이미지를 끌어놓거나 클릭하세요. (마우스를 올리고 Ctrl+V로 붙여넣기)" : "Ctrl+V로 붙여넣거나 이미지를 끌어놓으세요."}</span>
+            <span title={pickOnClick ? "이미지를 끌어놓거나 클릭하세요. (마우스를 올리고 Ctrl+V로 붙여넣기)" : "Ctrl+V로 붙여넣거나 이미지를 끌어놓으세요."}>{pickOnClick ? "끌어놓기·클릭·Ctrl+V" : "Ctrl+V·끌어놓기"}</span>
           </div>
         )}
       </div>
@@ -5830,7 +5841,7 @@ function ImageSlot({
         {value && aiEdit && <label className="slotAiCheck" title="체크한 칸을 아래 '체크한 칸 AI 편집'으로 한꺼번에 편집합니다."><input type="checkbox" checked={aiEdit.checked} onChange={aiEdit.onToggle} /> AI 선택</label>}
         {value && aiEdit && <button type="button" className="softSageButton" onClick={aiEdit.onEdit} title="이 칸의 사진을 아래 AI 사진편집에 담습니다. 분위기·컬러를 고르고 3번 버튼을 눌러야 편집이 시작됩니다(AI 사용량 1장).">AI 편집</button>}
         {value && <button type="button" className={value.locked ? "secondaryButton" : "green"} onClick={() => onChange({ ...value, locked: !value.locked })}>{value.locked ? "수정" : "저장"}</button>}
-        {value && domeThumb && <button type="button" className={domeThumb.selected ? "softSageButton" : "softBeigeButton"} onClick={domeThumb.onToggle} title="도매꾹 썸네일로 쓸 사진을 한 장 지정합니다. 다시 누르면 해제됩니다. 도매꾹용 저장 때 모델명_썸네일.jpg로 저장됩니다.">{domeThumb.selected ? "✓ 도매꾹 썸네일" : "도매꾹 썸네일로 지정"}</button>}
+        {value && domeThumb && <button type="button" className={(domeThumb.selected ? "softSageButton" : "softBeigeButton") + " slotDomeThumb"} onClick={domeThumb.onToggle} title="도매꾹 썸네일로 쓸 사진을 한 장 지정합니다. 다시 누르면 해제됩니다. 도매꾹용 저장 때 모델명_썸네일.jpg로 저장됩니다.">{domeThumb.selected ? "✓ 도매꾹썸네일" : "도매꾹썸네일"}</button>}
         {value && onCopy && <button type="button" onClick={onCopy} title="같은 사진을 다음 빈 칸에 복사합니다. 복사본은 확대·위치를 따로 조절할 수 있습니다. (칸 위에서 Ctrl+C → 다른 칸 위에서 Ctrl+V도 됩니다)">복사</button>}
         {value && <button type="button" className="removeButton" onClick={() => { pendingFileRevision.current += 1; onReturnToPool?.(value); onChange(null); }} title="칸에서 빼서 위쪽 이미지 목록으로 되돌립니다.">삭제</button>}
         {onRemoveSlot && <button type="button" className="removeButton" onClick={onRemoveSlot}>칸 삭제</button>}
