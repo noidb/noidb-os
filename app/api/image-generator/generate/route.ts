@@ -64,7 +64,7 @@ async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey:
         model: "gpt-4.1-mini",
         max_output_tokens: 40,
         input: [{ role: "user", content: [
-          { type: "input_text", text: "Image 1 is the ORIGINAL product photo and image 2 is its AI-edited version. Answer exactly two lines. Line 1: WATERMARK: yes if image 2 still shows any visible trace of an overlaid watermark, including very faint, low-contrast, semi-transparent ghost letters or shapes (for example a large faint 'NOID-B', 'O-B', 'N' or 'D' across the middle of the product or fabric), lighter or darker letter-shaped patches, shop name or logo text that is not physically part of the product. Look carefully at the center of the product and at plain fabric areas. Otherwise WATERMARK: no. Line 2: PRODUCT: changed if the product itself (hat, jewelry or other item for sale) clearly differs in shape, brim or edge line, size, color, pattern or design between image 1 and image 2, otherwise PRODUCT: same." },
+          { type: "input_text", text: "Image 1 is the ORIGINAL product photo and image 2 is its AI-edited version. Answer exactly two lines. Line 1: WATERMARK: yes if image 2 still shows any visible trace of an overlaid watermark, including very faint, low-contrast, semi-transparent ghost letters or shapes (for example a large faint 'NOID-B', 'O-B', 'N' or 'D' across the middle of the product or fabric), lighter or darker letter-shaped patches, shop name or logo text that is not physically part of the product. Look carefully at the center of the product and at plain fabric areas. Otherwise WATERMARK: no. Line 2: PRODUCT: changed if the product itself (hat, jewelry or other item for sale) clearly differs in shape, brim or edge line, size, color (for example orange turned beige or brown, or a clearly paler or different hue), pattern or design between image 1 and image 2, otherwise PRODUCT: same. Ignore differences in the model's face, hair, clothing and background." },
           { type: "input_image", image_url: originalUrl, detail: "low" },
           // 흐린 반투명 워터마크는 저해상도로 보면 안 보여서 편집본만 자세히(high) 본다.
           { type: "input_image", image_url: editedUrl, detail: "high" },
@@ -138,6 +138,8 @@ function promptFor(body: Record<string, unknown>) {
 
 WATERMARK REMOVAL (mandatory): any watermark, shop name or brand overlay that was added on top of the photograph (for example large semi-transparent letters such as "NOID-B", "O-B" or "N", copyright marks, corner logos, text overlays, stamps) is NOT part of the product and must be removed completely, even where it lies across the product, the model or the background. Watermarks are often VERY FAINT: a large, low-contrast, semi-transparent ghost of letters or a logo placed across the center of the photo or repeated in a grid, visible only as slightly lighter or darker letter-shaped patches in knit, fabric, skin or background. Inspect the whole photo, especially the middle of the product, and treat any such letter-shaped tonal pattern as a watermark to erase. Leave no ghost, faint outline, lighter or darker patch, blur or smudge of it: the cleaned area must have exactly the same color, brightness, knit or fabric texture, stitch pattern and shading as its surroundings. Removing the watermark must never change the product's shape, edges, color or texture. Rebuild the area underneath naturally so it continues the surrounding fabric texture, skin, hair, wall, fur or backdrop seamlessly, and never create white patches, blank areas, borders or empty margins where it was. Only letters, logos or engravings that are physically printed, sewn, stamped or engraved on the product itself stay exactly as they are.
 
+PRODUCT COLOR LOCK (part of the top priority rule): the product keeps EXACTLY the same hue, saturation and lightness as in the FIRST input image. An orange hat stays the same orange, a gray hat stays the same gray, a black item stays black; never turn it beige, brown, camel, cream, white or any other color, and never desaturate, fade or lighten it. If another input image shows a similar product in another color, ignore that color completely. Every rule below about bright, airy, white, neutral or non-vivid colors applies ONLY to the background, skin and the model's clothing, NEVER to the product.
+
 The single input image is the exact photograph to edit. The output must contain the same exact product, not a similar or redesigned item.`;
     if (sectionKind === "wear") {
     const look = (body.look || null) as { skin?: string; eyes?: string; hair?: string; hairstyle?: string; clothing?: string; garment?: string; background?: string } | null;
@@ -180,7 +182,7 @@ The single input image is the exact photograph to edit. The output must contain 
       ? "background color: bright pure white (#FFFFFF), clean and even, with no beige, pink, cream or gray tint. Only if the white clothing and the white background would be hard to tell apart, change the background alone to a very light, bright beige or light gray so the garment edge stays readable; the skin must still look bright and neutral, never darkened by that background"
       : look?.background ? `background color: exactly ${look.background}, keeping the same soft studio feel and depth` : "background color: a clearly different background color and tone, keeping the same soft studio feel and depth";
     const lookNote = look
-      ? `\n\nSET CONSISTENCY: this photo belongs to the same product detail page as other wear shots, so the model must look like the SAME woman or man in every photo: use the exact appearance values below, the same overall face impression, the same hair color and texture, the same skin tone, the same clothing color and the same background tone and lighting.${hasLookReference ? " The SECOND input image is the finished MODEL IDENTITY REFERENCE of this set: the output must show the exact same woman or man as in it, with the same face, skin tone, eyes, hair color and hairstyle, the same clothing design and color, and the same background tone and lighting. Never copy its composition, pose, head orientation, gaze direction, crop or jewelry. The FIRST input image is only the photograph to edit for composition, pose and jewelry (keep its jewelry and composition): its person, face, hair and clothing must not be reused." : ""}`
+      ? `\n\nSET CONSISTENCY: this photo belongs to the same product detail page as other wear shots, so the model must look like the SAME woman or man in every photo: use the exact appearance values below, the same overall face impression, the same hair color and texture, the same skin tone, the same clothing color and the same background tone and lighting.${hasLookReference ? " The SECOND input image is the finished MODEL IDENTITY REFERENCE of this set: the output must show the exact same woman or man as in it, with the same face, skin tone, eyes, hair color and hairstyle, the same clothing design and color, and the same background tone and lighting. Never copy its composition, pose, head orientation, gaze direction, crop, jewelry, hat, cap or any other product it wears: that image may show the same product in a DIFFERENT COLOR option, so the product color, shape and texture in the output must come ONLY from the FIRST input image. The FIRST input image is only the photograph to edit for composition, pose and jewelry (keep its jewelry and composition): its person, face, hair and clothing must not be reused." : ""}`
       : "";
     return `${shared}${lookNote}
 
@@ -245,6 +247,7 @@ export async function POST(request: NextRequest) {
     if (kind !== "model-template" && !references.length) return NextResponse.json({ error: "생성에 사용할 승인 이미지나 제품 사진이 없습니다." }, { status: 400 });
     if (references.some(item => (item.dataUrl?.length || 0) > 8_000_000)) return NextResponse.json({ error: "참고 사진 용량이 너무 큽니다." }, { status: 413 });
     let response: Response;
+    let redoEdit: (() => Promise<string | null>) | null = null;
     if (kind === "model-template") {
       response = await fetch("https://api.openai.com/v1/images/generations", {
         method: "POST",
@@ -275,6 +278,25 @@ export async function POST(request: NextRequest) {
         form.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), `reference-${index + 1}.jpg`);
       });
       response = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form });
+      redoEdit = async () => {
+        // 2026-12-14 상품 색·모양이 바뀌었을 때 1회 다시 편집. 착용컷은 두 번째 참고 사진(다른 색 옵션일 수 있음)을 빼고 원본만 보낸다.
+        const retryBody = { ...body, hasLookReference: false };
+        const retry = new FormData();
+        retry.append("model", "gpt-image-2");
+        retry.append("size", "1536x1536");
+        retry.append("quality", "medium");
+        retry.append("output_format", "jpeg");
+        retry.append("prompt", promptFor(retryBody));
+        const parsed = parseDataUrl(sendRefs[0].dataUrl!);
+        retry.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), "reference-1.jpg");
+        try {
+          const res = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: retry, signal: AbortSignal.timeout(130000) });
+          if (!res.ok) return null;
+          const json = await res.json() as { data?: Array<{ b64_json?: string }> };
+          const b64 = json.data?.[0]?.b64_json;
+          return b64 ? `data:image/jpeg;base64,${b64}` : null;
+        } catch { return null; }
+      };
     }
     const data = await response.json() as { data?: Array<{ b64_json?: string }>; error?: { message?: string }; usage?: unknown };
     if (!response.ok) return NextResponse.json({ error: "이미지를 만들지 못했습니다. 완성된 다른 이미지는 그대로 보관됩니다." }, { status: response.status });
@@ -284,6 +306,14 @@ export async function POST(request: NextRequest) {
     let warnings: string[] = [];
     if (kind === "quick-detail" && references[0]?.dataUrl) {
       let check = await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey);
+      // 2026-12-14 상품 색·모양이 바뀌었으면 1회 다시 편집하고, 다시 한 것이 괜찮을 때만 바꿔 쓴다(바뀐 사진만 편집 1번 추가 비용).
+      if (check.changed && redoEdit && Date.now() - startedAt < 150000) {
+        const redone = await (redoEdit as () => Promise<string | null>)();
+        if (redone) {
+          const recheck = await checkEditedResult(references[0].dataUrl, redone, apiKey);
+          if (!recheck.changed) { imageDataUrl = redone; check = recheck; }
+        }
+      }
       // 2026-12-14 워터마크가 남았고 상품 모양은 그대로일 때만 1회 다시 다듬는다(남은 사진만 편집 1번 추가 비용).
       if (check.watermark && !check.changed && Date.now() - startedAt < 150000) {
         const cleaned = await cleanupWatermark(imageDataUrl, "1536x1536", apiKey);
