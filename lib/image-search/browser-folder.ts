@@ -717,8 +717,51 @@ async function searchTreeIndex(root: FileSystemDirectoryHandle, index: TreeIndex
 /** 2026-12-14 마지막 검색에서 '예전 경로라 파일이 없던' 경로(폴더가 옮겨졌거나 이름이 바뀜). */
 let lastMissingPaths: string[] = [];
 
-/** refresh = true(다시 검색)이면 저장된 경로 목록을 쓰지 않고 폴더를 새로 훑는다. */
-export async function searchPhotoFolder(searchTerms: string[], existing: LocalPhoto[] = [], refresh = false): Promise<LocalPhoto[]> {
+/** 2026-12-14 상품명으로 찾을 때 비교용: 확장자·'6컬러' 같은 꼬리·띄어쓰기·기호를 뺀다. */
+function productNameKey(value: string) {
+  return value.toLowerCase().replace(/\.[a-z0-9]{2,4}$/i, "").replace(/\d+\s*(컬러|색|종|개입|개)/g, "").replace(/[^0-9a-z가-힣]/g, "");
+}
+/** 사진 파일 바로 위의 작업 단계 폴더(output·원본·1000 등)를 건너뛴 제품 폴더 이름. */
+const PRODUCT_SUBFOLDER = /^(output|수정|도매꾹|썸네일|thumb.*)$/i;
+export const PRODUCT_NAME_MATCH_LABEL = "상품명 일치 폴더";
+
+/**
+ * 2026-12-14 모델명이 사진 폴더 이름과 전혀 다른 상품(예: Wing 모델명 m2019121 ↔ 사진 폴더 01/_제품별/wg00413) 찾기.
+ * 파일·폴더 이름이 상품명과 같으면(띄어쓰기·하이픈·'6컬러' 무시, 8글자 이상) 그 제품 폴더의 사진을 모두 연다.
+ * 예: 상품명 '뽀글이 부드러운 양털목도리 양쪽매듭 6컬러' ↔ wg00413/뽀글이-부드러운-양털목도리-양쪽매듭.jpg
+ */
+async function searchByProductName(root: FileSystemDirectoryHandle, index: TreeIndex, productNames: string[], existing: LocalPhoto[]): Promise<LocalPhoto[]> {
+  const keys = [...new Set(productNames.map(productNameKey).filter(key => key.length >= 8))];
+  if (!keys.length) return [];
+  const matches = (name: string) => {
+    // 폴더 이름 앞의 모델번호(wg00413 …)는 빼고 비교한다.
+    const key = productNameKey(name.replace(/^([a-z]{1,4}\d{3,}\s*)+/i, ""));
+    return key.length >= 8 && keys.some(wanted => wanted.includes(key) || key.includes(wanted));
+  };
+  const folders = new Set<string>();
+  for (const id of index.files) {
+    const segments = id.split("/");
+    // 루트 바로 아래(예: 01) 같은 큰 폴더는 통째로 열지 않는다 — 최소 2단계 아래 폴더만.
+    const folderAt = segments.slice(2, -1).findIndex(matches);
+    if (folderAt >= 0) { folders.add(segments.slice(0, folderAt + 3).join("/")); continue; }
+    if (!matches(segments[segments.length - 1])) continue;
+    let end = segments.length - 1;
+    while (end > 3 && (WORK_STAGE_FOLDER.test(segments[end - 1]) || PRODUCT_SUBFOLDER.test(segments[end - 1]))) end -= 1;
+    if (end > 2) folders.add(segments.slice(0, end).join("/"));
+  }
+  if (!folders.size || folders.size > 5) return [];
+  const terms = [...folders].map(folder => folder.slice(folder.lastIndexOf("/") + 1));
+  const photos = await searchTreeIndex(root, index, terms, existing);
+  return photos
+    .filter(photo => [...folders].some(folder => photo.id.startsWith(`${folder}/`)))
+    .map(photo => ({ ...photo, matchedBy: [...new Set([PRODUCT_NAME_MATCH_LABEL, ...photo.matchedBy])] }));
+}
+
+/**
+ * refresh = true(다시 검색)이면 저장된 경로 목록을 쓰지 않고 폴더를 새로 훑는다.
+ * productNames: 모델명으로 사진을 못 찾았을 때 상품명과 같은 이름의 파일·폴더를 찾는다(2026-12-14).
+ */
+export async function searchPhotoFolder(searchTerms: string[], existing: LocalPhoto[] = [], refresh = false, productNames: string[] = []): Promise<LocalPhoto[]> {
   const root = await connectedRoot();
   if (!searchTerms.some(term => term.trim())) return [];
   let index = await treeIndex(root, refresh);
@@ -750,6 +793,12 @@ export async function searchPhotoFolder(searchTerms: string[], existing: LocalPh
   if ((!found.length || !found.some(photo => photo.matchedBy.includes(primary))) && !refresh && Date.now() - index.builtAt > INDEX_RETRY_AGE_MS) {
     // 그 사이 새로 동기화된 사진일 수 있다 → 전체를 다시 훑지 않고 위쪽 폴더 이름만 빠르게 확인한다.
     if (await quickScanNewFolders(root, index, searchTerms).catch(() => false)) found = await searchTreeIndex(root, index, searchTerms, existing);
+  }
+  // 2026-12-14 모델명·SKU ID로 이 모델 사진을 하나도 못 찾았으면 상품명과 같은 이름의 파일·폴더로 한 번 더 찾는다.
+  if (productNames.length && !found.some(photo => photo.matchedBy.includes(primary))) {
+    const known = [...existing, ...found];
+    const byName = await searchByProductName(root, index, productNames, known).catch(() => []);
+    found = [...found, ...byName];
   }
   return found.sort((a, b) => a.id.localeCompare(b.id, "ko"));
 }

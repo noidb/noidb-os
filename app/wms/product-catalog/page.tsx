@@ -945,7 +945,9 @@ export default function ProductCatalogPage() {
     if (level < FULL_SEARCH_LEVEL) return openPhotoFolders(link.folders, link.modelKeys, level as FolderTier, existing);
     const relatedModelSkus = new Set(relatedItems.map(related => clean(related.modelSku)).filter(Boolean));
     const historicalSkuIds = (snapshot?.rows || []).filter(row => relatedModelSkus.has(clean(row.modelSku))).map(row => row.skuId);
-    const photos = await searchPhotoFolder([modelName, ...relatedItems.map(related => related.skuId), ...historicalSkuIds], existing, refresh);
+    // 2026-12-14 모델명과 사진 폴더 이름이 전혀 다른 옛 상품(m2019121 ↔ wg00413)은 카드 상품명으로도 찾는다.
+    const productNames = [relatedItems[0]?.productName || ""].filter(Boolean);
+    const photos = await searchPhotoFolder([modelName, ...relatedItems.map(related => related.skuId), ...historicalSkuIds], existing, refresh, productNames);
     return { photos, grouped: false };
   }
 
