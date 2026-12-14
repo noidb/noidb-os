@@ -24,7 +24,7 @@ import { buildSkuRows, costWithVat, parseNumber, stripWrappingQuotes } from "@/l
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
-import { DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, domeThumbName, makeDomeThumbBlob, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
+import { DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
 import { buildProductDbZip } from "@/lib/product-db/zip";
 import { compressImageDataUrl } from "@/lib/image/compress";
@@ -704,6 +704,11 @@ export default function Home() {
   const [batchStatus, setBatchStatus] = useState("");
   const [domeMoveLog, setDomeMoveLog] = useState<string[]>([]);
   // 확인창이 취소(또는 크롬이 다른 탭에 있다고 자동 차단)됐을 때, 화면 버튼으로 원본 이동을 다시 할 수 있게 보관한다.
+  // 2026-12-14 '빈 폴더 정리': 01·01\\_제품별 아래 사실상 빈 모델 폴더 목록(확인 후 삭제).
+  const [emptyFolders, setEmptyFolders] = useState<EmptyFolder[] | null>(null);
+  const [emptyBusy, setEmptyBusy] = useState(false);
+  const [emptyStatus, setEmptyStatus] = useState("");
+  const [emptyLog, setEmptyLog] = useState<string[]>([]);
   const [pendingDomeMove, setPendingDomeMove] = useState<{ dbModel: ModelDirResult; scan: Awaited<ReturnType<typeof scanOriginals>>; base: string } | null>(null);
   // 2026-12-14 이름이 비슷한 원본 폴더(예: wm011335 ↔ 01\_제품별\wg011335 진주셔링퍼)를 찾았을 때 사용자가 체크해서 고르는 목록.
   const [similarPick, setSimilarPick] = useState<{ root: FileSystemDirectoryHandle; dbModel: ModelDirResult; base: string; model: string; similar: { rel: string; fileCount: number; recorded: boolean }[]; selected: string[] } | null>(null);
@@ -3250,9 +3255,50 @@ export default function Home() {
         ...report.duplicates.map(line => `중복정리: ${line}`),
         ...report.failed.map(line => `실패(원본 그대로): ${line}`),
         ...report.review.map(line => `확인 필요(옮기지 않음): ${line}`),
+        ...report.removedFolders.map(line => `빈 원래 폴더 삭제: ${line}`),
+        ...report.keptFolders.map(line => `원래 폴더 남김: ${line}`),
       ]);
       const summary = `원본 이동 ${report.moved.length}개 · 중복정리 ${report.duplicates.length}개 · 실패 ${report.failed.length}개 · 확인 필요 ${report.review.length}건 → ${report.target} (기록: 모델명 폴더의 원본이동기록.txt)`;
       setBatchStatus(report.failed.length ? `오류: ${summary} · 실패한 파일은 원래 자리에 그대로 있습니다. 아래 목록을 확인하세요. · ${base}` : `${summary} · ${base}`);
+  };
+
+  /** 2026-12-14 '빈 폴더 찾기' 버튼: 지우지 않고 목록만 보여준다. */
+  const findEmptyFolders = async () => {
+    if (emptyBusy || batchBusy) return;
+    const connected = await prepareDomeggookRoot();
+    if (!("root" in connected)) { setEmptyStatus("cancelled" in connected ? "폴더 연결을 취소했습니다. 아무것도 지우지 않았습니다." : `오류: ${connected.error}`); return; }
+    setEmptyBusy(true);
+    setEmptyFolders(null);
+    setEmptyLog([]);
+    try {
+      const list = await findEmptyModelFolders(connected.root, checked => setEmptyStatus(`빈 폴더를 찾고 있습니다... 모델 폴더 ${checked}개 확인`));
+      setEmptyFolders(list);
+      setEmptyStatus(list.length ? `빈 폴더 ${list.length}개를 찾았습니다. 아직 아무것도 지우지 않았습니다. 아래 목록을 확인하고 '삭제' 버튼을 눌러 주세요.` : "빈 모델 폴더가 없습니다. 지울 것이 없습니다.");
+    } catch (e) {
+      setEmptyStatus(`오류: ${e instanceof Error ? e.message : "빈 폴더 찾기 실패"}`);
+    } finally {
+      setEmptyBusy(false);
+    }
+  };
+
+  /** 2026-12-14 찾은 빈 폴더 삭제(확인창 필수). 지우기 직전에 다시 비었는지 본다. */
+  const deleteEmptyFolders = async () => {
+    if (!emptyFolders?.length || emptyBusy) return;
+    if (!window.confirm(`빈 폴더 ${emptyFolders.length}개를 삭제합니다.\n사진 등 파일이 하나라도 들어 있는 폴더는 지우지 않고 건너뜁니다.\n(구글드라이브 휴지통에서 30일간 복구할 수 있습니다.)\n삭제할까요?`)) {
+      setEmptyStatus("삭제를 취소했습니다. 아무것도 지우지 않았습니다.");
+      return;
+    }
+    setEmptyBusy(true);
+    try {
+      const result = await removeEmptyModelFolders(emptyFolders, (done, total) => setEmptyStatus(`빈 폴더를 지우고 있습니다... ${done}/${total}`));
+      setEmptyLog([...result.removed.map(line => `삭제: ${line}`), ...result.skipped.map(line => `건너뜀: ${line}`)]);
+      setEmptyStatus(`빈 폴더 ${result.removed.length}개 삭제 · 건너뜀 ${result.skipped.length}개`);
+      setEmptyFolders(null);
+    } catch (e) {
+      setEmptyStatus(`오류: ${e instanceof Error ? e.message : "빈 폴더 삭제 실패"}`);
+    } finally {
+      setEmptyBusy(false);
+    }
   };
 
   /** 화면의 '원본 N개 이동하기' 버튼. 버튼을 누른 것 자체가 확인이므로 확인창을 다시 띄우지 않는다. */
@@ -4710,6 +4756,28 @@ export default function Home() {
         )}
         {domeMoveLog.length > 0 && (
           <details className="dbFileList" open={domeMoveLog.some(line => line.startsWith("실패"))}><summary>원본 이동 결과 {domeMoveLog.length}건</summary><ul>{domeMoveLog.slice(0, 200).map((line, index) => <li key={index}>{line}</li>)}</ul></details>
+        )}
+        {dbSupported && (
+          <div className="dbFileList" role="group" aria-label="빈 폴더 정리">
+            <div className="finalSaveActions">
+              <button type="button" disabled={emptyBusy || batchBusy} onClick={() => void findEmptyFolders()} title="★전체제품사진\01 과 01\_제품별 아래에서 원본을 옮기고 남은 빈 모델 폴더를 찾습니다. 찾기만 하고 지우지 않습니다.">
+                {emptyBusy && !emptyFolders ? "찾는 중..." : "빈 폴더 정리(01 원본 폴더)"}
+              </button>
+              {emptyFolders && emptyFolders.length > 0 && (
+                <>
+                  <button className="finalSaveAll" type="button" disabled={emptyBusy} onClick={() => void deleteEmptyFolders()}>{emptyBusy ? "삭제 중..." : `빈 폴더 ${emptyFolders.length}개 삭제`}</button>
+                  <button type="button" disabled={emptyBusy} onClick={() => { setEmptyFolders(null); setEmptyStatus("삭제하지 않았습니다."); }}>지우지 않기</button>
+                </>
+              )}
+            </div>
+            {emptyStatus && <p className={emptyStatus.startsWith("오류") ? "error" : "detailMessage"}>{emptyStatus}</p>}
+            {emptyFolders && emptyFolders.length > 0 && (
+              <details open><summary>지울 빈 폴더 {emptyFolders.length}개(파일 없음)</summary><ul>{emptyFolders.slice(0, 300).map(item => <li key={item.rel}>★전체제품사진\{item.rel}</li>)}</ul>{emptyFolders.length > 300 && <p className="saveExplain">…외 {emptyFolders.length - 300}개</p>}</details>
+            )}
+            {emptyLog.length > 0 && (
+              <details open={emptyLog.some(line => line.startsWith("건너뜀"))}><summary>빈 폴더 정리 결과 {emptyLog.length}건</summary><ul>{emptyLog.slice(0, 300).map((line, index) => <li key={index}>{line}</li>)}</ul></details>
+            )}
+          </div>
         )}
         {dbSavedFiles.length > 0 && (
           <div id="db-saved-files" className="dbFileList"><h3>저장된 파일</h3><ul>{dbSavedFiles.slice(0, 40).map(f => <li key={f}>{f}</li>)}</ul></div>

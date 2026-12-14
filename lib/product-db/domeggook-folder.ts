@@ -326,23 +326,110 @@ export async function writeModelFiles(model: ModelDirResult, subfolder: string, 
   return `${model.rel}\\${subfolder}`;
 }
 
-export type MoveReport = { moved: string[]; duplicates: string[]; failed: string[]; target: string; review: string[]; removedFolders: string[] };
+export type MoveReport = { moved: string[]; duplicates: string[]; failed: string[]; target: string; review: string[]; removedFolders: string[]; keptFolders: string[] };
 
-/** 비어 있는 폴더만 지운다(파일이 하나라도 있으면 그대로 둔다). 지웠으면 true. */
-async function removeIfEmpty(parent: FileSystemDirectoryHandle, name: string): Promise<boolean> {
-  try {
-    const dir = await parent.getDirectoryHandle(name);
-    for await (const [childName, entry] of (dir as any).entries()) {
-      if (entry.kind === "directory") await removeIfEmpty(dir, childName);
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * 2026-12-14 폴더가 '사실상 비었는지' 본다(읽기만 함). 윈도우가 몰래 만드는 desktop.ini·Thumbs.db 같은 숨은 파일만 있거나
+ * 빈 하위 폴더만 있으면 빈 폴더로 본다. 사진 등 다른 파일이 하나라도 있으면 그 이름을 돌려준다(지우지 않음).
+ */
+async function emptyCheck(dir: FileSystemDirectoryHandle, prefix = ""): Promise<{ empty: boolean; leftover: string[] }> {
+  const leftover: string[] = [];
+  for await (const [name, entry] of (dir as any).entries()) {
+    if (entry.kind === "directory") {
+      const child = await emptyCheck(entry, `${prefix}${name}/`);
+      leftover.push(...child.leftover);
+    } else if (!IGNORED_FILES.has(name.toLowerCase())) {
+      leftover.push(`${prefix}${name}`);
     }
-    let empty = true;
-    for await (const _ of (dir as any).entries()) { empty = false; break; }
-    if (!empty) return false;
-    await parent.removeEntry(name);
-    return true;
-  } catch {
-    return false;
+    if (leftover.length >= 5) break;
   }
+  return { empty: !leftover.length, leftover };
+}
+
+/** 사실상 빈 폴더 안의 숨은 파일·빈 하위 폴더를 지우고 폴더 자신도 지운다. 지우기 직전에 다시 확인한다. */
+async function removeEmptyTree(parent: FileSystemDirectoryHandle, name: string) {
+  const dir = await parent.getDirectoryHandle(name);
+  for await (const [childName, entry] of (dir as any).entries()) {
+    if (entry.kind === "directory") await removeEmptyTree(dir, childName);
+    else if (IGNORED_FILES.has(childName.toLowerCase())) await dir.removeEntry(childName);
+    else throw new Error(`파일이 있어 지우지 않음: ${childName}`);
+  }
+  await parent.removeEntry(name);
+}
+
+/**
+ * 비어 있는 폴더만 지운다(사진 등 파일이 하나라도 있으면 그대로 둔다). 지웠으면 removed: true.
+ * 구글드라이브(G:)는 파일을 지운 뒤 목록에서 사라지기까지 잠깐 걸릴 수 있어 1.5초씩 최대 3번 다시 본다.
+ */
+async function removeIfEmpty(parent: FileSystemDirectoryHandle, name: string): Promise<{ removed: boolean; reason?: string }> {
+  let reason = "";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await sleep(1500);
+    try {
+      const dir = await parent.getDirectoryHandle(name);
+      const check = await emptyCheck(dir);
+      if (!check.empty) { reason = `파일이 남아 있음: ${check.leftover.join(", ")}`; continue; }
+      await removeEmptyTree(parent, name);
+      return { removed: true };
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "NotFoundError") return { removed: true };
+      reason = e instanceof Error ? e.message : "알 수 없는 오류";
+    }
+  }
+  return { removed: false, reason };
+}
+
+/** 01 아래에서 지우면 안 되는 이름(공용·상위 폴더). */
+const PROTECTED_01_NAMES = new Set([LEGACY_MODEL_PARENT_NAME.toLowerCase()]);
+
+export type EmptyFolder = { parent: FileSystemDirectoryHandle; name: string; rel: string };
+
+/**
+ * 2026-12-14 '빈 폴더 정리': 01\ 와 01\_제품별\ 바로 아래 모델 폴더 중 사실상 빈 것(숨은 파일·빈 하위 폴더만)을 찾는다. 읽기만 함.
+ * 01·_제품별 자체와 02 공용 폴더는 대상이 아니다.
+ */
+export async function findEmptyModelFolders(root: FileSystemDirectoryHandle, progress: (checked: number) => void = () => {}): Promise<EmptyFolder[]> {
+  const out: EmptyFolder[] = [];
+  let checked = 0;
+  for (const segments of [[MODEL_PARENT_NAME], [MODEL_PARENT_NAME, LEGACY_MODEL_PARENT_NAME]]) {
+    const parent = await descend(root, segments).catch(() => null);
+    if (!parent) continue;
+    for await (const [name, entry] of (parent as any).entries()) {
+      if (entry.kind !== "directory" || name.startsWith(".")) continue;
+      if (segments.length === 1 && PROTECTED_01_NAMES.has(name.toLowerCase())) continue;
+      checked += 1;
+      if (checked % 20 === 0) progress(checked);
+      const check = await emptyCheck(entry as FileSystemDirectoryHandle).catch(() => ({ empty: false, leftover: [] }));
+      if (check.empty) out.push({ parent, name, rel: [...segments, name].join("\\") });
+    }
+  }
+  progress(checked);
+  return out.sort((a, b) => a.rel.localeCompare(b.rel));
+}
+
+/** 찾은 빈 폴더를 지운다. 지우기 직전에 다시 비었는지 확인하고, 그 사이 파일이 생겼으면 건너뛴다. */
+export async function removeEmptyModelFolders(list: EmptyFolder[], progress: (done: number, total: number) => void = () => {}) {
+  const removed: string[] = [];
+  const skipped: string[] = [];
+  let done = 0;
+  for (const item of list) {
+    progress(done, list.length);
+    done += 1;
+    try {
+      const dir = await item.parent.getDirectoryHandle(item.name);
+      const check = await emptyCheck(dir);
+      if (!check.empty) { skipped.push(`${item.rel} (파일이 생겨 건너뜀: ${check.leftover.join(", ")})`); continue; }
+      await removeEmptyTree(item.parent, item.name);
+      removed.push(item.rel);
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "NotFoundError") { removed.push(`${item.rel} (이미 없음)`); continue; }
+      skipped.push(`${item.rel} (${e instanceof Error ? e.message : "알 수 없는 오류"})`);
+    }
+  }
+  progress(list.length, list.length);
+  return { removed, skipped };
 }
 
 /**
@@ -372,7 +459,7 @@ export async function moveOriginals(
     dests.set(name, made);
     return made;
   }
-  const report: MoveReport = { moved: [], duplicates: [], failed: [], target: `${rel}\\(${[...new Set(items.map(item => item.dest || ORIGINAL_FOLDER_NAME))].join("·") || ORIGINAL_FOLDER_NAME})`, review, removedFolders: [] };
+  const report: MoveReport = { moved: [], duplicates: [], failed: [], target: `${rel}\\(${[...new Set(items.map(item => item.dest || ORIGINAL_FOLDER_NAME))].join("·") || ORIGINAL_FOLDER_NAME})`, review, removedFolders: [], keptFolders: [] };
   let done = 0;
   for (const item of items) {
     progress(done, items.length);
@@ -414,8 +501,12 @@ export async function moveOriginals(
     }
   }
   progress(items.length, items.length);
+  // 2026-12-14 원래 폴더(01 모델 폴더·예전 폴더)는 사진이 하나도 안 남았을 때만 지운다. 남았으면 이유를 기록한다.
   for (const legacy of legacyDirs) {
-    if (await removeIfEmpty(legacy.parent, legacy.name)) report.removedFolders.push(legacy.name);
+    if (PROTECTED_01_NAMES.has(legacy.name.toLowerCase()) || [MODEL_PARENT_NAME, "02"].includes(legacy.name)) continue;
+    const result = await removeIfEmpty(legacy.parent, legacy.name);
+    if (result.removed) report.removedFolders.push(legacy.name);
+    else report.keptFolders.push(`${legacy.name} (${result.reason || "비어 있지 않음"})`);
   }
   await appendMoveLog(modelDir, report).catch(() => undefined);
   return report;
@@ -431,7 +522,8 @@ async function appendMoveLog(modelDir: FileSystemDirectoryHandle, report: MoveRe
     ...report.duplicates.map(line => `  중복: ${line}`),
     ...report.failed.map(line => `  실패(원본 그대로): ${line}`),
     ...report.review.map(line => `  확인 필요(옮기지 않음): ${line}`),
-    ...report.removedFolders.map(line => `  빈 예전 폴더 삭제: ${line}`),
+    ...report.removedFolders.map(line => `  빈 원래 폴더 삭제: ${line}`),
+    ...report.keptFolders.map(line => `  원래 폴더 남김: ${line}`),
     "",
   ];
   const writable = await handle.createWritable();
