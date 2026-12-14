@@ -21,6 +21,8 @@ const COLOR_OPTIONS: Array<{ value: QuickDetailColor; title: string; swatch: str
   { value: "gold", title: "골드", swatch: "linear-gradient(135deg,#f3e2a6,#d4b04a)" },
   { value: "black", title: "블랙", swatch: "linear-gradient(135deg,#5a5a5a,#1c1c1c)" },
   { value: "white", title: "화이트", swatch: "linear-gradient(135deg,#ffffff,#e9e9e9)" },
+  // 2026-12-14 원단 상품(머플러·모자 등) 색 자체를 네이비로 바꾼다.
+  { value: "navy", title: "네이비", swatch: "linear-gradient(135deg,#3a4a6b,#1f2a44)" },
 ];
 
 type Result = { dataUrl: string; sectionCount: number; width: number; height: number };
