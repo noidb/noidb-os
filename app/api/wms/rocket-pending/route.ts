@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
         ...row,
         modelName: edit.modelName,
         category: edit.category ?? row.category,
-        gender: edit.gender ?? row.gender,
+        gender: (edit.gender ?? row.gender) === "공용" ? "남녀공용" : (edit.gender ?? row.gender),
         modelSource: edit.modelName ? "직접 입력" : "모델번호 없음",
         originalModelName: row.modelName,
       } : row;

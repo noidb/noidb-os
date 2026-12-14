@@ -764,6 +764,8 @@ export default function Home() {
   const [reregisterModelName, setReregisterModelName] = useState("");
   /** 제품DB에 없는 로켓 미등록 모델을 신규 등록 중 — 모델명은 고정하되, 채울 값이 없으므로 AI 분석 결과로 기본정보를 채운다. */
   const [rocketNewModel, setRocketNewModel] = useState(false);
+  // 2026-12-14 진짜 재등록(제품DB 기존 줄)만 모델명을 잠근다. Wing 등록검토(로켓 미등록)는 신규 등록이라 고칠 수 있다.
+  const modelLocked = Boolean(reregisterModelName) && !rocketNewModel;
 
   const [dbSupported, setDbSupported] = useState(false);
   const [dbHandle, setDbHandle] = useState<FileSystemDirectoryHandle | null>(null);
@@ -1003,7 +1005,7 @@ export default function Home() {
           ...DEFAULT_PRODUCT,
           supplier: String(first.vendorName || ""),
           category: String(first.category || ""),
-          gender: String(first.gender || ""),
+          gender: String(first.gender || "") === "공용" ? "남녀공용" : String(first.gender || ""),
           modelName: requestedModel,
           modelNo: digits,
           colors: colors.join(","),
@@ -1085,7 +1087,7 @@ export default function Home() {
   // 2026-11-04 목록 관리에서 카테고리 모델명 글자를 바꾸면, 지금 작성 중인 상품의 자동 모델명도 새 글자로 바꾼다(직접 고친 모델명·재등록 모델은 그대로).
   const currentCategoryLetter = categoryLetter(productOptions.config, product.category);
   useEffect(() => {
-    if (reregisterModelName || !product.modelNo || !product.modelName) return;
+    if (modelLocked || !product.modelNo || !product.modelName) return;
     const auto = buildAutoModel(product);
     if (!auto || auto === product.modelName) return;
     if (product.modelName.replace(/^[a-z]+/, "") !== auto.replace(/^[a-z]+/, "")) return;
@@ -1312,7 +1314,11 @@ export default function Home() {
       if (key === "gender" && value === "남성") {
         next.colors = "실버";
       }
-      if (!reregisterModelName && (key === "gender" || key === "category" || key === "modelNo")) {
+      // 2026-12-14 성별·카테고리·번호를 바꾸면 모델명 앞 글자(w/m/u+카테고리)를 새로 맞춘다.
+      // 직접 다른 형태로 고쳐 둔 모델명(자동 모델명과 숫자 부분이 다름)은 덮어쓰지 않는다.
+      const prevAutoTail = buildAutoModel(prev).replace(/^[a-z]+/, "");
+      const autoShaped = !prev.modelName?.trim() || prev.modelName.trim().toLowerCase().replace(/^[a-z]+/, "") === prevAutoTail;
+      if (!modelLocked && autoShaped && (key === "gender" || key === "category" || key === "modelNo")) {
         next.modelName = buildAutoModel(next);
       }
       return next;
@@ -4068,10 +4074,10 @@ export default function Home() {
             {dimensionOcrMessage && <small className="modelAvailable">{dimensionOcrMessage}</small>}
           </Field>
           <Field label="모델번호 숫자">
-            <input value={product.modelNo} readOnly={Boolean(reregisterModelName)} onChange={e => update("modelNo", e.target.value)} />
+            <input value={product.modelNo} readOnly={modelLocked} onChange={e => update("modelNo", e.target.value)} />
           </Field>
           <Field label="모델명">
-            <input value={model} readOnly={Boolean(reregisterModelName)} onChange={e => updateModel(e.target.value)} />
+            <input value={model} readOnly={modelLocked} onChange={e => updateModel(e.target.value)} />
             {modelCheckMessage && <small className={modelDuplicate && !modelReregisterable ? "duplicateModel" : "modelAvailable"}>{modelCheckMessage}</small>}
           </Field>
           <Field label="창고번호">
@@ -4713,7 +4719,7 @@ export default function Home() {
           <strong>라벨 정보</strong>
           <p>현재 상품 정보를 기본값으로 사용합니다. 바꿔야 하는 항목만 수정하세요.</p>
           <div className="labelQuickFields">
-            <Field label="모델명"><input value={model} readOnly={Boolean(reregisterModelName)} onChange={e => updateModel(e.target.value)} /></Field>
+            <Field label="모델명"><input value={model} readOnly={modelLocked} onChange={e => updateModel(e.target.value)} /></Field>
             <Field label="제조연월"><input value={labelManufactureYearMonth} onChange={e => setLabelManufactureYearMonth(e.target.value)} placeholder="2026.09" /></Field>
             <Field label="제조자명"><input value={labelManufacturerName} onChange={e => setLabelManufacturerName(e.target.value)} /></Field>
             <Field label="수입자명"><input value={labelImporterName} onChange={e => setLabelImporterName(e.target.value)} /></Field>

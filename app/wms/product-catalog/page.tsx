@@ -264,7 +264,7 @@ function RocketModelEditor({ items, onSaved, compact }: { items: RocketPendingIt
   const [open, setOpen] = useState(!compact);
   const [modelName, setModelName] = useState(first?.modelName || "");
   const [category, setCategory] = useState(first?.category || "");
-  const [gender, setGender] = useState(first?.gender || "여성");
+  const [gender, setGender] = useState(first?.gender === "공용" ? "남녀공용" : first?.gender || "여성");
   const categoryOptions = useRocketCategories(category);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -288,7 +288,7 @@ function RocketModelEditor({ items, onSaved, compact }: { items: RocketPendingIt
   return <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
     <input value={modelName} onChange={event => setModelName(event.target.value)} placeholder="모델명 (예: we00130)" aria-label="모델명" style={{ ...field, width: 150 }} />
     <select value={category} onChange={event => setCategory(event.target.value)} aria-label="카테고리" style={field}><option value="">카테고리</option>{categoryOptions.map(value => <option key={value}>{value}</option>)}</select>
-    <select value={gender} onChange={event => setGender(event.target.value)} aria-label="성별" style={field}><option>여성</option><option>남성</option><option>공용</option></select>
+    <select value={gender} onChange={event => setGender(event.target.value)} aria-label="성별" style={field}><option>여성</option><option>남성</option><option>남녀공용</option></select>
     <button type="button" disabled={saving || !modelName.trim()} onClick={() => void send({ modelName, category, gender })} style={button("sage")}>{saving ? "저장 중…" : "저장"}</button>
     {edited && <button type="button" disabled={saving} onClick={() => void send({ reset: true })} title="직접 넣은 값을 지우고 Wing에서 이은 원래 값으로 되돌립니다." style={button("beige")}>원래대로</button>}
     {compact && <button type="button" onClick={() => setOpen(false)} style={button("beige")}>닫기</button>}
