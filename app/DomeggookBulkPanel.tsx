@@ -1,0 +1,145 @@
+"use client";
+
+import { useState } from "react";
+
+/**
+ * 2026-12-15 도매꾹 대량등록 파일 만들기.
+ * 1) '도매꾹 등록파일 만들기' → 재고과다 탭 '도매꾹 파일생성' 줄을 점검만 한다.
+ * 2) 점검 결과를 보고 '파일 만들기' → 모델별 파일 + 통합 파일을 드라이브에 저장, 통합 파일 다운로드, 현재상태 '도매꾹 등록완료'.
+ */
+type ModelCheck = { model: string; category: string; title: string; skus: string[]; colors: string[]; problems: string[]; notes: string[] };
+type Skipped = { sku: string; model: string; reason: string };
+type CreateResult = {
+  made: { model: string; file: string; folder: string }[];
+  combined: { name: string; folder: string; base64: string };
+  failed: { model: string; error: string }[];
+  statusChanged: number;
+  statusError: string;
+  madePublic: number;
+};
+
+function downloadBase64(base64: string, name: string) {
+  const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/vnd.ms-excel" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+export default function DomeggookBulkPanel() {
+  const [busy, setBusy] = useState<"" | "preview" | "create">("");
+  const [error, setError] = useState("");
+  const [models, setModels] = useState<ModelCheck[] | null>(null);
+  const [skipped, setSkipped] = useState<Skipped[]>([]);
+  const [result, setResult] = useState<CreateResult | null>(null);
+
+  const ready = (models || []).filter(m => !m.problems.length);
+  const blocked = (models || []).filter(m => m.problems.length);
+
+  const call = async (body: unknown) => {
+    const res = await fetch("/api/domeggook/bulk-file", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) throw new Error(data.error || `요청 실패 (${res.status})`);
+    return data;
+  };
+
+  const preview = async () => {
+    setBusy("preview"); setError(""); setResult(null);
+    try {
+      const data = await call({ action: "preview" });
+      setModels(data.models || []);
+      setSkipped(data.skipped || []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "점검 실패");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const create = async () => {
+    if (!ready.length) return;
+    setBusy("create"); setError("");
+    try {
+      const data = await call({ action: "create", models: ready.map(m => m.model) }) as CreateResult & { skipped: Skipped[] };
+      setResult(data);
+      setSkipped(data.skipped || []);
+      setModels(null);
+      if (data.combined?.base64) downloadBase64(data.combined.base64, data.combined.name);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "파일 만들기 실패");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <div className="detailMessage" style={{ marginTop: 12, padding: 12, border: "1px solid #e5d3b3", borderRadius: 10, background: "#fffaf2" }}>
+      <strong>도매꾹 대량등록 파일</strong>
+      <p style={{ margin: "6px 0" }}>재고과다 탭에서 현재상태가 &apos;도매꾹 파일생성&apos;인 상품을 모두 모아 도매꾹 업로드용 엑셀을 만듭니다. 먼저 점검 결과를 보여 드리고, 확인을 누르면 만듭니다.</p>
+      <button className="secondaryButton" type="button" disabled={!!busy} onClick={() => void preview()}>
+        {busy === "preview" ? "점검 중... (상품 수에 따라 10초~1분)" : "도매꾹 등록파일 만들기"}
+      </button>
+      {error && <p className="dangerAlert">오류: {error}</p>}
+
+      {models && (
+        <div style={{ marginTop: 10 }}>
+          {!models.length && <p>&apos;도매꾹 파일생성&apos; 상태인 상품이 없습니다.</p>}
+          {ready.length > 0 && (
+            <>
+              <p><b>만들 수 있는 상품 {ready.length}개</b></p>
+              <ul style={{ margin: "4px 0 8px 18px" }}>
+                {ready.map(m => (
+                  <li key={m.model}>
+                    {m.model} · {m.title} · 색상 {m.colors.join(", ") || "없음"}
+                    {m.notes.map(note => <div key={note} style={{ color: "#8a6d3b", fontSize: 13 }}>· {note}</div>)}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {blocked.length > 0 && (
+            <>
+              <p className="dangerAlert">확인이 필요해 이번에 만들지 않는 상품 {blocked.length}개</p>
+              <ul style={{ margin: "4px 0 8px 18px" }}>
+                {blocked.map(m => (
+                  <li key={m.model}>
+                    {m.model} · {m.title}
+                    {m.problems.map(problem => <div key={problem} style={{ color: "#b42318", fontSize: 13 }}>· {problem}</div>)}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {ready.length > 0 && (
+            <button className="finalSaveAll" type="button" disabled={!!busy} onClick={() => void create()}>
+              {busy === "create" ? "파일 만드는 중..." : `${ready.length}개 상품 파일 만들기`}
+            </button>
+          )}
+          {ready.length > 0 && <p style={{ fontSize: 13 }}>만들면 그 상품 줄의 현재상태가 &apos;도매꾹 등록완료&apos;로 바뀝니다(바뀌기 전 값은 &apos;재고과다_덮어쓰기기록&apos; 탭에 남음).</p>}
+        </div>
+      )}
+
+      {skipped.length > 0 && (
+        <p style={{ fontSize: 13 }}>건너뛴 줄 {skipped.length}개: {skipped.map(s => `${s.sku || s.model}(${s.reason})`).join(", ")}</p>
+      )}
+
+      {result && (
+        <div style={{ marginTop: 10 }}>
+          <p><b>완료: {result.made.length}개 상품</b> · 통합 파일 &apos;{result.combined.name}&apos;을 다운로드했고 드라이브 {result.combined.folder}에도 저장했습니다.</p>
+          <button className="secondaryButton" type="button" onClick={() => downloadBase64(result.combined.base64, result.combined.name)}>통합 파일 다시 받기</button>
+          <ul style={{ margin: "6px 0 6px 18px", fontSize: 13 }}>
+            {result.made.map(m => <li key={m.model}>{m.model} → {m.folder}\{m.file}</li>)}
+          </ul>
+          {result.madePublic > 0 && <p style={{ fontSize: 13 }}>도매꾹이 읽을 수 있게 비공개였던 사진 {result.madePublic}장을 &apos;링크가 있는 사용자 보기&apos;로 바꿨습니다. 반영에 10~20분 걸릴 수 있어요.</p>}
+          {result.failed.length > 0 && <p className="dangerAlert">실패: {result.failed.map(f => `${f.model}(${f.error})`).join(", ")}</p>}
+          {result.statusError ? <p className="dangerAlert">{result.statusError}</p> : <p style={{ fontSize: 13 }}>현재상태 &apos;도매꾹 등록완료&apos;로 바꾼 줄: {result.statusChanged}개</p>}
+          <p style={{ fontSize: 13 }}>다음: 도매꾹 &gt; 엑셀 대량등록에 통합 파일을 올려 주세요. 실패한 상품이 있으면 그 줄 현재상태를 &apos;도매꾹 파일생성&apos;으로 되돌린 뒤 다시 누르면 됩니다.</p>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import DomeggookBulkPanel from "./DomeggookBulkPanel";
 import { createPortal } from "react-dom";
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -4873,6 +4874,7 @@ export default function Home() {
           </button>
         </div>
         {batchMode === "domeggook" && <p className="detailMessage">도매꾹용: 구글시트 '재고과다' 탭에 옵션(모델SKU)별 1행씩 저장합니다. 같은 모델SKU가 이미 있으면 그 행을 덮어쓰고, 제품DB는 변경하지 않습니다. 도매꾹 판매가: {product.wholesalePrice ?? DEFAULT_WHOLESALE_PRICE} · 도매매 판매가: {product.domemaePrice ?? DEFAULT_DOMEMAE_PRICE}</p>}
+        {batchMode === "domeggook" && <DomeggookBulkPanel />}
         {batchMode === "actual" && modelDuplicate && !modelReregisterable && (colorAddReady
           ? <p className="detailMessage">기존 모델입니다. 새 컬러만 제품DB에 추가합니다. 기존 행은 바꾸지 않고, 파일은 새 컬러분만 &apos;{model}_컬러추가_월일&apos; 폴더에 저장합니다.</p>
           : <p className="dangerAlert">기존 모델입니다. 판매중지 상태가 아닌 모델의 일괄 등록은 차단됩니다.</p>)}
