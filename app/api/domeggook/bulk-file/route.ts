@@ -46,6 +46,11 @@ type ModelCheck = {
   imageIds?: string[];
 };
 
+/** 드라이브 최상위 폴더 이름이 '전체제품사진'으로 바뀌었지만 아직 '★전체제품사진'인 PC도 있어 둘 다 찾는다. */
+async function resolveDbRoot() {
+  try { return await resolveDriveFolderPath([PHOTO_ROOT, DB_ROOT]); } catch { return await resolveDriveFolderPath([`★${PHOTO_ROOT}`, DB_ROOT]); }
+}
+
 function escapeQuery(value: string) {
   return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
@@ -132,7 +137,7 @@ async function checkModels(): Promise<{ checks: ModelCheck[]; skipped: { sku: st
     groups.set(model, [...(groups.get(model) || []), row]);
   }
   let dbRootId: string | null = null;
-  try { dbRootId = await resolveDriveFolderPath([PHOTO_ROOT, DB_ROOT]); } catch { dbRootId = null; }
+  try { dbRootId = await resolveDbRoot(); } catch { dbRootId = null; }
   const checks: ModelCheck[] = [];
   for (const [model, group] of groups) {
     const first = group[0].values;
@@ -248,7 +253,7 @@ export async function POST(req: NextRequest) {
 
     const combined = buildDomeggookXls(made.map(m => m.row));
     const combinedRequested = `도매꾹_신규등록_${made.length}개통합_${stamp}.xls`;
-    const dbRootId = await resolveDriveFolderPath([PHOTO_ROOT, DB_ROOT]);
+    const dbRootId = await resolveDbRoot();
     const combinedName = await uploadToFolder(dbRootId, combinedRequested, combined);
 
     // 파일이 저장된 모델의 줄만 '도매꾹 등록완료'로 바꾼다. 바꾸기 직전에 다시 읽어, 그사이 상태가 바뀐 줄은 건드리지 않는다.
