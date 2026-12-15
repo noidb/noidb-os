@@ -3242,6 +3242,16 @@ export default function Home() {
       "· 취소 = 저장 안 함 → 5번 사진 카드에서 '도매꾹썸네일'을 누른 뒤 다시 저장"
     )) {
       setBatchStatus("저장하지 않았습니다. 5번 이미지 칸의 사진 카드에서 '도매꾹썸네일'을 누른 뒤 다시 저장해 주세요. 구글시트와 파일은 아무것도 변경하지 않았습니다.");
+      // 2026-12-15 취소하면 5번 이미지 칸으로 화면을 옮기고 '도매꾹썸네일' 버튼을 잠깐 깜빡여 알려 준다.
+      window.setTimeout(() => {
+        const section = document.getElementById("coupang-images-section");
+        if (!section) return;
+        section.scrollIntoView({ behavior: "smooth", block: "start" });
+        section.classList.remove("domeThumbAttention");
+        void section.offsetWidth;
+        section.classList.add("domeThumbAttention");
+        window.setTimeout(() => section.classList.remove("domeThumbAttention"), 2600);
+      }, 100);
       return;
     }
     setBatchBusy(true);
@@ -4446,7 +4456,7 @@ export default function Home() {
       </section>
 
       {/* 5. 쿠팡 등록 이미지 */}
-      <section className="card full">
+      <section className="card full" id="coupang-images-section" style={{ scrollMarginTop: 16 }}>
         <div className="sectionTitleRow">
           <h2>5. 쿠팡 등록 이미지</h2>
           <div className="sectionTitleActions">
