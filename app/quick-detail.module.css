@@ -107,8 +107,11 @@
 .reviewGrid article{padding-bottom:7px}
 .reviewGrid strong{margin:5px 9px 0}
 .reviewGrid .kindToggle{margin:6px 8px 0}
-.reviewGrid .reviewActions{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:6px;margin:6px 8px 0}
-.reviewGrid .reviewActions button{min-height:32px;padding:0 4px;font-size:11px;font-weight:750;border-radius:7px;white-space:nowrap}
+/* 2026-12-15 버튼 글자가 넘쳐 오른쪽으로 쏠리던 문제: 같은 너비로 나누되 글자보다 좁아지지 않게, 버튼 3개일 때만 글자·여백을 조금 줄인다. */
+.reviewGrid .reviewActions{display:flex;gap:6px;margin:6px 8px 0}
+.reviewGrid .reviewActions button{flex:1 1 0;min-width:max-content;min-height:32px;padding:0 4px;font-size:11px;font-weight:750;border-radius:7px;white-space:nowrap;text-align:center}
+.reviewGrid .reviewActions:has(>button:nth-child(3)){gap:4px}
+.reviewGrid .reviewActions:has(>button:nth-child(3)) button{padding:0 3px;font-size:10.5px;letter-spacing:-.05em}
 .reviewGrid .reviewAnchor{background:#e3ede6;color:#3f574b;border:1px solid #b9cbbc}
 .reviewCost{margin-top:8px;padding:8px 10px}
 
