@@ -16,6 +16,8 @@ export type ExportProduct = {
   extraFields?: Record<string, string>;
   /** 색상옵션 → 쿠팡 '색상계열' 값(상품마다 고친 것). 없으면 색상 이름으로 자동 선택. */
   colorFamilies?: Record<string, string>;
+  /** 2026-12-15 코드표에 없는 색상에 사용자가 정한 영문 약자(색상 이름 → 코드). 서버가 모델SKU를 만들 때 쓴다. */
+  colorCodes?: Record<string, string>;
 };
 
 export type ExportPayload = {

@@ -1,4 +1,5 @@
 import type { CategoryConfig, ProductOptionsConfig } from "./types";
+import { normalizeColorCodeMap } from "../excel/common";
 
 /** 원래 코드에 고정돼 있던 목록. 저장된 설정이 없을 때 그대로 쓴다. */
 export const BUILTIN_CATEGORIES: CategoryConfig[] = [
@@ -71,6 +72,7 @@ export function normalizeProductOptions(raw: unknown): ProductOptionsConfig {
     categories: categories.length ? categories : base.categories,
     genders: Array.isArray(value.genders) && cleanList(value.genders).length ? cleanList(value.genders) : base.genders,
     materials: Array.isArray(value.materials) && cleanList(value.materials).length ? cleanList(value.materials) : base.materials,
+    colorCodes: normalizeColorCodeMap(value.colorCodes),
     updatedAt: value.updatedAt,
   };
 }

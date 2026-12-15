@@ -117,7 +117,7 @@ async function readReadyRows() {
 
 const COLOR_CODES: Record<string, string> = {
   블랙: "BK", 화이트: "WH", 로즈골드: "RG", 골드: "GO", 실버: "SI", 레드: "RD", 핑크: "PK", 블루: "BL", 그린: "GR", 퍼플: "PP",
-  브라운: "BR", 베이지: "BE", 네이비: "NV", 그레이: "GY", 아이보리: "IV", 민트: "MT",
+  브라운: "BR", 베이지: "BE", 네이비: "NV", 그레이: "GY", 아이보리: "IV", 민트: "MT", 옐로우: "YE", 옐로: "YE",
 };
 
 async function checkModels(): Promise<{ checks: ModelCheck[]; skipped: { sku: string; model: string; reason: string }[] }> {

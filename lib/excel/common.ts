@@ -5,8 +5,47 @@ export { formatCoupangOptionName } from "../coupang-option-name";
 export const ALT_TEXT_FOOTER =
   "저희 악세사리는 일반 악세사리에 비해 변색과 알러지가 적고\n심플하면서도 개성있는 감각있는 디자인이 특징입니다.\n아름다운 컬러와 디자인, 가격 또한 훌륭합니다.\n사랑하는 사람에게 선물하세요";
 
-export function colorCode(option: string) {
-  const normalized = option.trim().toLowerCase();
+/**
+ * 2026-12-15 사용자 지침: 파일명·모델SKU에 한글이 들어가면 안 된다.
+ * 코드표에 없는 색상은 이름 앞 글자를 잘라 붙이지 않고(예전: 옐로우→'옐로'), 사용자가 영문 약자를 직접 정한다.
+ * 사용자가 정한 약자(색상 이름 → 코드)는 '상품등록 목록 설정'(서버)에 저장되고, 화면은 setCustomColorCodes로,
+ * 서버는 payload.product.colorCodes로 받는다.
+ */
+export const BUILTIN_COLOR_CODES: Record<string, string> = {
+  BK: "블랙", WH: "화이트", RG: "로즈골드", GO: "골드", SI: "실버", RD: "레드", PK: "핑크", BL: "블루", GR: "그린",
+  PP: "퍼플", BR: "브라운", BE: "베이지", NV: "네이비", GY: "그레이", IV: "아이보리", MT: "민트", YE: "옐로우",
+  // 옛 표기(새로 쓰지 않음): S·SS=실버, SG=골드
+  S: "실버(옛 표기)", SS: "실버(옛 표기)", SG: "골드(옛 표기)",
+};
+
+let customColorCodes: Record<string, string> = {};
+
+/** 색상 이름 비교용: 공백 없애고 소문자 */
+export function colorNameKey(name: string) {
+  return String(name || "").replace(/\s+/g, "").toLowerCase();
+}
+
+export function normalizeColorCodeMap(map: unknown): Record<string, string> {
+  if (!map || typeof map !== "object") return {};
+  const out: Record<string, string> = {};
+  for (const [name, code] of Object.entries(map as Record<string, unknown>)) {
+    const key = colorNameKey(name);
+    const value = String(code ?? "").trim().toUpperCase();
+    if (key && /^[A-Z]{2,3}$/.test(value)) out[key] = value;
+  }
+  return out;
+}
+
+/** 화면에서 사용자가 정한 색상 약자를 등록한다(설정을 읽을 때마다 호출). */
+export function setCustomColorCodes(map: unknown) {
+  customColorCodes = normalizeColorCodeMap(map);
+}
+
+export function getCustomColorCodes() {
+  return { ...customColorCodes };
+}
+
+function builtinColorCode(normalized: string) {
   const codes: string[] = [];
   if (normalized.includes("로즈") || normalized.includes("rose gold") || normalized.includes("rosegold")) codes.push("RG");
   else if (normalized.includes("골드") || normalized.includes("gold")) codes.push("GO");
@@ -15,14 +54,53 @@ export function colorCode(option: string) {
   if ((normalized.includes("블랙") || normalized.includes("black")) && !codes.includes("BK")) codes.push("BK");
   if (codes.length) return codes.join("");
   // 2026-10-23 사용자 지침: 색상 이름은 정해진 영문 코드로 (그 외 색상도 한글 두 글자 대신 코드로)
+  // 2026-12-15 옐로우·옐로·yellow = YE (옐로골드는 위에서 골드 GO)
   const others: [RegExp, string][] = [
     [/레드|빨강|red/, "RD"], [/핑크|pink/, "PK"], [/블루|파랑|blue/, "BL"], [/그린|초록|green/, "GR"],
     [/퍼플|보라|purple/, "PP"], [/브라운|brown/, "BR"], [/베이지|beige/, "BE"], [/네이비|navy/, "NV"],
-    [/그레이|회색|gray|grey/, "GY"], [/아이보리|ivory/, "IV"], [/민트|mint/, "MT"]
+    [/그레이|회색|gray|grey/, "GY"], [/아이보리|ivory/, "IV"], [/민트|mint/, "MT"], [/옐로|노랑|yellow/, "YE"]
   ];
   const other = others.find(([pattern]) => pattern.test(normalized));
-  if (other) return other[1];
-  return normalized.replace(/[^a-z0-9가-힣]/g, "").slice(0, 2).toUpperCase() || "OP";
+  return other ? other[1] : "";
+}
+
+/**
+ * 색상 이름 → 영문 코드. 코드표에도, 사용자가 정한 약자에도 없고 영문·숫자도 아니면 ""(약자를 정해야 함)를 돌려준다.
+ * extra: 이 상품 payload에 실려 온 사용자 약자(서버용).
+ */
+export function colorCode(option: string, extra?: Record<string, string>) {
+  const key = colorNameKey(option);
+  const custom = (extra && normalizeColorCodeMap(extra)[key]) || customColorCodes[key];
+  if (custom) return custom;
+  const normalized = option.trim().toLowerCase();
+  const builtin = builtinColorCode(normalized);
+  if (builtin) return builtin;
+  // 한글 등 영문이 아닌 글자가 섞인 이름은 자르지 않는다(파일명 한글 방지).
+  const ascii = normalized.replace(/[^a-z0-9]/g, "");
+  if (!ascii || /[^\x00-\x7f]/.test(normalized.replace(/\s+/g, ""))) return "";
+  return ascii.slice(0, 2).toUpperCase();
+}
+
+/** 약자가 정해지지 않은 색상 이름 목록(중복 없이) */
+export function missingColorCodes(colorsCsv: string, extra?: Record<string, string>) {
+  return [...new Set(splitList(colorsCsv))].filter(color => !colorCode(color, extra));
+}
+
+export function missingColorCodeMessage(names: string[]) {
+  return `색상 약자가 없습니다: ${names.map(name => `'${name}'`).join(", ")}. 3번 기본정보 색상 칸 아래에서 영문 약자(대문자 2~3자)를 지정해 주세요. 한글은 파일명·모델SKU에 쓸 수 없습니다.`;
+}
+
+/** 사용자가 새 약자를 입력할 때 검사. 문제가 없으면 "" */
+export function colorCodeInputProblem(name: string, code: string, extra?: Record<string, string>) {
+  const value = String(code || "").trim().toUpperCase();
+  if (!/^[A-Z]{2,3}$/.test(value)) return "영문 대문자 2~3자로 입력해 주세요. 예) YE";
+  const builtin = BUILTIN_COLOR_CODES[value];
+  if (builtin) return `'${value}'는 이미 ${builtin} 코드입니다. 다른 약자를 정해 주세요.`;
+  const key = colorNameKey(name);
+  const all = { ...customColorCodes, ...normalizeColorCodeMap(extra || {}) };
+  const usedBy = Object.entries(all).find(([other, otherCode]) => otherCode === value && other !== key);
+  if (usedBy) return `'${value}'는 이미 '${usedBy[0]}' 색상에 쓰고 있습니다. 다른 약자를 정해 주세요.`;
+  return "";
 }
 
 export function ringSizeNumber(size: string) {
@@ -51,9 +129,12 @@ export function splitList(value: string) {
 
 export function buildSkuRows(payload: {
   model: string;
-  product: Pick<ExportPayload["product"], "category" | "colors" | "sizes">;
-}): SkuRow[] {
+  product: Pick<ExportPayload["product"], "category" | "colors" | "sizes"> & { colorCodes?: Record<string, string> };
+}, options: { allowMissingCode?: boolean } = {}): SkuRow[] {
   const { product, model } = payload;
+  // 2026-12-15 코드표에 없는 색상(한글)은 모델SKU·파일명을 만들지 않고 멈춘다. 화면 미리보기만 '??'로 표시한다.
+  const missing = missingColorCodes(product.colors, product.colorCodes);
+  if (missing.length && !options.allowMissingCode) throw new Error(missingColorCodeMessage(missing));
   const colors = [...new Set(splitList(product.colors))];
   const sizes = [...new Set(splitList(product.sizes))];
   // 2026-12-11 사용자 확정: 사이즈 숫자는 사이즈 옵션이 실제로 여러 개일 때만 모델SKU에 붙인다.
@@ -63,7 +144,7 @@ export function buildSkuRows(payload: {
 
   const rows: SkuRow[] = [];
   for (const color of colors) {
-    const code = colorCode(color);
+    const code = colorCode(color, product.colorCodes) || "??";
     if (useSizeCombo && sizes.length) {
       for (let sizeIndex = 0; sizeIndex < sizes.length; sizeIndex++) {
         const size = sizes[sizeIndex];

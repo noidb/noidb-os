@@ -1009,6 +1009,7 @@ function buildDbRowsFromInput_(inputRow) {
   const rows = [];
   colors.forEach(color => {
     const code = colorCode_(color);
+    if (!code) throw new Error(`색상 '${color}'의 영문 약자가 없습니다. 사이트 3번 기본정보에서 약자를 지정해 주세요(한글은 모델SKU에 쓸 수 없음).`);
     const rowSizes = useSize && sizes.length ? sizes : [sizes[0] || 'Free'];
     rowSizes.forEach((size, sizeIndex) => {
       const sku = useSize ? `${model}${code}${sizeCodes[sizeIndex]}` : `${model}${code}`;
@@ -1333,9 +1334,11 @@ function colorCode_(option) {
   if ((value.includes('화이트') || value.includes('white')) && codes.indexOf('WH') < 0) codes.push('WH');
   if ((value.includes('블랙') || value.includes('black')) && codes.indexOf('BK') < 0) codes.push('BK');
   if (codes.length) return codes.join('');
-  const others = [[/레드|빨강|red/, 'RD'], [/핑크|pink/, 'PK'], [/블루|파랑|blue/, 'BL'], [/그린|초록|green/, 'GR'], [/퍼플|보라|purple/, 'PP'], [/브라운|brown/, 'BR'], [/베이지|beige/, 'BE'], [/네이비|navy/, 'NV'], [/그레이|회색|gray|grey/, 'GY']];
+  const others = [[/레드|빨강|red/, 'RD'], [/핑크|pink/, 'PK'], [/블루|파랑|blue/, 'BL'], [/그린|초록|green/, 'GR'], [/퍼플|보라|purple/, 'PP'], [/브라운|brown/, 'BR'], [/베이지|beige/, 'BE'], [/네이비|navy/, 'NV'], [/그레이|회색|gray|grey/, 'GY'], [/아이보리|ivory/, 'IV'], [/민트|mint/, 'MT'], [/옐로|노랑|yellow/, 'YE']];
   for (let i = 0; i < others.length; i++) if (others[i][0].test(value)) return others[i][1];
-  return value.replace(/[^a-z0-9가-힣]/g, '').slice(0, 2).toUpperCase() || 'OP';
+  // 2026-12-15 사용자 지침: 파일명·모델SKU에 한글 금지. 코드표에 없는 한글 색은 글자를 잘라 붙이지 않고 ''(사이트에서 약자를 정해 보냄).
+  if (/[^\x00-\x7f]/.test(value.replace(/\s+/g, ''))) return '';
+  return value.replace(/[^a-z0-9]/g, '').slice(0, 2).toUpperCase();
 }
 
 function sizeOptionCodes_(sizes) {
@@ -2927,7 +2930,9 @@ function reregistrationColorToken_(value) {
     // 2026-10-23 사용자 지침: 색상 이름 ↔ 코드 (사이트 새 SKU 코드와 같음)
     '레드':'RD', 'RED':'RD', 'RD':'RD', '핑크':'PK', 'PINK':'PK', 'PK':'PK', '블루':'BL', 'BLUE':'BL', 'BL':'BL',
     '그린':'GR', 'GREEN':'GR', 'GR':'GR', '퍼플':'PP', 'PURPLE':'PP', 'PP':'PP', '브라운':'BR', 'BROWN':'BR', 'BR':'BR',
-    '베이지':'BE', 'BEIGE':'BE', 'BE':'BE', '네이비':'NV', 'NAVY':'NV', 'NV':'NV', '그레이':'GY', 'GRAY':'GY', 'GREY':'GY', 'GY':'GY' };
+    '베이지':'BE', 'BEIGE':'BE', 'BE':'BE', '네이비':'NV', 'NAVY':'NV', 'NV':'NV', '그레이':'GY', 'GRAY':'GY', 'GREY':'GY', 'GY':'GY',
+    // 2026-12-15 사용자 확정: 옐로우 = YE (옐로골드는 위에서 골드)
+    '옐로우':'YE', '옐로':'YE', 'YELLOW':'YE', 'YE':'YE' };
   // S and SS are not general color aliases. They are checked only in a model SKU below.
   return aliases[text] || 'TEXT:' + text;
 }

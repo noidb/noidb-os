@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { changeProductOptions, readCategoryTemplateInfo, readProductOptions, saveTemplateFile } from "@/lib/product-options/store";
 import { parseCoupangTemplate } from "@/lib/product-options/template-parse";
+import { colorCodeInputProblem, colorNameKey } from "@/lib/excel/common";
 import type { CategoryConfig, OptionListKey, ProductOptionsConfig } from "@/lib/product-options/types";
 
 export const runtime = "nodejs";
@@ -45,6 +46,9 @@ type Body = {
   direction?: number;
   original?: string;
   category?: Partial<CategoryConfig>;
+  /** saveColorCode: 색상 이름·영문 약자 */
+  color?: string;
+  code?: string;
 };
 
 export async function POST(request: NextRequest) {
@@ -116,6 +120,21 @@ export async function POST(request: NextRequest) {
           config.categories = move(config.categories, index, direction);
         }
       });
+      return NextResponse.json({ config }, { headers: NO_STORE });
+    }
+
+    // 2026-12-15 코드표에 없는 색상의 영문 약자를 저장한다(다음부터 다시 묻지 않음, 모든 PC 공통).
+    if (action === "saveColorCode") {
+      const color = clean(body.color, 40);
+      const code = clean(body.code, 3).toUpperCase();
+      if (!color) return fail("색상 이름이 없습니다.");
+      let error = "";
+      const config = await changeProductOptions(config => {
+        error = colorCodeInputProblem(color, code, config.colorCodes || {});
+        if (error) return;
+        config.colorCodes = { ...(config.colorCodes || {}), [colorNameKey(color)]: code };
+      });
+      if (error) return fail(error);
       return NextResponse.json({ config }, { headers: NO_STORE });
     }
 

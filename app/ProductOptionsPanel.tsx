@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { defaultProductOptions, normalizeProductOptions } from "@/lib/product-options/defaults";
 import { guessColorFamily, isColorFamilyHeader } from "@/lib/product-options/color-family";
+import { colorCodeInputProblem } from "@/lib/excel/common";
 import type { CategoryConfig, OptionListKey, ProductOptionsConfig, TemplateField, TemplateInfo } from "@/lib/product-options/types";
 
 const CACHE_KEY = "noidb-product-options";
@@ -531,6 +532,54 @@ export function ColorFamilyFields({ config, category, colors, values, onChange }
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 2026-12-15 코드표에 없는 색상(예: 처음 보는 한글 색)은 파일명·모델SKU에 한글이 붙지 않도록
+ * 사용자가 직접 영문 약자(대문자 2~3자)를 정한다. 한 번 정하면 서버 설정에 저장돼 모든 PC에서 다시 묻지 않는다.
+ */
+export function ColorCodeFields({ missing, config, send }: {
+  missing: string[];
+  config: ProductOptionsConfig;
+  send: (body: unknown) => Promise<unknown>;
+}) {
+  const [inputs, setInputs] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  if (!missing.length) return null;
+  const save = async (color: string) => {
+    const code = String(inputs[color] || "").trim().toUpperCase();
+    const problem = colorCodeInputProblem(color, code, config.colorCodes || {});
+    if (problem) { setErrors(prev => ({ ...prev, [color]: problem })); return; }
+    setBusy(color);
+    try {
+      await send({ action: "saveColorCode", color, code });
+      setErrors(prev => ({ ...prev, [color]: "" }));
+    } catch (error) {
+      setErrors(prev => ({ ...prev, [color]: error instanceof Error ? error.message : "저장하지 못했습니다." }));
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <div className="field fullRowField categoryExtraBox colorCodeAskBox" id="color-code-ask">
+      <span>색상 약자 지정 <small>코드표에 없는 색상입니다. 파일명·모델SKU에 쓸 영문 약자(대문자 2~3자)를 직접 확인하고 입력해 주세요.</small></span>
+      <div className="templateFieldTable compact">
+        {missing.map(color => (
+          <div className="templateFieldRow" key={color}>
+            <div className="templateFieldName"><strong>{color}</strong></div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "6px", alignItems: "center" }}>
+              <input value={inputs[color] || ""} maxLength={3} placeholder="예) YE" autoCapitalize="characters"
+                onChange={e => setInputs(prev => ({ ...prev, [color]: e.target.value.replace(/[^a-zA-Z]/g, "").toUpperCase().slice(0, 3) }))}
+                onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void save(color); } }} />
+              <button type="button" className="softSageButton" disabled={busy === color} onClick={() => void save(color)}>{busy === color ? "저장 중..." : "약자 저장"}</button>
+            </div>
+            {errors[color] && <small className="error" style={{ gridColumn: "1 / -1" }}>{errors[color]}</small>}
+          </div>
+        ))}
       </div>
     </div>
   );

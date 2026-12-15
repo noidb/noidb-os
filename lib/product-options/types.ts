@@ -31,6 +31,8 @@ export type ProductOptionsConfig = {
   categories: CategoryConfig[];
   genders: string[];
   materials: string[];
+  /** 2026-12-15 코드표에 없는 색상에 사용자가 정한 영문 약자(색상 이름(공백 없이 소문자) → 대문자 2~3자). 파일명·모델SKU에 한글이 붙지 않게 한다. */
+  colorCodes?: Record<string, string>;
   updatedAt?: string;
 };
 

@@ -22,7 +22,7 @@ import {
   previewOverstockSheet,
   createLabelBlob,
 } from "@/lib/product-db/files";
-import { buildSkuRows, costWithVat, parseNumber, stripWrappingQuotes } from "@/lib/excel/common";
+import { buildSkuRows, costWithVat, missingColorCodeMessage, missingColorCodes, parseNumber, setCustomColorCodes, stripWrappingQuotes } from "@/lib/excel/common";
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
@@ -41,7 +41,7 @@ import { mergeProductDrafts, readDraftResponse, type ListedProductDraft } from "
 import { ensureNoidbActionSession } from "@/lib/wms/noidb-action-session-client";
 import { submitReview } from "@/lib/review/client";
 import type { ReviewListItem } from "@/lib/review/types";
-import { CategoryExtraFields, CategoryManager, ColorFamilyFields, ManageLink, OptionListManager, OptionSelect, useProductOptions, useTemplateInfo } from "./ProductOptionsPanel";
+import { CategoryExtraFields, CategoryManager, ColorCodeFields, ColorFamilyFields, ManageLink, OptionListManager, OptionSelect, useProductOptions, useTemplateInfo } from "./ProductOptionsPanel";
 import { BUILTIN_CATEGORIES, DEFAULT_GENDERS, DEFAULT_MATERIALS, DEFAULT_SUPPLIER, canonicalSupplierName, categoryLetter, categoryNames } from "@/lib/product-options/defaults";
 import { PRODUCT_INFO_STORAGE_KEY, parseProductInfo, parseProductTitle } from "@/lib/product-info";
 import { extractDimensionFromOcrText, findSizeLineIndex, orderStripsForOcr, parseDimensionLine, pickBestDimension, planOcrStrips, textLikeScore, type DimensionParse } from "@/lib/dimension-ocr";
@@ -1178,16 +1178,22 @@ export default function Home() {
     ? sizeTemplate.info.fields.some(field => (field.header === "사이즈" || field.header === "주얼리 사이즈") && field.required)
     : product.category === "목걸이";
 
+  // 2026-12-15 사용자가 정한 색상 약자(서버 설정). 화면에서 만드는 모델SKU·파일명(lib/excel/common)이 이 값을 쓴다.
+  const userColorCodes = productOptions.config.colorCodes;
+  useMemo(() => setCustomColorCodes(userColorCodes || {}), [userColorCodes]);
   const variantOptions = useMemo(() => {
+    // 코드표에 없는 색상은 옵션 칸은 그대로 보여 주되(사진 유지) 약자를 정하기 전에는 저장·파일 만들기를 막는다.
+    const missingCodes = missingColorCodes(product.colors, userColorCodes);
+    const codeError = missingCodes.length ? missingColorCodeMessage(missingCodes) : "";
     try {
-      const rows: VariantOption[] = buildSkuRows({ model: "", product }).map(row => ({
+      const rows: VariantOption[] = buildSkuRows({ model: "", product: { ...product, colorCodes: userColorCodes } }, { allowMissingCode: true }).map(row => ({
         ...row, key: JSON.stringify([product.category, row.color, row.size]), label: `${row.color} ${row.size}`,
       }));
-      return { rows, error: "" };
+      return { rows, error: "", missingCodes, codeError };
     } catch (error) {
-      return { rows: [] as VariantOption[], error: error instanceof Error ? error.message : "색상과 사이즈를 확인해주세요." };
+      return { rows: [] as VariantOption[], error: error instanceof Error ? error.message : "색상과 사이즈를 확인해주세요.", missingCodes, codeError };
     }
-  }, [product.category, product.colors, product.sizes]);
+  }, [product.category, product.colors, product.sizes, userColorCodes]);
   const variants = variantOptions.rows;
   // 판매중지가 아닌 기존 모델은 일괄 저장 대신 '새 컬러만 추가'로 저장한다(batchSave 참고).
   const colorAddReady = batchMode === "actual" && modelDuplicate && !modelReregisterable && modelExistingSkus.length > 0;
@@ -1244,6 +1250,7 @@ export default function Home() {
     slot?.dataUrl && variants.filter(variant => variant.color === color).length > 1);
   const requireVariantImages = () => {
     if (variantOptions.error) throw new Error(variantOptions.error);
+    if (variantOptions.codeError) throw new Error(variantOptions.codeError);
     if (!variants.length) throw new Error("색상과 사이즈 옵션을 먼저 입력해주세요.");
     const missing = variants.filter(variant => !activeVariantThumbs[variant.key]?.dataUrl);
     if (missing.length) throw new Error(`옵션 사진을 모두 올려주세요: ${missing.map(variant => variant.label).join(", ")}`);
@@ -2621,9 +2628,10 @@ export default function Home() {
 
   const exportPayload = () => {
     if (variantOptions.error) throw new Error(variantOptions.error);
+    if (variantOptions.codeError) throw new Error(variantOptions.codeError);
     return {
     // 2026-12-08 '기존상품 재등록 SKU ID' 기능 삭제: 옛 임시저장에 값이 남아 있어도 보내지 않는다.
-    product: { ...product, replacementSku: "" },
+    product: { ...product, replacementSku: "", colorCodes: userColorCodes || {} },
     model,
     title,
     tags,
@@ -3008,9 +3016,10 @@ export default function Home() {
   // colorAddExisting가 있으면(기존 모델에 컬러만 추가) 이미 등록된 모델SKU는 빼고 새 컬러 옵션만으로 파일·시트 입력을 만든다.
   const buildCollectInput = async (detailOverride?: string, colorAddExisting?: string[]) => {
     const collectVariants = colorAddExisting ? variants.filter(variant => !modelSkuExists(`${model}${variant.sku}`, model, colorAddExisting)) : variants;
+    if (variantOptions.codeError) throw new Error(variantOptions.codeError);
     const collectProduct = colorAddExisting
-      ? { ...product, colors: [...new Set(collectVariants.map(variant => variant.color))].join(",") }
-      : product;
+      ? { ...product, colors: [...new Set(collectVariants.map(variant => variant.color))].join(","), colorCodes: userColorCodes || {} }
+      : { ...product, colorCodes: userColorCodes || {} };
     const thumbs: Record<string, string> = {};
     await Promise.all(collectVariants.map(async variant => {
       const source = activeVariantThumbs[variant.key]?.dataUrl;
@@ -3590,6 +3599,7 @@ export default function Home() {
     try {
       if (colorAddExisting) {
         if (variantOptions.error) throw new Error(variantOptions.error);
+        if (variantOptions.codeError) throw new Error(variantOptions.codeError);
         const newVariants = variants.filter(variant => !modelSkuExists(`${model}${variant.sku}`, model, colorAddExisting));
         if (!newVariants.length) throw new Error("이 모델에 추가할 새 컬러가 없습니다. 색상 칸에 새 컬러를 입력해주세요. 제품DB는 변경하지 않았습니다.");
         const missing = newVariants.filter(variant => !activeVariantThumbs[variant.key]?.dataUrl);
@@ -4299,6 +4309,7 @@ export default function Home() {
                 else { update("searchTags", tagsBackup); setTagsBackup(""); }
               }}>{product.searchTags ? "자동 검색태그 사용" : tagsBackup ? "직접 입력값 복구" : "자동 검색태그 사용 중"}</button>
           </Field>
+          <ColorCodeFields missing={variantOptions.missingCodes} config={productOptions.config} send={productOptions.send} />
           <ColorFamilyFields config={productOptions.config} category={product.category} colors={product.colors}
             values={product.colorFamilies || {}}
             onChange={(color, value) => setProduct(prev => ({ ...prev, colorFamilies: { ...(prev.colorFamilies || {}), [color]: value } }))} />
@@ -4533,6 +4544,7 @@ export default function Home() {
         </div>
 
         {variantOptions.error && <p className="error">{variantOptions.error} 색상에는 블랙,화이트처럼 색상만, 사이즈에는 S,M처럼 사이즈만 입력해주세요.</p>}
+        {!variantOptions.error && variantOptions.codeError && <p className="error">{variantOptions.codeError}</p>}
         {!!legacyColorThumbs.length && <div>
           <p className="note">이전에 저장한 색상 사진입니다. 사용할 옵션 칸으로 직접 끌어놓으세요.</p>
           <div className="uploadPool">{legacyColorThumbs.map(([color, slot]) => <div className="uploadPoolItem" key={color} draggable
