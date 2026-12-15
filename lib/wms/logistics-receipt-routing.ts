@@ -62,6 +62,11 @@ function makeRun(line: LogisticsReceiptBoardLine, decision: LogisticsReceiptDeci
   };
 }
 
+/** 2026-12-15: 쉽먼트가 마감됐는데 입고 수량이 0으로 찍혀 '확인 필요'로 멈춘 미납 줄(공급상태는 정상). */
+export const ZERO_RECEIVED_REVIEW_PREFIX = "마감 기록의 입고 수량이 0건";
+export const isZeroReceivedReview = (line: { state?: string; reviewReason?: string }) =>
+  line.state === "review" && (line.reviewReason || "").startsWith(ZERO_RECEIVED_REVIEW_PREFIX);
+
 /** Pure reservation; retries keep the exact same source and cannot change destination. */
 export function reserveLogisticsReceiptRoute(workspace: WeeklyWorkspace, targets: LogisticsReceiptTarget[], input: RouteLogisticsReceiptInput,
   initial: LogisticsAsideBaseline = baseline, at = new Date().toISOString()) {
@@ -80,7 +85,8 @@ export function reserveLogisticsReceiptRoute(workspace: WeeklyWorkspace, targets
       return Boolean(run && !run.couponUploadedAt && !run.completedAt && run.snapshot.couponItems.some(item => item.skuId === line.skuId));
     });
     if (other && !input.allowQueuedSameSku) throw new Error("이 SKU는 이미 쿠폰·광고 검토 목록에 있습니다.");
-  } else if (line.kind !== "shortage" || line.state !== "ready" || !line.remainingQuantity || line.remainingQuantity <= 0) {
+  } else if (line.kind !== "shortage" || !(line.state === "ready" || (input.decision === "reorder" && isZeroReceivedReview(line))) || !line.remainingQuantity || line.remainingQuantity <= 0) {
+    // 2026-12-15: '마감 기록의 입고 수량이 0건' 줄은 사용자가 화면에서 직접 '재발주요청'을 누른 경우에만 재발주요청으로 보낼 수 있다.
     throw new Error("확정된 미납수량이 있는 상품만 분류할 수 있습니다.");
   }
   const existing = workspace.logisticsReceiptRoutes?.[input.lineKey];

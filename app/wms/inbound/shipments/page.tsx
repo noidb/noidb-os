@@ -870,6 +870,37 @@ export default function ShipmentReceiptsPage() {
       });
     }
   }
+  /** 2026-12-15: '마감 기록 입고 0건' 줄 하나를 재발주요청 목록에 넣는다. 파일은 아래 '재발주요청' 작업에서 다른 줄과 함께 만든다. */
+  async function reorderZeroReceived(line: LogisticsReceiptBoardLine) {
+    if (fixture || !payload) return;
+    if (!window.confirm(`SKU ${line.skuId}는 쿠팡 마감 기록에 입고 0건이고, 입고상세내역에도 입고가 없어요.\n미납 ${line.remainingQuantity ?? 0}개를 재발주요청 목록에 넣을까요?`)) return;
+    setError("");
+    setRoutingKeys((current) => ({ ...current, [line.lineKey]: true }));
+    try {
+      const response = await fetch("/api/wms/logistics/receipts/route-item", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lineKey: line.lineKey, decision: "reorder", expectedCollectedAt: payload.collectedAt || payload.board.collectedAt }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || "재발주요청 목록에 넣지 못했습니다.");
+      const route = (data.route || { decision: "reorder", runId: "", at: new Date().toISOString(), completed: true, quantity: line.remainingQuantity ?? 0, sourceFingerprint: "" }) as LogisticsReceiptBoardLine["route"];
+      setPayload((current) => current && {
+        ...current,
+        board: { ...current.board, lines: current.board.lines.map((item) => item.lineKey === line.lineKey ? { ...item, state: "routed", route, reviewReason: "후속 처리 중" } : item) },
+      });
+      followUpStale.current = true;
+      setMessage(`SKU ${line.skuId} · 재발주요청 목록에 넣었습니다. '재발주요청' 파일을 만들 때 함께 들어갑니다.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "재발주요청 목록에 넣지 못했습니다.");
+    } finally {
+      setRoutingKeys((current) => {
+        const next = { ...current };
+        delete next[line.lineKey];
+        return next;
+      });
+    }
+  }
   async function toggleReorderExclusion(line: LogisticsReceiptBoardLine, action: "exclude" | "undo") {
     if (fixture || !payload) return;
     setError("");
@@ -1020,6 +1051,9 @@ export default function ShipmentReceiptsPage() {
   const isSupplyReview = (line: LogisticsReceiptBoardLine) =>
     line.state === "review" && (line.reviewReason || "").startsWith("공급상태");
   const covered = payload?.coveredByVendorOrder || {};
+  // 2026-12-15: 쉽먼트 마감 기록에 입고 0건으로 찍혀 '확인 필요'로 멈춘 미납 줄(서버 logistics-receipts.ts 문구와 같게)
+  const isZeroReceivedLine = (line: LogisticsReceiptBoardLine) =>
+    line.state === "review" && (line.reviewReason || "").startsWith("마감 기록의 입고 수량이 0건");
   const supplyDecided = (line: LogisticsReceiptBoardLine) =>
     (isSupplyReview(line) && Boolean(supplyChecks[line.skuId])) || Boolean(covered[line.lineKey]);
   const shortageLines = lines.filter(
@@ -1283,6 +1317,21 @@ export default function ShipmentReceiptsPage() {
                 {/* 2026-10-21: 거래처에 발주했지만 최종 단종 답변을 받아 단종 처리한 줄 등 — 이 목록에서만 뺀다(거래처 발주 기록은 그대로). */}
                 <button className={`softBeigeButton ${styles.decisionButton}`} disabled={busyLine} onClick={() => { if (window.confirm(`SKU ${line.skuId}를 이 목록에서 삭제할까요? 거래처 발주 기록은 그대로 남고, '모든 쉽먼트 미납 전체'에서 되돌릴 수 있어요.`)) void toggleReorderExclusion(line, "exclude"); }}>
                   삭제
+                </button>
+              </div>
+            </div>
+          );
+          // 2026-12-15 사용자 요청: '마감 기록의 입고 수량이 0건' 줄도 바로 재발주요청·제외를 고를 수 있게 한다.
+          // (입고상세내역 엑셀로 입고가 확인되면 이 줄은 자동으로 빠지므로, 남아 있으면 진짜 미입고일 가능성이 크다)
+          if (!line.route && !covered[line.lineKey] && isZeroReceivedLine(line)) return (
+            <div className={styles.decisionRow}>
+              <span className={styles.meta} style={{ gridColumn: "span 2", textAlign: "center" }}>마감 기록 입고 0건 · 입고상세내역에도 입고 없음</span>
+              <div style={{ gridColumn: "span 2", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                <button className={`softSageButton ${styles.decisionButton}`} disabled={Boolean(busyLine)} onClick={() => void reorderZeroReceived(line)}>
+                  재발주요청
+                </button>
+                <button className={`softBeigeButton ${styles.decisionButton}`} disabled={Boolean(busyLine)} onClick={() => void toggleReorderExclusion(line, "exclude")}>
+                  제외
                 </button>
               </div>
             </div>
@@ -2392,7 +2441,7 @@ export default function ShipmentReceiptsPage() {
                   <tbody>
                     {allMissLines.map((line) => {
                       const status = missStatusOf(line);
-                      const canExclude = !line.route && !covered[line.lineKey] && line.state === "ready" && (line.remainingQuantity ?? 0) > 0;
+                      const canExclude = !line.route && !covered[line.lineKey] && (line.state === "ready" || isZeroReceivedLine(line)) && (line.remainingQuantity ?? 0) > 0;
                       return (
                         <tr key={`all-${line.lineKey}`} style={status === "처리 전" ? undefined : { opacity: 0.72 }}>
                           <td className={styles.shipInfo}>{shipInfo(line.shipmentNumber, line.purchaseOrderNumber, line.target.expectedDate)}</td>
