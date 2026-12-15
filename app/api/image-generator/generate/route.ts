@@ -185,7 +185,10 @@ The single input image is the exact photograph to edit. The output must contain 
       : `body pose lock: keep exactly the head orientation, neck tilt, shoulder angle and gaze direction of the input${headPose ? ` (${headPose})` : ""}, and keep the same collar or neckline opening shape and the same left-right asymmetry as the input; never turn the body or head toward the camera`;
     // 2026-12-14 원본 머리색의 반대로: 검정·진갈색이면 연갈색, 밝은 색이면 검정(원본 모델과 확실히 달라 보이게). 읽기 실패 시 기존 방식.
     const originalHair = String(body.originalHair || "");
-    const hairLine = originalHair === "dark"
+    // 2026-12-15 '기준' 착용컷(두 번째 사진)이 있으면 머리색은 원본의 반대가 아니라 기준 사진과 똑같이 한다.
+    const hairLine = hasLookReference
+      ? "hair color: IDENTICAL to the hair color of the person in the SECOND input image (same shade and tone); ignore any other hair color rule"
+      : originalHair === "dark"
       ? "hair color: a DARK CHOCOLATE BROWN, only slightly lighter than black: clearly brown rather than black, but deep and dark, never light, honey, ash, caramel or golden brown; the same shade on every photo of this set"
       : originalHair === "light"
         ? "hair color: natural BLACK (deep soft black), clearly darker than the input photo's light hair, the same shade on every photo of this set"
@@ -210,7 +213,10 @@ The single input image is the exact photograph to edit. The output must contain 
     const hairstyleLine = hasLookReference
       ? `hairstyle design: IDENTICAL to the SECOND input image (same length, parting side, fringe shape, texture and volume), adapted naturally to the head angle of the first image, never covering the jewelry; ${earProduct ? "tuck the hair behind the ear on any side where an earring is worn so the ear and the earring are fully visible. " : "do not move hair or change anything to expose the ears; the product stays exactly as it is. "}The hairstyle of the first input image must NOT be kept. Never add hair that is not there: no ponytails, buns, bangs or strands falling on the neck, shoulders or ears unless they exist in the SECOND image`
       : `hairstyle design: restyle ONLY the hair that already exists in the input, within the same head position and never covering the jewelry, into this clearly different style: ${look?.hairstyle || "a different parting side, fringe shape, texture and volume"}. Keep the same hair length and roughly the same amount of hair: short hair stays short, long hair stays long. ${earProduct ? "Tuck the hair behind the ear on any side where an earring is worn so the ear and the earring are fully visible and never covered by hair. " : "Never move the product or reshape it to expose the ears. "}Never add hair that is not there: no longer hair, extensions, ponytails, buns, bangs or strands falling on the neck, shoulders or ears`;
-    const backgroundLine = isClean
+    // 2026-12-15 '기준' 착용컷이 있으면 배경도 그 사진과 같게 한다(분위기 선택보다 우선). 기준이 없으면 예전 그대로.
+    const backgroundLine = hasLookReference
+      ? "background: IDENTICAL to the background of the SECOND input image: the same wall or backdrop color, the same tone and brightness, the same lighting direction and softness and the same kind of setting, as if both photos were taken in the same studio on the same day. This overrides the visual direction, the background palette and every other background rule. Never keep the background of the FIRST input image (its room, shop, clothes racks, mirror frame, wall or floor) and never invent a different wall color"
+      : isClean
       ? "background color: bright pure white (#FFFFFF), clean and even, with no beige, pink, cream or gray tint. Only if the white clothing and the white background would be hard to tell apart, change the background alone to a very light, bright beige or light gray so the garment edge stays readable; the skin must still look bright and neutral, never darkened by that background"
       : look?.background ? `background color: exactly ${look.background}, keeping the same soft studio feel and depth` : "background color: a clearly different background color and tone, keeping the same soft studio feel and depth";
     const lookNote = look
@@ -227,7 +233,7 @@ This is a WEAR SHOT. COMPOSITION LOCK (second only to the product rule, and it o
 - ${hairstyleLine};
 - ${clothingFinal};
 - ${backgroundLine}.
-${isClean
+${hasLookReference ? "Hair color and background follow the SECOND input image exactly, even where the color rules below say otherwise.\n" : ""}${isClean
   ? outfitNote && !hasLookReference
     ? "Overall brightness: the whole photo must look bright, airy and clean like a white-background jewelry shop photo; exposure and white balance neutral, with a bright white background. The clothing color and design follow the user's request above, even if it is dark; never use dark or vivid backgrounds."
     : "Overall brightness: the whole photo must look bright, airy and clean like a white-background jewelry shop photo; exposure and white balance neutral, no warm, pink or beige color cast over the skin or background. Never use dark, deep, saturated, vivid or strongly colored clothing or backgrounds, and never black, brown, camel, navy, blue, red or pink."
