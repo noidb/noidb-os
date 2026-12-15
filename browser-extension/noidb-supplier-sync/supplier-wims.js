@@ -250,29 +250,53 @@
     await setPageSizeTo100(totalCount);
     const pageSize = readPageSize().value;
     const pageCount = core.expectedPageCount(totalCount, pageSize);
-    const pages = [];
+    let pages = [];
     let headers = null;
     let previousFingerprint = "";
+    let validation = null;
+    // 2026-12-15: WIMS는 등록 시각이 같은 줄(한 모델의 여러 옵션)끼리 순서가 조회할 때마다 바뀐다.
+    // 페이지 경계가 그 묶음에 걸리면 한 줄은 두 페이지에 다 나오고 다른 한 줄은 빠진다(133건일 때 실제로 발생).
+    // → 전체 페이지를 최대 5번 다시 읽어, 서로 다른 줄을 모아 총건수와 정확히 같아지면 그 결과를 쓴다.
+    const MAX_PASSES = 5;
+    const distinctRows = new Map();
+    const rowKey = row => row.map(core.normalizeCell).join("\u001f");
 
-    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-      const expectedRowCount = core.expectedRowsForPage(totalCount, pageSize, pageNumber);
-      updateProgress(`WIMS 수집 ${pageNumber}/${pageCount} · ${pages.reduce((sum, page) => sum + page.rows.length, 0)}/${totalCount}건`);
-      const table = await openPage(pageNumber, expectedRowCount, previousFingerprint);
-      if (!headers) headers = table.headers;
-      else if (headers.length !== table.headers.length || headers.some((header, index) => header !== table.headers[index])) {
-        throw new Error(`${pageNumber}페이지의 WIMS 컬럼 구성이 앞 페이지와 달라 전송을 중단했습니다.`);
+    for (let pass = 1; pass <= MAX_PASSES; pass += 1) {
+      pages = [];
+      for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+        const expectedRowCount = core.expectedRowsForPage(totalCount, pageSize, pageNumber);
+        const passNote = pass > 1 ? ` · 다시 읽기 ${pass}/${MAX_PASSES}` : "";
+        updateProgress(`WIMS 수집 ${pageNumber}/${pageCount} · ${pages.reduce((sum, page) => sum + page.rows.length, 0)}/${totalCount}건${passNote}`);
+        if (!previousFingerprint) { try { previousFingerprint = readTable().fingerprint; } catch {} }
+        const table = await openPage(pageNumber, expectedRowCount, previousFingerprint);
+        if (!headers) headers = table.headers;
+        else if (headers.length !== table.headers.length || headers.some((header, index) => header !== table.headers[index])) {
+          throw new Error(`${pageNumber}페이지의 WIMS 컬럼 구성이 앞 페이지와 달라 전송을 중단했습니다.`);
+        }
+        pages.push({ pageNumber, rows: table.rows });
+        table.rows.forEach(row => { const key = rowKey(row); if (!distinctRows.has(key)) distinctRows.set(key, row); });
+        previousFingerprint = table.fingerprint;
       }
-      pages.push({ pageNumber, rows: table.rows });
-      previousFingerprint = table.fingerprint;
-    }
 
-    const finalTotalCount = readTotalCount().totalCount;
-    if (finalTotalCount !== totalCount) {
-      throw new Error(`수집 중 WIMS 검색 결과가 ${totalCount}건에서 ${finalTotalCount}건으로 바뀌어 전송을 중단했습니다.`);
-    }
+      const finalTotalCount = readTotalCount().totalCount;
+      if (finalTotalCount !== totalCount) {
+        throw new Error(`수집 중 WIMS 검색 결과가 ${totalCount}건에서 ${finalTotalCount}건으로 바뀌어 전송을 중단했습니다.`);
+      }
 
-    const validation = core.validateCapture({ totalCount, pageSize, columnCount: headers.length, pages });
-    if (!validation.complete) throw new Error(`WIMS 전체 수집 검증 실패: ${validation.errors.join(" ")}`);
+      validation = core.validateCapture({ totalCount, pageSize, columnCount: headers.length, pages });
+      if (validation.complete) break;
+      if (distinctRows.size === totalCount) {
+        // 여러 번 읽어 모은 서로 다른 줄이 총건수와 정확히 같다 → 빠진 줄 없이 다 모였다.
+        const merged = Array.from(distinctRows.values());
+        pages = Array.from({ length: pageCount }, (_, index) => ({ pageNumber: index + 1, rows: merged.slice(index * pageSize, (index + 1) * pageSize) }));
+        validation = core.validateCapture({ totalCount, pageSize, columnCount: headers.length, pages });
+        if (validation.complete) break;
+      }
+      if (distinctRows.size > totalCount) break; // 줄 내용이 읽는 중에 바뀜 → 아래에서 실패로 알린다
+    }
+    if (!validation || !validation.complete) {
+      throw new Error(`WIMS 전체 수집 검증 실패: ${(validation ? validation.errors : []).join(" ")} (${MAX_PASSES}번 다시 읽어도 맞지 않았습니다)`);
+    }
     const completedAt = new Date().toISOString();
     return {
       captureMode: core.CAPTURE_MODE,
