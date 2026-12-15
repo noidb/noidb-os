@@ -156,3 +156,5 @@
 /* 2026-12-14 컬러·의상 칩 글자 통일(12px·700), '제품 컬러'·'의상' 소제목은 세이지 막대로 눈에 띄게. */
 .quickSteps .colorPick button,.quickSteps .colorPick>div.outfitChoices>button{font-family:inherit;font-size:12px;font-weight:700;letter-spacing:-.03em}
 .quickSteps .colorPick>strong{display:block;font-size:14px;font-weight:800;color:#3f4943;border-left:3px solid #60766a;padding-left:7px;line-height:1.2}
+/* 2026-12-15 '제품 컬러'·'의상' 소제목 위아래가 답답해서 여백을 조금 늘림: 소제목 위 8→14px, 소제목~칩 4→8px(PC 다른 모양은 그대로). */
+.quickSteps .colorPick{margin-top:14px;gap:8px}

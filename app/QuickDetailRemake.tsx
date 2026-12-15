@@ -1161,7 +1161,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           </div>
           <input type="text" value={outfitNote} maxLength={200} disabled={busy} placeholder="옷 추가 요청 (예: 흰색 롱코트에 베이지 터틀넥) · 200자까지" aria-label="의상 추가 요청"
             onChange={event => { setOutfitNote(event.target.value); invalidateResult(); }}
-            style={{ marginTop: 4, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
+            style={{ marginTop: 0, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
         </div>
       </article>
       <article>
