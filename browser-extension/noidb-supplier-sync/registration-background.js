@@ -33,13 +33,18 @@ function regWaitTab(tabId, timeout = 60000) {
     chrome.tabs.get(tabId).then(tab => { if (tab.status === "complete") done(true); }).catch(() => done(false));
   });
 }
+// 1.4.18: 화면이 답하지 않은 이유(창이 닫힘·새로고침됨·화면 스크립트 오류)를 기록에 남긴다.
+let regLastAskError = "";
 async function regAsk(tabId, message, tries = 40) {
   for (let i = 0; i < tries; i++) {
-    try { const r = await chrome.tabs.sendMessage(tabId, message); if (r) return r; } catch { /* 아직 준비 안 됨 */ }
+    try { const r = await chrome.tabs.sendMessage(tabId, message); if (r) return r; regLastAskError = "빈 답"; } catch (e) { regLastAskError = String(e?.message || e).slice(0, 80); }
     await regSleep(500);
   }
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  regLastAskError = `${regLastAskError}${tab ? `, 창 주소 ${String(tab.url || "").replace("https://supplier.coupang.com", "").slice(0, 40)}${tab.status === "loading" ? " 새로고침 중" : ""}` : ", 쿠팡 창 닫힘"}`;
   return null;
 }
+const regNoAnswer = () => `응답 없음: ${regLastAskError}`;
 // 항상 '새 창'으로 연다(사용자 확인: 기존 창에 탭으로 열면 견적서를 올려도 공문 항목이 안 생기고, 새 창일 때는 생겼음).
 // 남아 있는 대량등록 탭은 닫고 시작한다.
 async function regOpenTab() {
@@ -158,13 +163,24 @@ async function regRun(request, requesterTabId) {
           already = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 10000 }, 3))?.shown;
           if (!already) {
             const dq = await regAsk(tabId, { type: "NOIDB_REG_DROP_COPY", index: qIndex }, 3);
-            log.push(`견적서 자동: 공문 항목 없음 → 끌어놓기로 다시 넣음(${dq?.ok ? "됨" : dq?.error || "응답 없음"})`);
+            log.push(`견적서 자동: 공문 항목 없음 → 끌어놓기로 다시 넣음(${dq?.ok ? "됨" : dq?.error || regNoAnswer()})`);
             already = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 10000 }, 3))?.shown;
+          }
+          // 1.4.17: 그래도 안 되면 칸을 비우고(⊗) 2초 쉰 뒤 같은 복사본을 다시 넣는다. 최대 2번, 매번 20초 기다림.
+          for (let round = 1; !already && round <= 2; round++) {
+            const cl = await regAsk(tabId, { type: "NOIDB_REG_CLEAR_QUOTE_SLOT", index: qIndex, name: c.quote[0] }, 3);
+            await regSleep(2000);
+            await regFocus(tabId);
+            const fresh = await regAsk(tabId, { type: "NOIDB_REG_MAP" }, 3);
+            const idx = fresh?.ok ? fresh.indexes.quote : qIndex;
+            const pc = await regAsk(tabId, { type: "NOIDB_REG_PUT_COPY", index: idx }, 3);
+            log.push(`견적서 자동 ${round + 1}차: 칸 비움(${cl?.how || regNoAnswer()}) → 다시 넣음(${pc?.ok ? "됨" : pc?.error || regNoAnswer()})`);
+            already = (await regAsk(tabId, { type: "NOIDB_REG_QUOTE_ITEMS", limitMs: 20000 }, 3))?.shown;
           }
           if (already) log.push("견적서 자동 성공(카테고리별 공문·서류 항목 생김)");
           else {
             const cl = await regAsk(tabId, { type: "NOIDB_REG_CLEAR_QUOTE_SLOT", index: qIndex, name: c.quote[0] }, 3);
-            log.push(`견적서 자동 실패 → 칸 비우기: ${cl?.how || "응답 없음"}`);
+            log.push(`견적서 자동 실패 → 칸 비우기: ${cl?.how || regNoAnswer()}`);
             await regSleep(1000);
           }
         }

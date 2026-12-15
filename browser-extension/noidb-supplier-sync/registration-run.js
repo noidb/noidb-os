@@ -317,6 +317,16 @@
     target.dispatchEvent(new Event("change", { bubbles: true }));
     return { ok: true, count: dt.files.length, kb: Math.round(bytes / 1024) };
   }
+  // 1.4.17: 칸을 비운 뒤 같은 메모리 복사본을 칸에 다시 넣는다(쿠팡이 첫 견적서를 무시해도 지우고 다시 넣으면 받아들였음).
+  function putCopy(index) {
+    const target = document.querySelectorAll('input[type="file"]')[index];
+    if (!lastCopy) return { ok: false, error: "복사본 없음" };
+    if (!target) return { ok: false, error: "쿠팡 업로드 칸을 못 찾음" };
+    target.files = lastCopy.files;
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+    target.dispatchEvent(new Event("change", { bubbles: true }));
+    return { ok: true };
+  }
   function dropCopy(index) {
     if (!lastCopy) return { ok: false, error: "복사본 없음" };
     const p = dropzonePoint(index);
@@ -358,11 +368,14 @@
   }
   // 체크 단계는 화면 쪽에서 혼자 진행하고, 확장은 진행 상황만 묻는다(오래 기다리는 한 번의 대화는 크롬이 끊었음).
   let prepJob = null;
+  // 1.4.18: 화면 쪽 오류가 나도 '응답 없음' 대신 오류 내용을 돌려준다.
+  const safe = fn => { try { return fn(); } catch (e) { return { ok: false, error: `화면 오류: ${String(e?.message || e).slice(0, 80)}`, how: `화면 오류: ${String(e?.message || e).slice(0, 80)}` }; } };
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message?.type === "NOIDB_REG_CLEAR_QUOTE_SLOT") { sendResponse(clearQuoteSlot(Number(message.index), String(message.name || ""))); return false; }
+    if (message?.type === "NOIDB_REG_CLEAR_QUOTE_SLOT") { sendResponse(safe(() => clearQuoteSlot(Number(message.index), String(message.name || "")))); return false; }
     if (message?.type === "NOIDB_REG_SCRATCH") { sendResponse(makeScratch()); return false; }
     if (message?.type === "NOIDB_REG_COPY_FILES") { copyFiles(Number(message.index)).then(sendResponse).catch(e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
-    if (message?.type === "NOIDB_REG_DROP_COPY") { sendResponse(dropCopy(Number(message.index))); return false; }
+    if (message?.type === "NOIDB_REG_PUT_COPY") { sendResponse(safe(() => putCopy(Number(message.index)))); return false; }
+    if (message?.type === "NOIDB_REG_DROP_COPY") { sendResponse(safe(() => dropCopy(Number(message.index)))); return false; }
     if (message?.type === "NOIDB_REG_GUIDE") { showGuide(String(message.text || "")); sendResponse({ ok: true }); return false; }
     if (message?.type === "NOIDB_REG_PREPARE_START") {
       if (!prepJob || prepJob.done) {
