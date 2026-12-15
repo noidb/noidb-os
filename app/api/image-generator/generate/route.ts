@@ -48,31 +48,32 @@ async function describeLookReference(dataUrl: string, apiKey: string): Promise<{
   }
 }
 
-async function describeWearPose(dataUrl: string, apiKey: string): Promise<{ faceVisible: boolean | null; pose: string; hair: "dark" | "light" | null }> {
+async function describeWearPose(dataUrl: string, apiKey: string): Promise<{ faceVisible: boolean | null; pose: string; hair: "dark" | "light" | null; fullBody: boolean }> {
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "gpt-4.1-mini",
-        max_output_tokens: 180,
+        max_output_tokens: 200,
         input: [{ role: "user", content: [
-          { type: "input_text", text: "Look at this photo. Line 1: write exactly FACE: yes if the person's face (eyes, nose and mouth) is visible in the frame, otherwise write exactly FACE: no. Line 2: write exactly HAIR: dark if the person's hair is black or dark brown, HAIR: light if it is light brown, blonde or another light color, or HAIR: none if no hair is visible. Line 3: in at most two short English sentences, describe the body pose that must be preserved: which way the head or neck is turned or tilted (say viewer's left or right and roughly how many degrees away from facing the camera straight on), the angle and tilt of the shoulders and collarbones, whether the collar or neckline opening is symmetric or shifted to one side, and where the hair falls if it is visible. No other details." },
+          { type: "input_text", text: "Look at this photo. Line 1: write exactly FACE: yes if the person's face (eyes, nose and mouth) is visible in the frame, otherwise write exactly FACE: no. Line 2: write exactly HAIR: dark if the person's hair is black or dark brown, HAIR: light if it is light brown, blonde or another light color, or HAIR: none if no hair is visible. Line 3: write exactly BODY: full if the photo shows the body down to the knees, the skirt or coat hem, or the feet, otherwise BODY: upper. Line 4: in at most two short English sentences, describe the body pose that must be preserved: which way the head or neck is turned or tilted (say viewer's left or right and roughly how many degrees away from facing the camera straight on), the angle and tilt of the shoulders and collarbones, whether the collar or neckline opening is symmetric or shifted to one side, and where the hair falls if it is visible. No other details." },
           { type: "input_image", image_url: dataUrl, detail: "low" },
         ] }],
       }),
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) return { faceVisible: null, pose: "", hair: null };
+    if (!response.ok) return { faceVisible: null, pose: "", hair: null, fullBody: false };
     const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
     const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n").trim() || "";
     const face = text.match(/FACE:\s*(yes|no)/i);
     const hairMatch = text.match(/HAIR:\s*(dark|light|none)/i);
     const hair = hairMatch && hairMatch[1].toLowerCase() !== "none" ? hairMatch[1].toLowerCase() as "dark" | "light" : null;
-    const pose = text.replace(/FACE:\s*(yes|no)/i, "").replace(/HAIR:\s*(dark|light|none)/i, "").replace(/[`"\n\r]+/g, " ").trim().slice(0, 400);
-    return { faceVisible: face ? face[1].toLowerCase() === "yes" : null, pose, hair };
+    const fullBody = /BODY:\s*full/i.test(text);
+    const pose = text.replace(/FACE:\s*(yes|no)/i, "").replace(/HAIR:\s*(dark|light|none)/i, "").replace(/BODY:\s*(full|upper)/i, "").replace(/[`"\n\r]+/g, " ").trim().slice(0, 400);
+    return { faceVisible: face ? face[1].toLowerCase() === "yes" : null, pose, hair, fullBody };
   } catch {
-    return { faceVisible: null, pose: "", hair: null };
+    return { faceVisible: null, pose: "", hair: null, fullBody: false };
   }
 }
 
@@ -109,7 +110,7 @@ async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey:
         model: "gpt-4.1-mini",
         max_output_tokens: 60,
         input: [{ role: "user", content: [
-          { type: "input_text", text: `Image 1 is the ORIGINAL product photo and image 2 is its AI-edited version. Answer exactly three lines. Line 1: WATERMARK: yes if image 2 still shows any visible trace of an overlaid watermark, including very faint, low-contrast, semi-transparent ghost letters or shapes (for example a large faint 'NOID-B', 'O-B', 'N' or 'D' across the middle of the product or fabric), lighter or darker letter-shaped patches, shop name or logo text that is not physically part of the product. Look carefully at the center of the product and at plain fabric areas. Otherwise WATERMARK: no. ${expectedColor ? `Line 2: only the ${target} in image 2 was intentionally recolored to ${expectedColor}. PRODUCT: changed if its shape, edge line, size, texture, pattern or design clearly differs from image 1, or if its main color is NOT ${expectedColor} (for example far too dark or nearly black), or if any OTHER worn item that is not the ${target} (such as a hat, scarf or bag) changed color; otherwise PRODUCT: same. ` : `Line 2: PRODUCT: changed if the product itself (hat, jewelry or other item for sale) clearly differs in shape, brim or edge line, size, color (for example orange turned beige or brown, or a clearly paler or different hue), pattern or design between image 1 and image 2, otherwise PRODUCT: same. `}Ignore differences in the model's face, hair, clothing and background.${wear ? " Line 3: POSE: changed if the person in image 2 clearly differs from image 1 in head orientation (for example frontal turned to a side, or side turned to frontal), gaze direction (looking at the camera versus looking away), camera distance or zoom, or where the photo crops the head and body (for example the top of the head is cut off in image 1 but fully visible in image 2), otherwise POSE: same. Ignore face identity, hair color, clothing and background." : " Line 3: POSE: changed if image 2 shows the product at a clearly different zoom or crop than image 1: for example image 1 is a close-up or detail shot showing only part of the product (texture, a held edge) and image 2 shows the whole product, or parts of the product that were outside the frame in image 1 are now visible; otherwise POSE: same. Ignore background, props and lighting changes."}` },
+          { type: "input_text", text: `Image 1 is the ORIGINAL product photo and image 2 is its AI-edited version. Answer exactly three lines. Line 1: WATERMARK: yes if image 2 still shows any visible trace of an overlaid watermark, including very faint, low-contrast, semi-transparent ghost letters or shapes (for example a large faint 'NOID-B', 'O-B', 'N' or 'D' across the middle of the product or fabric), lighter or darker letter-shaped patches, shop name or logo text that is not physically part of the product. Look carefully at the center of the product and at plain fabric areas. Otherwise WATERMARK: no. ${expectedColor ? `Line 2: only the ${target} in image 2 was intentionally recolored to ${expectedColor}. PRODUCT: changed if its shape, edge line, size, texture, pattern or design clearly differs from image 1, or if its main color is NOT ${expectedColor} (for example far too dark or nearly black), or if any OTHER worn item that is not the ${target} (such as a hat, scarf or bag) changed color; otherwise PRODUCT: same. ` : `Line 2: PRODUCT: changed if the product itself (hat, jewelry or other item for sale) clearly differs in shape, brim or edge line, size, color (for example orange turned beige or brown, or a clearly paler or different hue), pattern or design between image 1 and image 2, otherwise PRODUCT: same. `}Ignore differences in the model's face, hair, clothing and background.${wear ? " Line 3: POSE: changed if the person in image 2 clearly differs from image 1 in head orientation (for example frontal turned to a side, or side turned to frontal), gaze direction (looking at the camera versus looking away), camera distance or zoom, or where the photo crops the head and body (for example the top of the head is cut off in image 1 but fully visible in image 2, or image 1 is a full-body photo showing the body down to the knees, hem or feet but image 2 shows only the upper body cut at the waist or chest), otherwise POSE: same. Ignore face identity, hair color, clothing and background." : " Line 3: POSE: changed if image 2 shows the product at a clearly different zoom or crop than image 1: for example image 1 is a close-up or detail shot showing only part of the product (texture, a held edge) and image 2 shows the whole product, or parts of the product that were outside the frame in image 1 are now visible; otherwise POSE: same. Ignore background, props and lighting changes."}` },
           { type: "input_image", image_url: originalUrl, detail: "low" },
           // 흐린 반투명 워터마크는 저해상도로 보면 안 보여서 편집본만 자세히(high) 본다.
           { type: "input_image", image_url: editedUrl, detail: "high" },
@@ -256,7 +257,7 @@ The single input image is the exact photograph to edit. The output must contain 
       ? "background color: bright pure white (#FFFFFF), clean and even, with no beige, pink, cream or gray tint. Only if the white clothing and the white background would be hard to tell apart, change the background alone to a very light, bright beige or light gray so the garment edge stays readable; the skin must still look bright and neutral, never darkened by that background"
       : look?.background ? `background color: exactly ${look.background}, keeping the same soft studio feel and depth` : "background color: a clearly different background color and tone, keeping the same soft studio feel and depth";
     const lookNote = look
-      ? `\n\nSET CONSISTENCY: this photo belongs to the same product detail page as other wear shots, so the model must look like the SAME woman or man in every photo: use the exact appearance values below, the same overall face impression, the same hair color and texture, the same skin tone, the same clothing color and the same background tone and lighting.${hasLookReference ? " The SECOND input image is the finished MODEL IDENTITY REFERENCE of this set: the output must show the exact same woman or man as in it, with the same face, skin tone, eyes, hair color and hairstyle, the same clothing design and color, and the same background tone and lighting. Never copy its composition, pose, head orientation, gaze direction, crop, jewelry, hat, cap or any other product it wears: that image may show the same product in a DIFFERENT COLOR option, so the product color, shape and texture in the output must come ONLY from the FIRST input image. The FIRST input image is only the photograph to edit for composition, pose and jewelry (keep its jewelry and composition): its person, face, hair and clothing must not be reused." : ""}`
+      ? `\n\nSET CONSISTENCY: this photo belongs to the same product detail page as other wear shots, so the model must look like the SAME woman or man in every photo: use the exact appearance values below, the same overall face impression, the same hair color and texture, the same skin tone, the same clothing color and the same background tone and lighting.${hasLookReference ? " The SECOND input image is the finished MODEL IDENTITY REFERENCE of this set: the output must show the exact same woman or man as in it, with the same face, skin tone, eyes, hair color and hairstyle, the same clothing design and color, and the same background tone and lighting. It defines ONLY the face impression, hair color, clothing and background color: it may be a closer upper-body photo, but never copy its crop, framing or camera distance; if the FIRST image is a full-body photo, the output must stay full-body from the head down to the same hem or feet as the FIRST image. Never copy its composition, pose, head orientation, gaze direction, crop, jewelry, hat, cap or any other product it wears: that image may show the same product in a DIFFERENT COLOR option, so the product color, shape and texture in the output must come ONLY from the FIRST input image. The FIRST input image is only the photograph to edit for composition, pose and jewelry (keep its jewelry and composition): its person, face, hair and clothing must not be reused." : ""}`
       : "";
     return `${shared}${lookNote}
 
@@ -357,7 +358,9 @@ export async function POST(request: NextRequest) {
         body.originalHair = read.hair || "";
         // 2026-12-02 얼굴이 없는 사진(목 아래 컷)은 두 번째 참고 사진을 보내지 않는다. 같은 모델 느낌은 글(look)로 이미 통일되고,
         // 참고 사진을 같이 보내면 AI가 그 사진의 옷 모양·어깨 각도·구도를 그대로 베껴서 원본의 정면/측면 차이가 사라졌다.
-        if (body.hasLookReference === true && read.faceVisible === false) {
+        // 2026-12-15 전신 사진에 상반신 기준 사진을 같이 보내면 AI가 기준 사진의 자르기를 따라 상반신으로 만들었다.
+        // 전신 사진은 기준 사진을 보내지 않고, 위에서 읽어 둔 기준의 옷·머리·배경 글(look)로만 맞춘다.
+        if (body.hasLookReference === true && (read.faceVisible === false || (read.fullBody && refLook))) {
           body.hasLookReference = false;
           sendRefs = references.slice(0, 1);
         }
