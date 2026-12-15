@@ -148,7 +148,9 @@ export async function inspectShipmentPdf(file: File, kind: "label" | "manifest")
     trackingNumber: findFirst(items, /\b(\d{12})\b/),
     expectedDate: findFirst(items, /\b(20\d{2}-\d{2}-\d{2})\b/),
     fulfillmentCenter: topCenter(pages[0].items, pages[0].height),
-    purchaseOrderNumbers: kind === "label" ? unique(allText.match(/\b1[34]\d{7}\b/g) ?? []) : [],
+    // 쿠팡 발주번호는 9자리. 2026-12부터 15로 시작하는 번호(150042491 등)가 나와 13~19 시작까지 인식한다.
+    // 다른 숫자를 잘못 잡으면 아래 matchShipmentPrintGroups의 "Label 발주번호와 데이터 불일치" 검사에서 막힌다.
+    purchaseOrderNumbers: kind === "label" ? unique(allText.match(/\b1[3-9]\d{7}\b/g) ?? []) : [],
     boxNumber: findFirst(items, /박스\s*([0-9]+-[0-9]+)/),
     items: kind === "manifest" ? parseManifestItems(pages) : [],
   };
