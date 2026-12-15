@@ -5,6 +5,7 @@ import { diffWimsStatuses, extractModelSku, parseWimsClipboard, wimsRowKey, type
 import type { WimsRegistrationAudit } from "@/lib/wms/wims-registration-audit";
 import { ensureNoidbActionSession } from "@/lib/wms/noidb-action-session-client";
 import { wmsColors } from "@/lib/wms/ui-tokens";
+import { SUPPLIER_SYNC_EXTENSION } from "@/lib/wms/extension-info";
 
 // 2026-11-04 상품등록일이 이 날짜 이전인 WIMS 줄은 화면·제품DB 대조에서 아예 뺀다(저장된 원본 데이터는 그대로 둔다).
 const WIMS_SHOW_FROM = "2026-08-27";
@@ -31,6 +32,10 @@ const EXTENSION_ACK_TYPE = "NOIDB_WIMS_EXTENSION_ACK";
 const MAX_WIMS_TRANSFER_ROWS = 1000;
 // 2026-11-17: 검수는 한 달을 넘기지 않으므로 '최근 등록분' 기준을 14일 → 30일로 넓힘.
 const RECENT_DAYS = 30;
+// 2026-12-15: 확장이 수집에 실패하면 빨간 안내가 WIMS 탭에만 5초 뜨고, 이 화면은 '수집하고 있습니다'에 멈춰 있었다.
+// 보통 1~2페이지는 10초 안팎이므로, 2분 동안 결과가 안 오면 실패 가능성을 알리고 다시 누르는 방법을 보여 준다.
+// (늦게라도 결과가 오면 그대로 받는다.)
+const TRANSFER_WAIT_MS = 2 * 60 * 1000;
 
 interface PreviousStatuses {
   capturedAt: string;
@@ -96,6 +101,17 @@ export default function WimsRegistrationImportPanel() {
   const [previous, setPrevious] = useState<PreviousStatuses | null>(null);
   // 2026-11-11: '바뀐 것' 상자에서 [확인했어요]를 누른 비교 기준 시각. 서버에도 저장돼 다른 PC에서도 같이 사라진다.
   const [ackedBaseline, setAckedBaseline] = useState<string | null>(null);
+  const [waitingTransfer, setWaitingTransfer] = useState(false);
+
+  useEffect(() => {
+    if (!waitingTransfer) return;
+    const timer = window.setTimeout(() => {
+      setWaitingTransfer(false);
+      setMessage("");
+      setError("2분이 지나도 Supplier Hub에서 결과가 오지 않았습니다. 수집이 실패했을 수 있습니다. ① 위 '상품등록상태 확인하기'로 WIMS 화면을 열고 F5(새로고침) ② 오른쪽 아래 'WIMS 전체를 NOID-B로 전송'을 한 번만 누르기 ③ WIMS 화면 오른쪽 아래에 빨간 안내가 뜨면 그 문장을 확인해 주세요. 이 탭은 닫아도 됩니다. 아래는 지난번 가져온 결과입니다.");
+    }, TRANSFER_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [waitingTransfer]);
 
   // 2026-10-15: 새로 가져오기 전까지 마지막 결과를 계속 보여준다. 이 기기 저장본을 바로 보여주고,
   // 서버 저장본(다른 PC·모바일에서 가져온 것)이 더 새로우면 그것으로 바꾼다. 수집 중에도 지난 결과는 남겨 둔다.
@@ -117,7 +133,8 @@ export default function WimsRegistrationImportPanel() {
     };
     const params = new URLSearchParams(window.location.search);
     if (params.get("source") === "wims-extension" && params.get("transferId")) {
-      setMessage("Supplier Hub에서 WIMS 전체 결과를 수집하고 있습니다. 완료될 때까지 이 화면을 그대로 두세요.");
+      setMessage("Supplier Hub에서 WIMS 전체 결과를 수집하고 있습니다. 완료될 때까지 이 화면을 그대로 두세요. (보통 1분 안에 끝납니다)");
+      setWaitingTransfer(true);
     }
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -185,6 +202,7 @@ export default function WimsRegistrationImportPanel() {
         const nextSnapshot = parseWimsClipboard(incomingText);
         const nextCapture = readExtensionCaptureSummary(event.data.payload as Record<string, unknown>, nextSnapshot.rows.length);
         const nextCapturedAt = typeof event.data.payload.capturedAt === "string" ? event.data.payload.capturedAt : new Date().toISOString();
+        setWaitingTransfer(false);
         setText(incomingText);
         const visibleSnapshot = dropOldRegistrations(nextSnapshot);
         setSnapshot(visibleSnapshot);
@@ -204,6 +222,7 @@ export default function WimsRegistrationImportPanel() {
         void auditRows(visibleSnapshot.rows);
       } catch (caught) {
         // 새 결과를 못 읽어도 지난 결과는 지우지 않고 그대로 보여준다.
+        setWaitingTransfer(false);
         setText(incomingText);
         setMessage("");
         setError(`${caught instanceof Error ? caught.message : "확장 기능에서 받은 WIMS 표를 읽지 못했습니다."} 아래는 지난번 가져온 결과입니다.`);
@@ -424,8 +443,8 @@ export default function WimsRegistrationImportPanel() {
           <a href="https://supplier.coupang.com/qvt/wims" target="_blank" rel="noopener noreferrer" className="softSageButton" style={{ textDecoration: "none" }}>
             상품등록상태 확인하기
           </a>
-          <a href="/downloads/noidb-supplier-sync.zip" download className="softBeigeButton" style={{ textDecoration: "none" }}>
-            확장 기능 v1.3.6 받기
+          <a href={SUPPLIER_SYNC_EXTENSION.zip} download className="softBeigeButton" style={{ textDecoration: "none" }}>
+            확장 기능 v{SUPPLIER_SYNC_EXTENSION.version} 받기
           </a>
         </div>
       </div>

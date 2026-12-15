@@ -17,10 +17,10 @@ export const SUPPLIER_HUB_EXTENSION: ExtensionInfo = {
 export const SUPPLIER_SYNC_EXTENSION: ExtensionInfo = {
   id: "supplier-sync",
   name: "NOID-B 서플라이허브 연결",
-  version: "1.3.6",
+  version: "1.4.18",
   zip: "/downloads/noidb-supplier-sync.zip",
   where: "",
-  features: ["상품등록상태 가져오기"],
+  features: ["상품등록상태 가져오기", "입고상세내역 자동 가져오기", "쿠팡 대량등록 자동입력"],
 };
 
 export const NOIDB_EXTENSIONS = [SUPPLIER_HUB_EXTENSION, SUPPLIER_SYNC_EXTENSION];
