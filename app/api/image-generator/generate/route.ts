@@ -18,6 +18,36 @@ function parseDataUrl(dataUrl: string) {
  * 목 아래만 나온 사진은 얼굴이 없어서 "고개 방향"을 읽을 수 없었고, 참고 사진의 정면 구도를 그대로 베끼는 문제가 있었다.
  * 읽기에 실패하면 faceVisible은 null(→ 기존 방식 그대로), pose는 빈 글자.
  */
+/**
+ * 2026-12-15 사용자가 '기준'으로 고른 착용컷의 옷·머리색·배경을 글로 읽는다.
+ * 얼굴이 가려진 사진(거울셀카)이나 상품 색 재편집처럼 기준 사진을 빼고 보내는 경우에도 같은 옷·머리·배경을 유지하기 위해서다.
+ */
+async function describeLookReference(dataUrl: string, apiKey: string): Promise<{ clothing: string; garment: string; hair: string; background: string } | null> {
+  try {
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-4.1-mini",
+        max_output_tokens: 200,
+        input: [{ role: "user", content: [
+          { type: "input_text", text: "Describe the model in this photo in English, ignoring any scarf, jewelry, hat or other accessory she or he wears. Answer exactly four lines. CLOTHING_COLOR: the main color of the clothing (for example deep black). GARMENT: the clothing design in at most 12 words (for example a long black wool wrap coat with notched lapels). HAIR: the hair color in at most 5 words. BACKGROUND: the background color, tone and lighting in at most 15 words (for example a plain soft warm gray studio wall, soft daylight)." },
+          { type: "input_image", image_url: dataUrl, detail: "low" },
+        ] }],
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
+    const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n") || "";
+    const pick = (key: string) => (text.match(new RegExp(`${key}:\\s*(.+)`, "i"))?.[1] || "").replace(/[`"]+/g, "").trim().slice(0, 120);
+    const result = { clothing: pick("CLOTHING_COLOR"), garment: pick("GARMENT"), hair: pick("HAIR"), background: pick("BACKGROUND") };
+    return result.clothing || result.background ? result : null;
+  } catch {
+    return null;
+  }
+}
+
 async function describeWearPose(dataUrl: string, apiKey: string): Promise<{ faceVisible: boolean | null; pose: string; hair: "dark" | "light" | null }> {
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
@@ -170,6 +200,8 @@ The single input image is the exact photograph to edit. The output must contain 
     if (sectionKind === "wear") {
     const look = (body.look || null) as { skin?: string; eyes?: string; hair?: string; hairstyle?: string; clothing?: string; garment?: string; background?: string } | null;
     const hasLookReference = body.hasLookReference === true;
+    // 기준 사진에서 읽은 옷·머리·배경 글이 있으면(기준 사진을 못 보낼 때도) 그것을 계절 선택·반대 머리색·분위기보다 우선한다.
+    const lookFromReference = body.lookFromReference === true;
     const isClean = style !== "ivory" && style !== "modern";
     const skinLine = isClean
       ? "skin tone: bright, clean and luminous fair skin that stays as light as the input photo or lighter; neutral and natural, with NO pink, rosy, peach, orange, yellow or beige cast and never darker or duller than the input"
@@ -188,7 +220,7 @@ The single input image is the exact photograph to edit. The output must contain 
     // 2026-12-15 '기준' 착용컷(두 번째 사진)이 있으면 머리색은 원본의 반대가 아니라 기준 사진과 똑같이 한다.
     const hairLine = hasLookReference
       ? "hair color: IDENTICAL to the hair color of the person in the SECOND input image (same shade and tone); ignore any other hair color rule"
-      : originalHair === "dark"
+      : lookFromReference && look?.hair ? `hair color: exactly ${look.hair}, the same shade as the model of this set` : originalHair === "dark"
       ? "hair color: a DARK CHOCOLATE BROWN, only slightly lighter than black: clearly brown rather than black, but deep and dark, never light, honey, ash, caramel or golden brown; the same shade on every photo of this set"
       : originalHair === "light"
         ? "hair color: natural BLACK (deep soft black), clearly darker than the input photo's light hair, the same shade on every photo of this set"
@@ -200,14 +232,16 @@ The single input image is the exact photograph to edit. The output must contain 
       winter: "warm winter clothing suited to cold weather, such as a cozy knit sweater, a turtleneck, a cardigan or a coat, optionally with a scarf worn so it never covers the jewelry; absolutely no sleeveless, strapless, camisole or tank tops and no bare shoulders",
       summer: "light summer clothing, such as a sleeveless or short-sleeved top",
     } as Record<string, string>)[outfit];
-    const garmentDesign = seasonGarment || look?.garment || "a smooth top with a clean round neckline, no ruffles, frills or lace";
+    const garmentDesign = (lookFromReference && look?.garment) || seasonGarment || look?.garment || "a smooth top with a clean round neckline, no ruffles, frills or lace";
     const clothingLine = hasLookReference
       ? "clothing: the IDENTICAL garment as in the SECOND input image (same design, color and fabric), adapted naturally to the pose of the first image. The garment of the first input image (its ruffles, frills, straps, collar, sleeves, pattern and texture) must NOT be kept. The neckline must sit at about the same height as in the first image so the jewelry stays fully visible and unobstructed"
+      : lookFromReference && look?.clothing
+        ? `clothing: color exactly ${look.clothing}, drawn as ${garmentDesign}. The garment of the input photo must NOT be kept. The neckline must sit at about the same height as in the input so the product stays fully visible and unobstructed`
       : isClean
         ? `clothing: white or off-white ONLY, redrawn as ${garmentDesign}. The garment of the input photo (its ruffles, frills, straps, collar, sleeves, pattern, folds and texture) must NOT be kept: draw a clearly different garment. Any blue, floral, patterned, pink, colored or dark clothing in the input must become plain white. The neckline must sit at about the same height as in the input so the jewelry stays fully visible and unobstructed`
         : look?.clothing ? `clothing: color exactly ${look.clothing}, redrawn as ${garmentDesign}. The garment of the input photo (its ruffles, frills, straps, collar, sleeves, pattern and texture) must NOT be kept: draw a clearly different garment. The neckline must sit at about the same height as in the input so the jewelry stays fully visible and unobstructed` : "clothing: a clearly different garment design and color (the neckline must sit at about the same height as in the input so the jewelry stays fully visible)";
     // 사용자가 직접 적은 요청은 계절 선택·기본 옷 규칙보다 우선한다(착용 사진에 처음 만드는 경우만. 기준 사진이 있으면 기준 옷을 따른다).
-    const clothingFinal = outfitNote && !hasLookReference
+    const clothingFinal = outfitNote && !hasLookReference && !lookFromReference
       ? `clothing: exactly as the user requested: "${outfitNote}"${seasonGarment ? `, in a style fitting ${seasonGarment}` : ""}. The garment of the input photo must NOT be kept: draw this clothing instead. ${earProduct ? "Keep the model's neck and ear area unobstructed so the jewelry stays fully visible, and never let the clothing, scarf or hair cover the jewelry" : "Never let the clothing, scarf or hair cover the product, and never change the product to make room for the clothing"}`
       : clothingLine;
     const hairstyleLine = hasLookReference
@@ -216,6 +250,8 @@ The single input image is the exact photograph to edit. The output must contain 
     // 2026-12-15 '기준' 착용컷이 있으면 배경도 그 사진과 같게 한다(분위기 선택보다 우선). 기준이 없으면 예전 그대로.
     const backgroundLine = hasLookReference
       ? "background: IDENTICAL to the background of the SECOND input image: the same wall or backdrop color, the same tone and brightness, the same lighting direction and softness and the same kind of setting, as if both photos were taken in the same studio on the same day. This overrides the visual direction, the background palette and every other background rule. Never keep the background of the FIRST input image (its room, shop, clothes racks, mirror frame, wall or floor) and never invent a different wall color"
+      : lookFromReference && look?.background
+      ? `background: exactly ${look.background}, the same as the model photo of this set`
       : isClean
       ? "background color: bright pure white (#FFFFFF), clean and even, with no beige, pink, cream or gray tint. Only if the white clothing and the white background would be hard to tell apart, change the background alone to a very light, bright beige or light gray so the garment edge stays readable; the skin must still look bright and neutral, never darkened by that background"
       : look?.background ? `background color: exactly ${look.background}, keeping the same soft studio feel and depth` : "background color: a clearly different background color and tone, keeping the same soft studio feel and depth";
@@ -232,8 +268,8 @@ This is a WEAR SHOT. COMPOSITION LOCK (second only to the product rule, and it o
 - ${hairLine};
 - ${hairstyleLine};
 - ${clothingFinal};
-- ${backgroundLine}.
-${hasLookReference ? "Hair color and background follow the SECOND input image exactly, even where the color rules below say otherwise.\n" : ""}${isClean
+- ${backgroundLine}. BACKGROUND CLEANUP (always): replace the whole original background with a plain, empty studio backdrop (a seamless wall or at most a soft plain curtain). Remove every object from the original surroundings: clothes racks, hangers, hanging clothes, shelves, furniture, boxes, wall outlets, mirror frames, doors, floor clutter and any other shop or room items. Only the person, the product and her or his clothing remain.
+${hasLookReference || lookFromReference ? "Hair color, clothing and background follow the model of this set exactly as described above, even where the color rules below say otherwise (dark clothing or a dark background is allowed when the set's model has it).\n" : ""}${isClean
   ? outfitNote && !hasLookReference
     ? "Overall brightness: the whole photo must look bright, airy and clean like a white-background jewelry shop photo; exposure and white balance neutral, with a bright white background. The clothing color and design follow the user's request above, even if it is dark; never use dark or vivid backgrounds."
     : "Overall brightness: the whole photo must look bright, airy and clean like a white-background jewelry shop photo; exposure and white balance neutral, no warm, pink or beige color cast over the skin or background. Never use dark, deep, saturated, vivid or strongly colored clothing or backgrounds, and never black, brown, camel, navy, blue, red or pink."
@@ -307,7 +343,16 @@ export async function POST(request: NextRequest) {
       form.append("output_format", "jpeg");
       let sendRefs = references;
       if (kind === "quick-detail" && body.sectionKind === "wear" && references[0]?.dataUrl) {
-        const read = await describeWearPose(references[0].dataUrl, apiKey);
+        const [read, refLook] = await Promise.all([
+          describeWearPose(references[0].dataUrl, apiKey),
+          body.hasLookReference === true && references[1]?.dataUrl ? describeLookReference(references[1].dataUrl, apiKey) : Promise.resolve(null),
+        ]);
+        // 기준 사진의 옷·머리색·배경을 글로도 넣어 둔다. 기준 사진을 빼고 보내는 경우(얼굴 가림·재편집)에도 이 글로 같은 모습을 유지한다.
+        if (refLook) {
+          const base = (body.look || {}) as Record<string, unknown>;
+          body.look = { ...base, ...(refLook.clothing ? { clothing: refLook.clothing } : {}), ...(refLook.garment ? { garment: refLook.garment } : {}), ...(refLook.hair ? { hair: refLook.hair } : {}), ...(refLook.background ? { background: refLook.background } : {}) };
+          body.lookFromReference = true;
+        }
         body.headPose = read.pose;
         body.originalHair = read.hair || "";
         // 2026-12-02 얼굴이 없는 사진(목 아래 컷)은 두 번째 참고 사진을 보내지 않는다. 같은 모델 느낌은 글(look)로 이미 통일되고,
