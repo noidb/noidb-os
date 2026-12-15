@@ -964,7 +964,7 @@ export default function ProductCatalogPage() {
     const hasFolders = link.folders.length > 0;
     let found: LocalPhoto[] = [];
     let grouped = false;
-    // 2026-11-04 연결표 폴더가 없으면 사진 폴더 전체를 훑기 전에 ★전체제품사진/01/_제품별/모델명 폴더를 이름으로 바로 연다(몇 초).
+    // 2026-11-04 연결표 폴더가 없으면 사진 폴더 전체를 훑기 전에 전체제품사진/01/_제품별/모델명 폴더를 이름으로 바로 연다(몇 초).
     // 찾으면 1차로 보여 주고, 더 필요하면 '더 보기'로 전체 검색을 한다.
     if (!hasFolders) {
       const direct = await openModelFolderDirect([modelName]).catch(() => []);

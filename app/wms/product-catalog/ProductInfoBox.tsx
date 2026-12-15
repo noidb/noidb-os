@@ -12,7 +12,7 @@ import { wmsColors } from "@/lib/wms/ui-tokens";
 
 /** 경로 복사에 쓰는 앞부분. 사진 폴더가 있는 위치가 PC마다 다르면 '기준 경로 바꾸기'로 고친다. */
 const ROOT_KEY = "noidb-photo-root-windows-path";
-const DEFAULT_ROOT = "G:\\내 드라이브\\★전체제품사진";
+const DEFAULT_ROOT = "G:\\내 드라이브\\전체제품사진";
 
 function windowsRoot() {
   try { return window.localStorage.getItem(ROOT_KEY) || DEFAULT_ROOT; } catch { return DEFAULT_ROOT; }
@@ -72,7 +72,7 @@ export default function ProductInfoBox({ folderPath }: { folderPath: string }) {
   }
 
   function changeRoot() {
-    const next = window.prompt("사진 폴더(★전체제품사진)가 이 PC에서 있는 경로를 적어주세요.\n탐색기 주소창의 경로를 그대로 붙여넣으면 됩니다.", windowsRoot());
+    const next = window.prompt("사진 폴더(전체제품사진)가 이 PC에서 있는 경로를 적어주세요.\n탐색기 주소창의 경로를 그대로 붙여넣으면 됩니다.", windowsRoot());
     if (!next || !next.trim()) return;
     try { window.localStorage.setItem(ROOT_KEY, next.trim().replace(/[\\/]+$/, "")); setNotice("기준 경로를 저장했습니다."); } catch { setNotice("기준 경로를 저장하지 못했습니다."); }
   }

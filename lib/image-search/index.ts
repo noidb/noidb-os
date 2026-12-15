@@ -9,7 +9,7 @@ export type ImageHit = { id: string; path: string; rootId: string; rootLabel: st
 
 const indexPath = path.join(os.homedir(), ".noidb", "image-search-index.json");
 const roots: SearchRoot[] = [
-  { id: "mybox", label: "G:\\내 드라이브\\★전체제품사진 (구글드라이브)", path: "G:\\내 드라이브\\★전체제품사진", enabled: true, kind: "mybox" },
+  { id: "mybox", label: "G:\\내 드라이브\\전체제품사진 (구글드라이브)", path: "G:\\내 드라이브\\전체제품사진", enabled: true, kind: "mybox" },
 ];
 const excluded = new Set(["node_modules", ".git", ".next", "dist", "build", "AppData", "Windows", "$Recycle.Bin"]);
 const safeName = (p: string) => p.toLowerCase().replace(/[\\/]+/g, "/");

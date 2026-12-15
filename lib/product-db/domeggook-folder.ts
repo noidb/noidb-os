@@ -3,11 +3,12 @@ import { assertProductDbRoot, ensureReadWritePermission, loadDomeggookRoot, save
 /**
  * 2026-12-10 한 모델의 이미지는 상품등록자동저장(상품DB 폴더)의 카테고리\\모델명 한 곳에 모은다.
  *   카테고리\\모델명\\{원본, 수정, 도매꾹} + 등록 저장 파일
- *  - ★전체제품사진 안에 흩어진 그 모델 사진(01\\모델명, 01\\_제품별\\모델명, 제품이미지수정\\모델명, 도매꾹 상세이미지\\모델명, 02 복합촬영)을
+ *  - 전체제품사진 안에 흩어진 그 모델 사진(01\\모델명, 01\\_제품별\\모델명, 제품이미지수정\\모델명, 도매꾹 상세이미지\\모델명, 02 복합촬영)을
  *    모델 폴더 안 원본(수정·도매꾹)으로 '이동'한다.
  * 이동은 복사 → 크기·내용 확인 → 원본 삭제 순서이며, 확인이 끝난 파일만 지운다.
  */
-export const PHOTO_ROOT_NAME = "★전체제품사진";
+// 2026-12-15 사용자가 폴더 이름에서 ★를 뺐다. 예전 기록 경로(★전체제품사진/…)도 같은 폴더로 본다.
+export const PHOTO_ROOT_NAME = "전체제품사진";
 /** 예전(옛) 도매꾹 저장 폴더. 지금은 취합 때 읽기만 한다. */
 export const DOMEGGOOK_FOLDER_NAME = "도매꾹 상세이미지";
 /** 예전 사진 수정 저장 폴더. 지금은 취합 때 읽기만 한다. */
@@ -126,14 +127,14 @@ export function isSimilarModelFolder(folderName: string, model: string) {
 type PhotoModelDir = { dir: FileSystemDirectoryHandle; rel: string; parent: FileSystemDirectoryHandle; name: string };
 
 /**
- * 2026-12-14 사진선택 기록 경로(예: ★전체제품사진/01/_제품별/wg011335 진주셔링퍼/1000/a.jpg)에서 01 아래 모델 폴더(01\_제품별\wg011335 진주셔링퍼)를 뽑는다.
+ * 2026-12-14 사진선택 기록 경로(예: 전체제품사진/01/_제품별/wg011335 진주셔링퍼/1000/a.jpg)에서 01 아래 모델 폴더(01\_제품별\wg011335 진주셔링퍼)를 뽑는다.
  * 01 바로 아래(또는 01\_제품별 아래) 폴더만 인정한다. 02 복합촬영 같은 공용 폴더는 여기서 쓰지 않는다.
  */
 export function recordedModelFolders(paths: string[]) {
   const out = new Map<string, string>();
   for (const path of paths) {
     const segments = path.split(/[\\/]+/).filter(Boolean);
-    const at = segments.findIndex((segment, index) => segment === MODEL_PARENT_NAME && (index === 0 || segments[index - 1] === PHOTO_ROOT_NAME));
+    const at = segments.findIndex((segment, index) => segment === MODEL_PARENT_NAME && (index === 0 || segments[index - 1].replace(/^★/, "") === PHOTO_ROOT_NAME));
     if (at < 0) continue;
     const legacy = segments[at + 1] === LEGACY_MODEL_PARENT_NAME;
     const folderAt = at + (legacy ? 2 : 1);

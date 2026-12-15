@@ -118,7 +118,7 @@ export async function loadEditFolderHandle(): Promise<FileSystemDirectoryHandle 
   return handle;
 }
 
-// 2026-12-08 도매꾹용 저장: ★전체제품사진 폴더(G:\내 드라이브\★전체제품사진)를 쓰기 권한으로 따로 기억한다.
+// 2026-12-08 도매꾹용 저장: 전체제품사진 폴더(G:\내 드라이브\전체제품사진)를 쓰기 권한으로 따로 기억한다.
 // 사진 검색용 '사진 원본 폴더 연결'(읽기 전용)과는 별개라 서로 영향을 주지 않는다.
 const DOMEGGOOK_ROOT_KEY = "domeggook-photo-root";
 
@@ -145,12 +145,12 @@ export async function loadDomeggookRoot(): Promise<FileSystemDirectoryHandle | n
 }
 
 /** 상품DB(상품등록자동저장)의 상위 사진 폴더 이름. 이 폴더 바로 아래에는 카테고리 폴더를 만들면 안 된다. */
-export const PHOTO_TOP_FOLDER_NAME = "★전체제품사진";
+export const PHOTO_TOP_FOLDER_NAME = "전체제품사진";
 export const PRODUCT_DB_FOLDER_NAME = "상품등록자동저장";
 
 /**
- * 2026-12-11: 상품DB 폴더를 ★전체제품사진(한 칸 위)으로 연결해 두면 카테고리 폴더(귀걸이 등)가
- * ★전체제품사진 바로 아래에 계속 새로 생겼다. 연결한 폴더 안에 상품등록자동저장이 있으면 그 폴더를 대신 쓴다.
+ * 2026-12-11: 상품DB 폴더를 전체제품사진(한 칸 위)으로 연결해 두면 카테고리 폴더(귀걸이 등)가
+ * 전체제품사진 바로 아래에 계속 새로 생겼다. 연결한 폴더 안에 상품등록자동저장이 있으면 그 폴더를 대신 쓴다.
  * 권한을 받은 뒤 불러야 한다. 바꿨으면 다음부터 바로 쓰도록 저장해 둔다.
  */
 export async function resolveProductDbRoot(handle: FileSystemDirectoryHandle): Promise<FileSystemDirectoryHandle> {
@@ -164,7 +164,7 @@ export async function resolveProductDbRoot(handle: FileSystemDirectoryHandle): P
   }
 }
 
-/** 카테고리 폴더를 만들기 전에 부른다. ★전체제품사진 바로 아래에 카테고리 폴더를 만들지 않도록 막는다. */
+/** 카테고리 폴더를 만들기 전에 부른다. 전체제품사진 바로 아래에 카테고리 폴더를 만들지 않도록 막는다. */
 export function assertProductDbRoot(root: FileSystemDirectoryHandle) {
   if (root.name === PHOTO_TOP_FOLDER_NAME) {
     throw new Error(`저장 폴더가 ${PHOTO_TOP_FOLDER_NAME}로 연결되어 있어 저장을 멈췄습니다. '저장 폴더 바꾸기'에서 ${PHOTO_TOP_FOLDER_NAME} 안의 ${PRODUCT_DB_FOLDER_NAME} 폴더를 골라주세요.`);

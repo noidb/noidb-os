@@ -833,7 +833,7 @@ export default function Home() {
           setDbStatus("저장된 폴더 권한이 없습니다. 다시 선택해주세요.");
           return;
         }
-        // ★전체제품사진으로 연결돼 있으면 그 안의 상품등록자동저장을 쓴다(카테고리 폴더가 엉뚱한 곳에 생기지 않게).
+        // 전체제품사진으로 연결돼 있으면 그 안의 상품등록자동저장을 쓴다(카테고리 폴더가 엉뚱한 곳에 생기지 않게).
         const handle = await resolveProductDbRoot(saved);
         setDbHandle(handle);
         setDbFolderName(handle.name);
@@ -1717,7 +1717,7 @@ export default function Home() {
     if (!dbHandle) throw new Error("먼저 상품등록자동저장 폴더를 선택해주세요.");
     if (!(await ensureReadWritePermission(dbHandle))) throw new Error("상품등록자동저장 폴더 쓰기 권한이 필요합니다.");
     const dbRoot = await resolveProductDbRoot(dbHandle);
-    if (dbRoot.name !== PRODUCT_DB_FOLDER_NAME) throw new Error(`저장 폴더가 '${PRODUCT_DB_FOLDER_NAME}'가 아닙니다(현재 ${dbRoot.name}). '저장 폴더 바꾸기'에서 ★전체제품사진 안의 ${PRODUCT_DB_FOLDER_NAME} 폴더를 골라주세요.`);
+    if (dbRoot.name !== PRODUCT_DB_FOLDER_NAME) throw new Error(`저장 폴더가 '${PRODUCT_DB_FOLDER_NAME}'가 아닙니다(현재 ${dbRoot.name}). '저장 폴더 바꾸기'에서 전체제품사진 안의 ${PRODUCT_DB_FOLDER_NAME} 폴더를 골라주세요.`);
     const dbModel = await ensureDbModelDir(dbRoot, model.trim(), product.category);
     if (!dbModel) throw new Error("카테고리를 먼저 선택해주세요(모델 폴더를 만들 수 없습니다).");
     return dbModel;
@@ -1856,7 +1856,7 @@ export default function Home() {
     const matchesFolder = (path: string) => !dbFolderName || path.split(/[\\/]/).pop() === dbFolderName;
     if (!base || !matchesFolder(base)) {
       const entered = window.prompt(
-        `상품등록자동저장 폴더(${dbFolderName || "연결한 폴더"})의 전체 경로를 한 번만 입력해주세요.\n탐색기에서 그 폴더를 열고 주소칸을 복사해 붙여넣으면 됩니다.\n예: G:\\내 드라이브\\★전체제품사진\\상품등록자동저장`,
+        `상품등록자동저장 폴더(${dbFolderName || "연결한 폴더"})의 전체 경로를 한 번만 입력해주세요.\n탐색기에서 그 폴더를 열고 주소칸을 복사해 붙여넣으면 됩니다.\n예: G:\\내 드라이브\\전체제품사진\\상품등록자동저장`,
         base,
       );
       const cleaned = String(entered || "").trim().replace(/^"|"$/g, "").replace(/[\\/]+$/, "");
@@ -2112,9 +2112,9 @@ export default function Home() {
       const name = encodedName ? decodeURIComponent(encodedName) : `견적서_${group.gender}_${group.category}.${latestSkuCount > 1000 ? "zip" : "xlsx"}`;
       const blob = await response.blob();
       const summary = `${group.gender} ${group.category} · ${latestRecords.length}모델 · ${latestSkuCount.toLocaleString()} SKU`;
-      // 2026-11-13: 서버가 G:\내 드라이브\★전체제품사진\상품등록자동저장\<카테고리> 폴더에 자동 저장했으면 저장창·다운로드 없이 완료 문구만 보여 준다.
+      // 2026-11-13: 서버가 G:\내 드라이브\전체제품사진\상품등록자동저장\<카테고리> 폴더에 자동 저장했으면 저장창·다운로드 없이 완료 문구만 보여 준다.
       if (response.headers.get("X-NOIDB-Drive-Saved") === "true") {
-        const driveFolder = decodeURIComponent(response.headers.get("X-NOIDB-Drive-Folder") || `★전체제품사진\\상품등록자동저장\\${group.category}`);
+        const driveFolder = decodeURIComponent(response.headers.get("X-NOIDB-Drive-Folder") || `전체제품사진\\상품등록자동저장\\${group.category}`);
         const savedName = decodeURIComponent(response.headers.get("X-NOIDB-Drive-File-Name") || name);
         setExportMessage(`${summary} 묶음 견적서가 G:\\내 드라이브\\${driveFolder} 에 자동저장되었습니다. (${savedName})`);
         return;
@@ -3002,7 +3002,7 @@ export default function Home() {
         return;
       }
       await saveDirectoryHandle(picked);
-      // ★전체제품사진을 골랐으면 그 안의 상품등록자동저장으로 자동 전환한다.
+      // 전체제품사진을 골랐으면 그 안의 상품등록자동저장으로 자동 전환한다.
       const handle = await resolveProductDbRoot(picked);
       setDbHandle(handle);
       setDbFolderName(handle.name);
@@ -3205,7 +3205,7 @@ export default function Home() {
 
   // 2026-12-08 도매꾹용: 제품DB가 아니라 구글시트 '재고과다' 탭에 저장한다(모델SKU가 이미 있으면 그 행을 덮어씀).
   // 현재상태는 '도매꾹 파일생성'으로 자동 입력(실제 도매꾹 등록 후 '도매꾹 등록완료'는 사용자가 직접 바꿈). 견적서만 빼고 대표이미지·썸네일·상세페이지·라벨 등은
-  // ★전체제품사진\01\모델명\도매꾹\ 에 저장하고, 같은 모델의 기존 사진은 01\모델명 안 '원본'(예전 수정·도매꾹 폴더 파일은 '수정'·'도매꾹')으로 모은다.
+  // 전체제품사진\01\모델명\도매꾹\ 에 저장하고, 같은 모델의 기존 사진은 01\모델명 안 '원본'(예전 수정·도매꾹 폴더 파일은 '수정'·'도매꾹')으로 모은다.
   const saveForDomeggook = async () => {
     const required: string[] = [];
     if (!model) required.push("모델명");
@@ -3234,10 +3234,10 @@ export default function Home() {
       setBatchStatus("오류: 상품등록자동저장 폴더 쓰기 권한이 필요합니다. 구글시트와 파일은 아무것도 변경하지 않았습니다.");
       return;
     }
-    setBatchStatus("★전체제품사진 폴더를 확인하고 있습니다...");
+    setBatchStatus("전체제품사진 폴더를 확인하고 있습니다...");
     const connected = await prepareDomeggookRoot();
     if ("cancelled" in connected) {
-      setBatchStatus("폴더 선택을 취소했습니다. 구글시트와 파일은 아무것도 변경하지 않았습니다. (처음 한 번: 저장 버튼을 다시 누르고 G:\\내 드라이브\\★전체제품사진 폴더를 골라주세요.)");
+      setBatchStatus("폴더 선택을 취소했습니다. 구글시트와 파일은 아무것도 변경하지 않았습니다. (처음 한 번: 저장 버튼을 다시 누르고 G:\\내 드라이브\\전체제품사진 폴더를 골라주세요.)");
       return;
     }
     if ("error" in connected) {
@@ -3291,9 +3291,9 @@ export default function Home() {
       }
       const { files } = await collectProductDbFiles(await buildCollectInput(preview), { syncGoogleSheet: false, skipQuote: true });
       if (!files.length) throw new Error("저장할 파일이 없습니다. 썸네일·추가이미지·상세페이지 중 하나 이상을 넣어주세요.");
-      // 연결 폴더가 ★전체제품사진이면 그 안 상품등록자동저장으로 바꾼다. 상품등록자동저장이 아니면 시트·파일 모두 저장하지 않는다.
+      // 연결 폴더가 전체제품사진이면 그 안 상품등록자동저장으로 바꾼다. 상품등록자동저장이 아니면 시트·파일 모두 저장하지 않는다.
       const dbRoot = await resolveProductDbRoot(dbHandle);
-      if (dbRoot.name !== PRODUCT_DB_FOLDER_NAME) throw new Error(`저장 폴더가 '${PRODUCT_DB_FOLDER_NAME}'가 아닙니다(현재 ${dbRoot.name}). '저장 폴더 바꾸기'에서 ★전체제품사진 안의 ${PRODUCT_DB_FOLDER_NAME} 폴더를 골라주세요. 구글시트와 파일은 아무것도 변경하지 않았습니다.`);
+      if (dbRoot.name !== PRODUCT_DB_FOLDER_NAME) throw new Error(`저장 폴더가 '${PRODUCT_DB_FOLDER_NAME}'가 아닙니다(현재 ${dbRoot.name}). '저장 폴더 바꾸기'에서 전체제품사진 안의 ${PRODUCT_DB_FOLDER_NAME} 폴더를 골라주세요. 구글시트와 파일은 아무것도 변경하지 않았습니다.`);
       const dbModel = await ensureDbModelDir(dbRoot, model.trim(), product.category);
       if (!dbModel) throw new Error("상품등록자동저장의 모델 폴더를 만들지 못했습니다.");
       // 상세페이지(모델명.jpg)는 그대로 두고, 세로 1200px 조각(모델명_01.jpg …)을 같은 폴더에 추가한다.
@@ -3487,7 +3487,7 @@ export default function Home() {
       return;
     }
     if (!(await ensureReadWritePermission(similarPick.root))) {
-      setBatchStatus("★전체제품사진 폴더 쓰기 권한이 없어 원본을 옮기지 않았습니다. 다시 눌러 권한을 허용해주세요.");
+      setBatchStatus("전체제품사진 폴더 쓰기 권한이 없어 원본을 옮기지 않았습니다. 다시 눌러 권한을 허용해주세요.");
       return;
     }
     const pick = similarPick;
@@ -3509,11 +3509,11 @@ export default function Home() {
   };
 
   /**
-   * 2026-12-10 AI상품등록 저장 때: ★전체제품사진(01\모델명·제품이미지수정·도매꾹 상세이미지·02 복합촬영)에 흩어진 이 모델 사진을
+   * 2026-12-10 AI상품등록 저장 때: 전체제품사진(01\모델명·제품이미지수정·도매꾹 상세이미지·02 복합촬영)에 흩어진 이 모델 사진을
    * 상품등록자동저장\카테고리\모델명\원본(수정·도매꾹) 으로 이동한다. 확인창을 거치고, 복사→내용 비교→원본 삭제 순서. 결과 문구를 돌려준다.
    */
   const gatherOriginalsToDb = async (photoRoot: FileSystemDirectoryHandle, dbModel: ModelDirResult): Promise<string> => {
-    setBatchStatus("★전체제품사진에서 이 모델의 사진을 찾고 있습니다...");
+    setBatchStatus("전체제품사진에서 이 모델의 사진을 찾고 있습니다...");
     setSimilarPick(null);
     const scan = await scanOriginals(photoRoot, model.trim(), [], await recordedOriginFolders());
     setDomeMoveLog(scan.review.map(line => `확인 필요(옮기지 않음): ${line}`));
@@ -3522,7 +3522,7 @@ export default function Home() {
       setSimilarPick({ root: photoRoot, dbModel, base, model: model.trim(), similar: scan.similar, selected: defaultSimilarPick(scan.similar) });
       return `사진 모으기: 이름이 똑같은 원본 폴더는 없고 비슷한 폴더 ${scan.similar.length}개를 찾았습니다. 아직 옮기지 않았습니다. 아래에서 맞는 폴더를 체크하고 '이동하기'를 눌러 주세요.`;
     }
-    if (!scan.items.length) return `★전체제품사진에서 옮길 ${model.trim()} 사진을 찾지 못했습니다.` + (scan.review.length ? ` 확인 필요 ${scan.review.length}건은 아래 목록을 보세요.` : "");
+    if (!scan.items.length) return `전체제품사진에서 옮길 ${model.trim()} 사진을 찾지 못했습니다.` + (scan.review.length ? ` 확인 필요 ${scan.review.length}건은 아래 목록을 보세요.` : "");
     const count = (source: string) => scan.items.filter(item => item.source === source).length;
     const sizeMb = Math.round(scan.items.reduce((sum, item) => sum + item.size, 0) / 1048576);
     if (!window.confirm(
@@ -3559,13 +3559,13 @@ export default function Home() {
       setBatchStatus(`필수 항목 부족: ${required.join(", ")}`);
       return;
     }
-    // 폴더 선택·권한 창은 버튼을 누른 직후에만 열리므로 다른 확인보다 먼저 ★전체제품사진 연결을 확인한다(처음 한 번만 고르면 기억). 취소하면 사진 모으기만 건너뛴다.
+    // 폴더 선택·권한 창은 버튼을 누른 직후에만 열리므로 다른 확인보다 먼저 전체제품사진 연결을 확인한다(처음 한 번만 고르면 기억). 취소하면 사진 모으기만 건너뛴다.
     let photoRoot: FileSystemDirectoryHandle | null = null;
     let photoRootNote = "";
     if (isActual && dbHandle) {
       const connectedPhoto = await prepareDomeggookRoot();
       if ("root" in connectedPhoto) photoRoot = connectedPhoto.root;
-      else photoRootNote = "★전체제품사진 폴더를 연결하지 않아 사진 모으기는 건너뛰었습니다.";
+      else photoRootNote = "전체제품사진 폴더를 연결하지 않아 사진 모으기는 건너뛰었습니다.";
     }
 
     let check = { duplicate: modelDuplicate, reregisterable: modelReregisterable, message: modelCheckMessage, existingSkus: modelExistingSkus };
@@ -4918,7 +4918,7 @@ export default function Home() {
                       checked={similarPick.selected.includes(item.rel)}
                       onChange={event => setSimilarPick(prev => prev && ({ ...prev, selected: event.target.checked ? [...prev.selected, item.rel] : prev.selected.filter(rel => rel !== item.rel) }))}
                     />{" "}
-                    ★전체제품사진\{item.rel} (파일 {item.fileCount}개){item.recorded ? " · 사진선택에서 가져온 폴더" : ""}
+                    전체제품사진\{item.rel} (파일 {item.fileCount}개){item.recorded ? " · 사진선택에서 가져온 폴더" : ""}
                   </label>
                 </li>
               ))}
@@ -4937,7 +4937,7 @@ export default function Home() {
         {dbSupported && (
           <div className="dbFileList" role="group" aria-label="빈 폴더 정리">
             <div className="finalSaveActions">
-              <button type="button" disabled={emptyBusy || batchBusy} onClick={() => void findEmptyFolders()} title="★전체제품사진\01 과 01\_제품별 아래에서 원본을 옮기고 남은 빈 모델 폴더를 찾습니다. 찾기만 하고 지우지 않습니다.">
+              <button type="button" disabled={emptyBusy || batchBusy} onClick={() => void findEmptyFolders()} title="전체제품사진\01 과 01\_제품별 아래에서 원본을 옮기고 남은 빈 모델 폴더를 찾습니다. 찾기만 하고 지우지 않습니다.">
                 {emptyBusy && !emptyFolders ? "찾는 중..." : "빈 폴더 정리(01 원본 폴더)"}
               </button>
               {emptyFolders && emptyFolders.length > 0 && (
@@ -4949,7 +4949,7 @@ export default function Home() {
             </div>
             {emptyStatus && <p className={emptyStatus.startsWith("오류") ? "error" : "detailMessage"}>{emptyStatus}</p>}
             {emptyFolders && emptyFolders.length > 0 && (
-              <details open><summary>지울 빈 폴더 {emptyFolders.length}개(파일 없음)</summary><ul>{emptyFolders.slice(0, 300).map(item => <li key={item.rel}>★전체제품사진\{item.rel}</li>)}</ul>{emptyFolders.length > 300 && <p className="saveExplain">…외 {emptyFolders.length - 300}개</p>}</details>
+              <details open><summary>지울 빈 폴더 {emptyFolders.length}개(파일 없음)</summary><ul>{emptyFolders.slice(0, 300).map(item => <li key={item.rel}>전체제품사진\{item.rel}</li>)}</ul>{emptyFolders.length > 300 && <p className="saveExplain">…외 {emptyFolders.length - 300}개</p>}</details>
             )}
             {emptyLog.length > 0 && (
               <details open={emptyLog.some(line => line.startsWith("건너뜀"))}><summary>빈 폴더 정리 결과 {emptyLog.length}건</summary><ul>{emptyLog.slice(0, 300).map((line, index) => <li key={index}>{line}</li>)}</ul></details>

@@ -65,7 +65,7 @@ async function connectedRoot() {
 }
 
 const LEGACY_MODEL_PARENT = "_제품별";
-/** 상품DB(등록 저장) 폴더 이름. ★전체제품사진 안에 있다. */
+/** 상품DB(등록 저장) 폴더 이름. 전체제품사진 안에 있다. */
 const DB_FOLDER_NAME = "상품등록자동저장";
 
 const IMAGE_FILE = /\.(jpe?g|png|webp)$/i;
@@ -119,13 +119,13 @@ const OTHER_MODEL_FOLDER = /(^|[^a-z0-9])[mw][a-z]\d{3,}/i;
 /** 연결표 폴더를 여는 단계. 1차 확정(이 모델) → 2차 같은 폴더 공용(착용컷 등) → 3차 같은 폴더의 다른 모델 폴더. */
 /**
  * 2026-12-11 상품등록자동저장\카테고리\모델명 폴더를 이름(대소문자 무시)으로 찾는다. 카테고리 폴더 수십 개만 확인하므로 빠르다.
- * 연결한 폴더가 ★전체제품사진이든 그 위(내 드라이브)든 모두 처리한다.
+ * 연결한 폴더가 전체제품사진이든 그 위(내 드라이브)든 모두 처리한다.
  */
 async function findDbModelDirs(root: FileSystemDirectoryHandle, modelNames: string[]): Promise<{ dir: FileSystemDirectoryHandle; id: string }[]> {
   const wanted = new Set(modelNames.map(name => name.trim().toLowerCase()).filter(Boolean));
   const result: { dir: FileSystemDirectoryHandle; id: string }[] = [];
   if (!wanted.size) return result;
-  for (const segments of [[DB_FOLDER_NAME], ["★전체제품사진", DB_FOLDER_NAME]]) {
+  for (const segments of [[DB_FOLDER_NAME], ["전체제품사진", DB_FOLDER_NAME]]) {
     const dbDir = await descend(root, segments).catch(() => null);
     if (!dbDir) continue;
     for await (const [categoryName, category] of (dbDir as any).entries()) {
@@ -147,7 +147,7 @@ export const FOLDER_TIER_LABELS: Record<FolderTier, string> = {
 };
 
 /**
- * 상품 연결표의 확정 폴더(예: G:\내 드라이브\★전체제품사진\we00290)를 전체 검색 없이 바로 연다.
+ * 상품 연결표의 확정 폴더(예: G:\내 드라이브\전체제품사진\we00290)를 전체 검색 없이 바로 연다.
  * 연결한 폴더가 경로의 어느 단계인지 모르므로, 긴 경로부터 줄여가며 처음 열리는 위치를 쓴다.
  * 확정 폴더가 여러 모델을 담은 묶음 폴더(grouped)이면 tier로 나눠 연다:
  * 1차 = modelKeys와 맞는 하위 폴더, 2차 = 모델번호 없는 사진·폴더, 3차 = 다른 모델번호 하위 폴더.
@@ -210,13 +210,13 @@ export async function openPhotoFolders(folderPaths: string[], modelKeys: string[
   }
   // 폴더 통합 후 예전 확정 경로가 사라졌다면, 새 분류 위치의 정확한 모델 폴더만 확인한다.
   // 복합 촬영 자료는 해당 모델명이 붙은 하위 폴더가 있을 때만 연다.
-  if (tier === 1 && !found.length && root.name === "★전체제품사진") {
+  if (tier === 1 && !found.length && root.name === "전체제품사진") {
     const exactNames = new Set(modelKeys.map(key => key.trim().toLowerCase()).filter(Boolean));
     const isModelFolderName = (name: string) => [...exactNames].some(key => {
       const lower = name.toLowerCase();
       return lower.startsWith(key) && !/[a-z0-9]/.test(lower[key.length] || "");
     });
-    // 2026-12-11 연결표에 옛 경로(N:\개인\★전체제품사진\모델명 등)가 남아 있어도 새 구조 모델 폴더를 먼저 연다.
+    // 2026-12-11 연결표에 옛 경로(N:\개인\전체제품사진\모델명 등)가 남아 있어도 새 구조 모델 폴더를 먼저 연다.
     for (const model of await findDbModelDirs(root, [...exactNames])) {
       label = "1차 · 이동된 모델 폴더";
       await collect(model.dir, model.id);
@@ -246,16 +246,16 @@ export async function openPhotoFolders(folderPaths: string[], modelKeys: string[
 }
 
 /**
- * 2026-11-04 속도 개선: ★전체제품사진/01/_제품별/모델명 폴더를 이름으로 바로 열어 그 안(_통합원본_xx 등 하위 폴더 포함) 사진을 읽는다.
+ * 2026-11-04 속도 개선: 전체제품사진/01/_제품별/모델명 폴더를 이름으로 바로 열어 그 안(_통합원본_xx 등 하위 폴더 포함) 사진을 읽는다.
  * 사진 폴더 전체를 훑지 않으므로 몇 초면 끝난다. 폴더가 없으면 빈 목록을 돌려주고, 호출한 쪽이 전체 검색으로 넘어간다.
- * 연결한 폴더가 ★전체제품사진이든 그 위 폴더든 모두 처리한다. 대소문자(WH011195/wh011195)는 둘 다 시도한다.
+ * 연결한 폴더가 전체제품사진이든 그 위 폴더든 모두 처리한다. 대소문자(WH011195/wh011195)는 둘 다 시도한다.
  */
 export async function openModelFolderDirect(modelNames: string[], existing: LocalPhoto[] = []): Promise<LocalPhoto[]> {
   const root = await connectedRoot();
   const names = [...new Set(modelNames.map(name => name.trim()).filter(Boolean).flatMap(name => [name, name.toUpperCase(), name.toLowerCase()]))];
   if (!names.length) return [];
-  // 2026-12-10 폴더 구조: ★전체제품사진/01/모델명 (예전 01/_제품별/모델명도 옮기기 전까지는 함께 찾는다)
-  const baseSets: string[][] = root.name === "★전체제품사진" ? [["01"], ["01", LEGACY_MODEL_PARENT]] : [["★전체제품사진", "01"], ["01"], ["★전체제품사진", "01", LEGACY_MODEL_PARENT], ["01", LEGACY_MODEL_PARENT]];
+  // 2026-12-10 폴더 구조: 전체제품사진/01/모델명 (예전 01/_제품별/모델명도 옮기기 전까지는 함께 찾는다)
+  const baseSets: string[][] = root.name === "전체제품사진" ? [["01"], ["01", LEGACY_MODEL_PARENT]] : [["전체제품사진", "01"], ["01"], ["전체제품사진", "01", LEGACY_MODEL_PARENT], ["01", LEGACY_MODEL_PARENT]];
   const seen = new Set(existing.map(photo => duplicateKey(photo.file)));
   const existingIds = new Set(existing.map(photo => photo.id));
   const found: LocalPhoto[] = [];
@@ -501,7 +501,7 @@ async function treeIndex(root: FileSystemDirectoryHandle, refresh: boolean): Pro
 }
 
 /**
- * 저장된 목록에서 못 찾았을 때: 전체를 다시 훑지 않고 위 3단계(예: ★전체제품사진/01/_제품별/모델폴더)까지만
+ * 저장된 목록에서 못 찾았을 때: 전체를 다시 훑지 않고 위 3단계(예: 전체제품사진/01/_제품별/모델폴더)까지만
  * 이름을 보고, 모델명·SKU가 붙은 새 폴더가 있으면 그 폴더 사진만 경로 목록에 더한다.
  */
 async function quickScanNewFolders(root: FileSystemDirectoryHandle, index: TreeIndex, searchTerms: string[]): Promise<boolean> {
@@ -540,7 +540,7 @@ async function quickScanNewFolders(root: FileSystemDirectoryHandle, index: TreeI
 }
 
 /**
- * 2026-11-13 작업대기 폴더(★전체제품사진/03/_모음·분류자료/신상작업/2.작업대기/기존상품 수정/모델 폴더)는
+ * 2026-11-13 작업대기 폴더(전체제품사진/03/_모음·분류자료/신상작업/2.작업대기/기존상품 수정/모델 폴더)는
  * 위쪽 3단계 확인(quickScanNewFolders)으로는 닿지 않는 깊이다. 이 위치만 바로 열어 폴더 이름에 모델명이 들어간
  * 폴더(예: "wn00321 wn00322 코인 세트")의 사진을 경로 목록에 더한다. 폴더 두 곳(2.작업대기, 그 아래 한 단계)만 열어서 빠르다.
  */
@@ -564,8 +564,8 @@ async function quickScanWorkFolders(root: FileSystemDirectoryHandle, index: Tree
     }
     return list;
   };
-  // 연결한 폴더가 ★전체제품사진이든 그 위 폴더(내 드라이브)든 모두 처리한다.
-  const baseSets: string[][] = [WORK_WAITING_SEGMENTS, ["★전체제품사진", ...WORK_WAITING_SEGMENTS]];
+  // 연결한 폴더가 전체제품사진이든 그 위 폴더(내 드라이브)든 모두 처리한다.
+  const baseSets: string[][] = [WORK_WAITING_SEGMENTS, ["전체제품사진", ...WORK_WAITING_SEGMENTS]];
   for (const segments of baseSets) {
     const base = await descend(root, segments).catch(() => null);
     if (!base) continue;
@@ -966,7 +966,7 @@ export async function readProductInfoText(folderPath: string): Promise<string | 
 }
 
 /**
- * 2026-11-10 신상등록대기 폴더 목록. 연결한 사진 폴더(★전체제품사진) 아래 '신상등록대기' 폴더 안의
+ * 2026-11-10 신상등록대기 폴더 목록. 연결한 사진 폴더(전체제품사진) 아래 '신상등록대기' 폴더 안의
  * 카테고리 폴더(귀걸이·목걸이 …)와 그 안의 개별 제품 폴더(예: "we041114 얇은 쓰리링 귀걸이")를 이름 그대로 읽는다.
  * 사진 파일은 열지 않는다. 읽은 목록은 이 컴퓨터에 저장해 두고, 새로고침 버튼을 누를 때만 다시 읽는다.
  */
@@ -991,7 +991,7 @@ export async function refreshWaitingFolders(): Promise<WaitingFolders> {
       try { base = await (entry as FileSystemDirectoryHandle).getDirectoryHandle(WAITING_FOLDER); basePath = [name, WAITING_FOLDER]; break; } catch { /* 다음 폴더 */ }
     }
   }
-  if (!base || !basePath) throw new Error(`연결된 사진 폴더(${root.name}) 안에서 '${WAITING_FOLDER}' 폴더를 찾지 못했습니다. 사진 폴더를 ★전체제품사진 폴더로 다시 연결해 주세요.`);
+  if (!base || !basePath) throw new Error(`연결된 사진 폴더(${root.name}) 안에서 '${WAITING_FOLDER}' 폴더를 찾지 못했습니다. 사진 폴더를 전체제품사진 폴더로 다시 연결해 주세요.`);
   const subfolders = async (dir: FileSystemDirectoryHandle) => {
     const list: [string, FileSystemDirectoryHandle][] = [];
     for await (const [name, entry] of (dir as any).entries() as AsyncIterable<[string, any]>) {
@@ -1028,7 +1028,7 @@ export async function finishWaitingFolder(folderPath: string, dbRoot: FileSystem
   const root = await connectedRoot();
   const write = { mode: "readwrite" as const };
   if (await (root as any).queryPermission(write) !== "granted" && await (root as any).requestPermission(write) !== "granted") {
-    throw new Error("사진 폴더(★전체제품사진)에 쓰기 권한이 필요합니다. 허용을 눌러주세요.");
+    throw new Error("사진 폴더(전체제품사진)에 쓰기 권한이 필요합니다. 허용을 눌러주세요.");
   }
   const segments = folderPath.split("/").filter(Boolean);
   const name = segments[segments.length - 1];

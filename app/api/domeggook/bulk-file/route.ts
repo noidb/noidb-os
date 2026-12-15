@@ -10,7 +10,7 @@ import { appendSheetRows, ensureHiddenSheet, fetchSheetRows, isWmsGoogleSheetsCo
 /**
  * 2026-12-15 도매꾹 대량등록 파일 만들기(버튼 한 번).
  * - 대상: 재고과다 탭 현재상태 '도매꾹 파일생성' 줄 전부(모델명별로 묶음). 도매꾹 판매가(AK) 빈 줄은 건너뛰고 알림.
- * - 사진: 드라이브 ★전체제품사진\상품등록자동저장\카테고리\모델명\도매꾹 의 모델명_썸네일.jpg·모델명_01~NN.jpg.
+ * - 사진: 드라이브 전체제품사진\상품등록자동저장\카테고리\모델명\도매꾹 의 모델명_썸네일.jpg·모델명_01~NN.jpg.
  * - preview: 읽기만 하고 점검 결과를 돌려준다. create: 파일 저장 → 저장된 줄만 현재상태 '도매꾹 등록완료'.
  */
 export const runtime = "nodejs";
@@ -21,7 +21,7 @@ const STATUS_READY = "도매꾹 파일생성";
 const STATUS_DONE = "도매꾹 등록완료";
 const LOG_TAB = "재고과다_덮어쓰기기록";
 const LOG_HEADERS = ["기록시각", "모델명", "모델SKU", "행번호", "칸", "이전 값", "새 값"];
-const PHOTO_ROOT = "★전체제품사진";
+const PHOTO_ROOT = "전체제품사진";
 const DB_ROOT = "상품등록자동저장";
 const DOME_FOLDER = "도매꾹";
 const DRIVE_FILES = "https://www.googleapis.com/drive/v3/files";
