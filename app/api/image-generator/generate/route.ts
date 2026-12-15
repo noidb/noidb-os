@@ -22,16 +22,16 @@ function parseDataUrl(dataUrl: string) {
  * 2026-12-15 사용자가 '기준'으로 고른 착용컷의 옷·머리색·배경을 글로 읽는다.
  * 얼굴이 가려진 사진(거울셀카)이나 상품 색 재편집처럼 기준 사진을 빼고 보내는 경우에도 같은 옷·머리·배경을 유지하기 위해서다.
  */
-async function describeLookReference(dataUrl: string, apiKey: string): Promise<{ clothing: string; garment: string; hair: string; background: string } | null> {
+async function describeLookReference(dataUrl: string, apiKey: string): Promise<{ clothing: string; garment: string; hair: string; background: string; hairstyle: string; face: string } | null> {
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "gpt-4.1-mini",
-        max_output_tokens: 200,
+        max_output_tokens: 320,
         input: [{ role: "user", content: [
-          { type: "input_text", text: "Describe the model in this photo in English, ignoring any scarf, jewelry, hat or other accessory she or he wears. Answer exactly four lines. CLOTHING_COLOR: the main color of the clothing (for example deep black). GARMENT: the clothing design in at most 12 words (for example a long black wool wrap coat with notched lapels). HAIR: the hair color in at most 5 words. BACKGROUND: the background color, tone and lighting in at most 15 words (for example a plain soft warm gray studio wall, soft daylight)." },
+          { type: "input_text", text: "Describe the model in this photo in English, ignoring any scarf, jewelry, hat or other accessory she or he wears. Answer exactly six lines. CLOTHING_COLOR: the main color of the clothing (for example deep black). GARMENT: the clothing design in at most 12 words (for example a long black wool wrap coat with notched lapels). HAIR: the hair color in at most 5 words. BACKGROUND: the background color, tone and lighting in at most 15 words (for example a plain soft warm gray studio wall, soft daylight). HAIRSTYLE: length, parting, fringe, waves or straightness and volume in at most 15 words. FACE: face shape, eyebrows, eye shape, nose, lips and overall impression in at most 25 words." },
           { type: "input_image", image_url: dataUrl, detail: "low" },
         ] }],
       }),
@@ -40,8 +40,8 @@ async function describeLookReference(dataUrl: string, apiKey: string): Promise<{
     if (!response.ok) return null;
     const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
     const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n") || "";
-    const pick = (key: string) => (text.match(new RegExp(`${key}:\\s*(.+)`, "i"))?.[1] || "").replace(/[`"]+/g, "").trim().slice(0, 120);
-    const result = { clothing: pick("CLOTHING_COLOR"), garment: pick("GARMENT"), hair: pick("HAIR"), background: pick("BACKGROUND") };
+    const pick = (key: string) => (text.match(new RegExp(`${key}:\\s*(.+)`, "i"))?.[1] || "").replace(/[`"]+/g, "").trim().slice(0, 200);
+    const result = { clothing: pick("CLOTHING_COLOR"), garment: pick("GARMENT"), hair: pick("HAIR"), background: pick("BACKGROUND"), hairstyle: pick("HAIRSTYLE"), face: pick("FACE") };
     return result.clothing || result.background ? result : null;
   } catch {
     return null;
@@ -199,7 +199,7 @@ ${productRecolor ? `PRODUCT COLOR: the user asked to recolor the product to ${pr
 
 The single input image is the exact photograph to edit. The output must contain the same exact product, not a similar or redesigned item.`;
     if (sectionKind === "wear") {
-    const look = (body.look || null) as { skin?: string; eyes?: string; hair?: string; hairstyle?: string; clothing?: string; garment?: string; background?: string } | null;
+    const look = (body.look || null) as { skin?: string; eyes?: string; hair?: string; hairstyle?: string; clothing?: string; garment?: string; background?: string; face?: string } | null;
     const hasLookReference = body.hasLookReference === true;
     // 기준 사진에서 읽은 옷·머리·배경 글이 있으면(기준 사진을 못 보낼 때도) 그것을 계절 선택·반대 머리색·분위기보다 우선한다.
     const lookFromReference = body.lookFromReference === true;
@@ -210,7 +210,7 @@ The single input image is the exact photograph to edit. The output must contain 
     const eyesLine = look?.eyes ? `eyes: ${look.eyes}, without changing where the eyes are` : "eyes: a different natural eye shape and eye color, without changing where the eyes are";
     const faceLine = hasLookReference
       ? "face: IDENTICAL to the person in the SECOND input image (same face shape, forehead, eyebrow shape, eye shape and eyelid, nose bridge and tip, lip shape and fullness, jawline, cheek contour and smile style). The face of the first input image must NOT appear in the output at all. The SECOND image defines ONLY who the person is, never the pose: the head orientation (turn left or right, tilt, chin up or down), gaze direction, expression intensity and the placement of the eyes, nose and mouth must follow the FIRST image exactly, even if the SECOND image shows a frontal face"
-      : "face: a clearly different person from the input: change the facial FEATURES only (face shape and jawline, eyebrow shape, eye shape and eyelid type, nose bridge and tip, lip shape and fullness) so she or he reads as a different person side by side, still a natural, attractive adult of the same gender and age range. This identity change must NEVER change the head orientation, head tilt, gaze direction, expression, face size in the frame, or where the eyes, nose and mouth are placed: those stay exactly as in the input";
+      : lookFromReference && look?.face ? `face: the same woman or man as the model of this set: ${look.face}. Change the facial FEATURES of the input to this face; never change the head orientation, head tilt, gaze direction, expression, face size in the frame, or where the eyes, nose and mouth are placed` : "face: a clearly different person from the input: change the facial FEATURES only (face shape and jawline, eyebrow shape, eye shape and eyelid type, nose bridge and tip, lip shape and fullness) so she or he reads as a different person side by side, still a natural, attractive adult of the same gender and age range. This identity change must NEVER change the head orientation, head tilt, gaze direction, expression, face size in the frame, or where the eyes, nose and mouth are placed: those stay exactly as in the input";
     // 2026-11-30 참고 사진(두 번째)의 얼굴을 따르다 보니 3장 모두 같은 정면 얼굴이 되었다. 편집할 사진의 고개 방향을 글로 읽어 따로 못 박는다.
     const headPose = String(body.headPose || "").trim();
     const poseLine = hasLookReference
@@ -261,7 +261,7 @@ The single input image is the exact photograph to edit. The output must contain 
       : "";
     return `${shared}${lookNote}
 
-This is a WEAR SHOT. COMPOSITION LOCK (second only to the product rule, and it overrides every appearance instruction and every reference image): the output must have the SAME composition as the FIRST input image. A frontal face stays frontal and looks straight into the camera; a side or three-quarter view keeps the same side and the same degree of turn; the gaze keeps the same direction; the expression keeps the same smile or mouth shape. The crop edges stay identical: if the top of the head, forehead, chin or shoulders are cut off by the frame in the input, they are cut off at exactly the same place in the output. Keep the same camera distance and zoom, so the face and the product have the same size in the frame; never zoom out to show more of the body, and never zoom in. Never add earrings, necklaces, rings or any other accessory that is not in the input. FRAMING LOCK FOR FULL-BODY AND MIRROR SELFIE PHOTOS (as strict as the product rule): if the input shows the body down to the waist, hips, knees or feet, the output must show exactly the same length of body with the same top and bottom crop (for example from the head to below the knees and the skirt hem); never crop it into an upper-body or face shot, never zoom in on the face, and keep the face the same small size in the frame as in the input. Draw the facial details at that same small size. PHONE OR HAND IN FRONT OF THE FACE (for example a mirror selfie): keep the phone or hand at the same position, size and angle as in the input. The face must never look half-erased or incomplete: every part of the face that is NOT behind the phone or hand (an eye, an eyebrow, the nose, the mouth, the cheek, the jawline or chin) must be fully and naturally drawn with real, recognizable features, exactly where they would be on a real face. Never leave blank, smooth, featureless skin where an eye, nose or mouth should be. If a feature would only be partly visible, either draw it naturally peeking out beside the phone or let the phone cover it completely; never an in-between missing feature. Keep the photograph's composition exactly as it is: the same framing, crop, camera angle and distance, the same pose, the same head and body position and orientation, the same position and scale of the face, ear, neck, hand and shoulders. Nothing may move, rotate, zoom or reframe. Only the following appearance attributes must change, and each change must be clearly visible when the output is compared side by side with the input:
+This is a WEAR SHOT. COMPOSITION LOCK (second only to the product rule, and it overrides every appearance instruction and every reference image): the output must have the SAME composition as the FIRST input image. A frontal face stays frontal and looks straight into the camera; a side or three-quarter view keeps the same side and the same degree of turn; the gaze keeps the same direction; the expression keeps the same smile or mouth shape. The crop edges stay identical: if the top of the head, forehead, chin or shoulders are cut off by the frame in the input, they are cut off at exactly the same place in the output. Keep the same camera distance and zoom, so the face and the product have the same size in the frame; never zoom out to show more of the body, and never zoom in. Never add earrings, necklaces, rings or any other accessory that is not in the input. FRAMING LOCK FOR FULL-BODY AND MIRROR SELFIE PHOTOS (as strict as the product rule): if the input shows the body down to the waist, hips, knees or feet, the output must show exactly the same length of body with the same top and bottom crop (for example from the head to below the knees and the skirt hem); never crop it into an upper-body or face shot, never zoom in on the face, and keep the face the same small size in the frame as in the input. Keep BOTH frame edges where they are: if the top of the head or the phone is cut by the top edge in the input, it stays cut the same way; never add empty space above the head and never shift the person down or up in the frame, because that cuts off the legs or hem at the bottom. The lowest visible part of the body or clothing (hem, knees, legs or feet) must be at the same height near the bottom edge as in the input. Draw the facial details at that same small size. PHONE OR HAND IN FRONT OF THE FACE (for example a mirror selfie): keep the phone or hand at the same position, size and angle as in the input. The face must never look half-erased or incomplete: every part of the face that is NOT behind the phone or hand (an eye, an eyebrow, the nose, the mouth, the cheek, the jawline or chin) must be fully and naturally drawn with real, recognizable features, exactly where they would be on a real face. Never leave blank, smooth, featureless skin where an eye, nose or mouth should be. If a feature would only be partly visible, either draw it naturally peeking out beside the phone or let the phone cover it completely; never an in-between missing feature. Keep the photograph's composition exactly as it is: the same framing, crop, camera angle and distance, the same pose, the same head and body position and orientation, the same position and scale of the face, ear, neck, hand and shoulders. Nothing may move, rotate, zoom or reframe. Only the following appearance attributes must change, and each change must be clearly visible when the output is compared side by side with the input:
 - ${skinLine};
 - ${eyesLine};
 - ${faceLine};
@@ -351,7 +351,7 @@ export async function POST(request: NextRequest) {
         // 기준 사진의 옷·머리색·배경을 글로도 넣어 둔다. 기준 사진을 빼고 보내는 경우(얼굴 가림·재편집)에도 이 글로 같은 모습을 유지한다.
         if (refLook) {
           const base = (body.look || {}) as Record<string, unknown>;
-          body.look = { ...base, ...(refLook.clothing ? { clothing: refLook.clothing } : {}), ...(refLook.garment ? { garment: refLook.garment } : {}), ...(refLook.hair ? { hair: refLook.hair } : {}), ...(refLook.background ? { background: refLook.background } : {}) };
+          body.look = { ...base, ...(refLook.clothing ? { clothing: refLook.clothing } : {}), ...(refLook.garment ? { garment: refLook.garment } : {}), ...(refLook.hair ? { hair: refLook.hair } : {}), ...(refLook.background ? { background: refLook.background } : {}), ...(refLook.hairstyle ? { hairstyle: refLook.hairstyle } : {}), ...(refLook.face ? { face: refLook.face } : {}) };
           body.lookFromReference = true;
         }
         body.headPose = read.pose;
