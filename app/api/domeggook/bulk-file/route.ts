@@ -133,6 +133,7 @@ async function checkModels(): Promise<{ checks: ModelCheck[]; skipped: { sku: st
     const model = row.values["모델명/품번"];
     if (!row.values["도매꾹 판매가"]) { skipped.push({ sku: row.sku, model, reason: "도매꾹 판매가(AK) 빈칸" }); continue; }
     if (!row.values["현재고"]) { skipped.push({ sku: row.sku, model, reason: "현재고 빈칸" }); continue; }
+    if (!(Number(row.values["현재고"].replace(/[^\d.-]/g, "")) > 0)) { skipped.push({ sku: row.sku, model, reason: "현재고 0" }); continue; }
     if (!model) { skipped.push({ sku: row.sku, model: "", reason: "모델명 빈칸" }); continue; }
     groups.set(model, [...(groups.get(model) || []), row]);
   }
