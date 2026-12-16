@@ -930,12 +930,13 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       // 2026-11-17 가져온 사진은 모두 '제품컷'으로 시작해서, 모델 사진도 배경만 바뀌는 문제가 있었다.
       // 아직 구분하지 않은 사진만 AI 편집 전에 한 번에 구분한다(직접 바꾼 사진·이미 구분된 사진은 건드리지 않는다).
       let workingSections = originalSections;
-      const unsorted = originalSections.filter(section => (sectionActions[section.id] || "edit") === "edit" && section.reason === UNSORTED_REASON);
+      // 2026-12-16 구분 전 사진을 '기준'으로 누르면 그 사진은 '원본 그대로'가 되어 구분에서 빠졌고, 제품컷으로 남아 착용컷 기준이 전달되지 않았다. 기준 사진도 구분에 포함한다.
+      const unsorted = originalSections.filter(section => section.reason === UNSORTED_REASON && ((sectionActions[section.id] || "edit") === "edit" || section.id === unsortedAnchorId));
       if (unsorted.length) {
         const classified = await classifyKinds(unsorted, true);
         if (stopRef.current) throw new Error("STOPPED");
         // 2026-11-17 구분에 실패한 사진을 몰래 제품컷으로 편집하면 모델 사진의 얼굴·옷이 안 바뀐다. 실패하면 멈추고 직접 확인하게 한다.
-        const failedCount = classified.filter(section => section.reason === UNSORTED_REASON).length;
+        const failedCount = classified.filter(section => section.reason === UNSORTED_REASON && section.id !== unsortedAnchorId).length;
         if (failedCount) throw new Error(`제품컷·착용컷 구분에 실패한 사진이 ${failedCount}장 있습니다. 각 사진의 "제품컷 → 착용컷으로 변경" 버튼으로 직접 확인한 뒤 새로 만들기를 다시 눌러주세요.`);
         const sorted = new Map(classified.map(section => [section.id, section]));
         workingSections = originalSections.map(section => sorted.get(section.id) || section);
