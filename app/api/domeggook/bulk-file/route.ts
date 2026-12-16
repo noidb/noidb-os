@@ -275,7 +275,14 @@ export async function POST(req: NextRequest) {
     const combined = buildDomeggookXls(made.map(m => m.row));
     const combinedRequested = `도매꾹_신규등록_${made.length}개통합_${stamp}.xls`;
     const dbRootId = await resolveDbRoot();
-    const combinedName = await uploadToFolder(dbRootId, combinedRequested, combined);
+    // 2026-12-16 통합 파일 저장 실패는 전체 실패로 만들지 않고 알려서, 화면이 다운로드로 대신하게 한다.
+    let combinedName = "";
+    let combinedError = "";
+    try {
+      combinedName = await uploadToFolder(dbRootId, combinedRequested, combined);
+    } catch (error) {
+      combinedError = error instanceof Error ? error.message : String(error);
+    }
 
     // 파일이 저장된 모델의 줄만 '도매꾹 등록완료'로 바꾼다. 바꾸기 직전에 다시 읽어, 그사이 상태가 바뀐 줄은 건드리지 않는다.
     const sheet = await fetchSheetRows(OVERSTOCK_TAB);
@@ -306,7 +313,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       made: made.map(m => ({ model: m.model, file: m.file, folder: `${PHOTO_ROOT}\\${DB_ROOT}\\${m.check.category}\\${m.model}\\${DOME_FOLDER}` })),
-      combined: { name: combinedName, folder: `${PHOTO_ROOT}\\${DB_ROOT}`, base64: combined.toString("base64") },
+      combined: { name: combinedName || combinedRequested, folder: `${PHOTO_ROOT}\\${DB_ROOT}`, base64: combined.toString("base64"), saved: !combinedError, error: combinedError },
       failed,
       skipped,
       statusChanged: updates.length,

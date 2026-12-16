@@ -17,7 +17,7 @@ type ModelCheck = {
 type Skipped = { sku: string; model: string; reason: string };
 type CreateResult = {
   made: { model: string; file: string; folder: string }[];
-  combined: { name: string; folder: string; base64: string };
+  combined: { name: string; folder: string; base64: string; saved?: boolean; error?: string };
   failed: { model: string; error: string }[];
   statusChanged: number;
   statusError: string;
@@ -34,6 +34,33 @@ function downloadBase64(base64: string, name: string) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+// 2026-12-16 드라이브(G:) 기준 전체 경로. 드라이브 글자(G:)는 사이트에서 쓰는 기준 표기로 만든 추정값.
+const DRIVE_PREFIX = "G:\\내 드라이브\\";
+const fullPath = (folder: string, name: string) => `${DRIVE_PREFIX}${folder}${name ? `\\${name}` : ""}`;
+
+function CopyPathButton({ text, label = "경로 복사" }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    }
+    setDone(true);
+    setTimeout(() => setDone(false), 2000);
+  };
+  return (
+    <button className="secondaryButton" type="button" style={{ padding: "8px 16px", borderRadius: 10, fontSize: 13 }} onClick={() => void copy()}>
+      {done ? "복사했습니다" : label}
+    </button>
+  );
 }
 
 export default function DomeggookBulkPanel() {
@@ -105,7 +132,8 @@ export default function DomeggookBulkPanel() {
       setResult(data);
       setSkipped(data.skipped || []);
       setModels(null);
-      if (data.combined?.base64) downloadBase64(data.combined.base64, data.combined.name);
+      // 드라이브에 저장됐으면 다운로드(=탐색기 '다른 이름으로 저장' 창)를 하지 않는다. 저장 실패 때만 다운로드로 대신한다.
+      if (data.combined?.base64 && data.combined.saved === false) downloadBase64(data.combined.base64, data.combined.name);
     } catch (e) {
       setError(e instanceof Error ? e.message : "파일 만들기 실패");
     } finally {
@@ -186,10 +214,20 @@ export default function DomeggookBulkPanel() {
 
       {result && (
         <div style={{ marginTop: 10 }}>
-          <p><b>완료: {result.made.length}개 상품</b> · 통합 파일 &apos;{result.combined.name}&apos;을 다운로드했고 드라이브 {result.combined.folder}에도 저장했습니다.</p>
-          <button className="secondaryButton" type="button" onClick={() => downloadBase64(result.combined.base64, result.combined.name)}>통합 파일 다시 받기</button>
+          <p><b>완료: {result.made.length}개 상품</b></p>
+          {result.combined.saved === false ? (
+            <p className="dangerAlert">통합 파일을 드라이브에 저장하지 못해 다운로드로 대신 받았습니다(이유: {result.combined.error || "알 수 없음"}). 브라우저 다운로드 폴더를 확인해 주세요.</p>
+          ) : (
+            <div style={{ padding: 10, border: "1px solid #b7d8bd", borderRadius: 10, background: "#f1faf3", margin: "6px 0" }}>
+              <div style={{ fontSize: 16, fontWeight: 700, color: "#1f6b34" }}>자동 저장됨 ✓ (직접 저장하지 않아도 됩니다)</div>
+              <div style={{ fontSize: 15, margin: "4px 0 8px", wordBreak: "break-all" }}>{fullPath(result.combined.folder, result.combined.name)}</div>
+              <CopyPathButton text={fullPath(result.combined.folder, result.combined.name)} />
+              <span style={{ fontSize: 12, marginLeft: 8, color: "#666" }}>드라이브 동기화로 PC의 G: 폴더에 나타나기까지 잠시 걸릴 수 있어요.</span>
+            </div>
+          )}
+          <button className="secondaryButton" type="button" onClick={() => downloadBase64(result.combined.base64, result.combined.name)}>통합 파일 따로 받기(필요할 때만)</button>
           <ul style={{ margin: "6px 0 6px 18px", fontSize: 13 }}>
-            {result.made.map(m => <li key={m.model}>{m.model} → {m.folder}\{m.file}</li>)}
+            {result.made.map(m => <li key={m.model} style={{ margin: "4px 0" }}>{m.model} → {m.folder}\{m.file} <CopyPathButton text={fullPath(m.folder, m.file)} /></li>)}
           </ul>
           {result.madePublic > 0 && <p style={{ fontSize: 13 }}>도매꾹이 읽을 수 있게 비공개였던 사진 {result.madePublic}장을 &apos;링크가 있는 사용자 보기&apos;로 바꿨습니다. 반영에 10~20분 걸릴 수 있어요.</p>}
           {result.failed.length > 0 && <p className="dangerAlert">실패: {result.failed.map(f => `${f.model}(${f.error})`).join(", ")}</p>}
