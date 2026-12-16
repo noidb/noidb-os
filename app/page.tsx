@@ -3413,7 +3413,7 @@ export default function Home() {
         ...report.removedFolders.map(line => `빈 원래 폴더 삭제: ${line}`),
         ...report.keptFolders.map(line => `원래 폴더 남김: ${line}`),
       ]);
-      const summary = `원본 이동 ${report.moved.length}개 · 중복정리 ${report.duplicates.length}개 · 실패 ${report.failed.length}개 · 확인 필요 ${report.review.length}건 → ${report.target} (기록: 모델명 폴더의 원본이동기록.txt)`;
+      const summary = `원본 이동 ${report.moved.length}개 · 중복정리 ${report.duplicates.length}개 · 실패 ${report.failed.length}개 · 확인 필요 ${report.review.length}건 · 빈 폴더 ${report.removedFolders.length}개 정리 → ${report.target} (기록: 모델명 폴더의 원본이동기록.txt)`;
       setBatchStatus(report.failed.length ? `오류: ${summary} · 실패한 파일은 원래 자리에 그대로 있습니다. 아래 목록을 확인하세요. · ${base}` : `${summary} · ${base}`);
   };
 
@@ -3549,7 +3549,7 @@ export default function Home() {
       ...report.failed.map(line => `실패(원본 그대로): ${line}`),
       ...report.review.map(line => `확인 필요(옮기지 않음): ${line}`),
     ]);
-    return `사진 모으기: 이동 ${report.moved.length} · 중복정리 ${report.duplicates.length} · 실패 ${report.failed.length}${report.failed.length ? "(실패한 파일은 원래 자리에 그대로)" : ""} · 확인 필요 ${report.review.length} → ${report.target}`;
+    return `사진 모으기: 이동 ${report.moved.length} · 중복정리 ${report.duplicates.length} · 실패 ${report.failed.length}${report.failed.length ? "(실패한 파일은 원래 자리에 그대로)" : ""} · 확인 필요 ${report.review.length} · 빈 폴더 ${report.removedFolders.length}개 정리 → ${report.target}`;
   };
 
   const batchSave = async () => {

@@ -226,7 +226,8 @@ export type ScanResult = {
   folders: string[];
   items: OriginalItem[];
   review: string[];
-  legacyDirs: { parent: FileSystemDirectoryHandle; name: string }[];
+  /** ups: 이 폴더의 윗단계 폴더(가까운 순, 맨 위 폴더·_제품별 제외). 옮긴 뒤 그 폴더가 비었을 때만 위로 올라가며 지운다. */
+  legacyDirs: { parent: FileSystemDirectoryHandle; name: string; ups?: { parent: FileSystemDirectoryHandle; name: string }[] }[];
   /** 2026-12-14 이름이 비슷한 01 폴더(앞 글자 다름·뒤에 이름 붙음). 자동으로 옮기지 않고, 사용자가 고른 것(includeSimilar)만 옮긴다. */
   similar: { rel: string; fileCount: number; recorded: boolean }[];
 };
@@ -284,7 +285,15 @@ export async function scanOriginals(root: FileSystemDirectoryHandle, model: stri
   }
   for (const found of [...photoDirs.exact, ...photoDirs.similar.filter(item => chosen.has(item.rel.toLowerCase()))]) {
     folders.push("recorded" in found && found.recorded ? `${found.rel}(사진선택 기록)` : found.rel);
-    legacyDirs.push({ parent: found.parent, name: found.name });
+    const relSegments = found.rel.split("\\").filter(Boolean);
+    const ups: { parent: FileSystemDirectoryHandle; name: string }[] = [];
+    for (let i = relSegments.length - 2; i >= 1; i -= 1) {
+      if (PROTECTED_01_NAMES.has(relSegments[i].toLowerCase())) break;
+      const upParent = await descend(root, relSegments.slice(0, i)).catch(() => null);
+      if (!upParent) break;
+      ups.push({ parent: upParent, name: relSegments[i] });
+    }
+    legacyDirs.push({ parent: found.parent, name: found.name, ups });
     const prefix = found.rel.replace(/\\/g, "/");
     // 01\모델명 직속 파일 → 원본. 이미 '수정'·'도매꾹' 하위 폴더가 있으면 그 이름 그대로 옮긴다.
     await collect(found.dir, prefix, "01", ORIGINAL_FOLDER_NAME, new Set([EDIT_SUBFOLDER_NAME, DOMEGGOOK_SUBFOLDER_NAME]));
@@ -414,13 +423,25 @@ async function removeEmptyTree(parent: FileSystemDirectoryHandle, name: string) 
   await parent.removeEntry(name);
 }
 
+/** 폴더 안에 사진 등 파일이 하나라도 있는지(첫 파일에서 바로 멈춤). 폴더를 못 열면 있는 것으로 본다. */
+async function hasAnyFile(parent: FileSystemDirectoryHandle, name: string): Promise<boolean> {
+  async function scan(dir: FileSystemDirectoryHandle): Promise<boolean> {
+    for await (const [childName, entry] of (dir as any).entries()) {
+      if (entry.kind === "directory") { if (await scan(entry as FileSystemDirectoryHandle)) return true; }
+      else if (!IGNORED_FILES.has(childName.toLowerCase())) return true;
+    }
+    return false;
+  }
+  try { return await scan(await parent.getDirectoryHandle(name)); } catch (e) { return !(e instanceof DOMException && e.name === "NotFoundError"); }
+}
+
 /**
  * 비어 있는 폴더만 지운다(사진 등 파일이 하나라도 있으면 그대로 둔다). 지웠으면 removed: true.
  * 구글드라이브(G:)는 파일을 지운 뒤 목록에서 사라지기까지 잠깐 걸릴 수 있어 1.5초씩 최대 3번 다시 본다.
  */
-async function removeIfEmpty(parent: FileSystemDirectoryHandle, name: string): Promise<{ removed: boolean; reason?: string }> {
+async function removeIfEmpty(parent: FileSystemDirectoryHandle, name: string, tries = 3): Promise<{ removed: boolean; reason?: string }> {
   let reason = "";
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < tries; attempt++) {
     if (attempt) await sleep(1500);
     try {
       const dir = await parent.getDirectoryHandle(name);
@@ -589,6 +610,15 @@ export async function moveOriginals(
     const result = await removeIfEmpty(legacy.parent, legacy.name);
     if (result.removed) report.removedFolders.push(legacy.name);
     else report.keptFolders.push(`${legacy.name} (${result.reason || "비어 있지 않음"})`);
+    // 2026-12-16 방금 비운 폴더의 윗단계 폴더가 완전히 비었을 때만 위로 올라가며 지운다(맨 위 폴더·_제품별은 대상 아님, 파일이 있으면 바로 멈춤).
+    if (result.removed) {
+      for (const up of legacy.ups || []) {
+        if (await hasAnyFile(up.parent, up.name)) break;
+        const upResult = await removeIfEmpty(up.parent, up.name, 1);
+        if (!upResult.removed) break;
+        report.removedFolders.push(`${up.name} (윗단계)`);
+      }
+    }
   }
   await appendMoveLog(modelDir, report).catch(() => undefined);
   return report;
