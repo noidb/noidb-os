@@ -369,6 +369,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const [anchorId, setAnchorId] = useState("");
   // 2026-12-16 제품컷 '기준': 완성된 다른 제품컷의 배경·소품·조명·톤을 따라 하게 한다(착용컷 기준 얼굴과 별개, 임시저장에는 저장 안 함).
   const [productAnchorId, setProductAnchorId] = useState("");
+  // 2026-12-16 제품컷 기준이 같은 상품일 때 상품 색·밝기도 기준에 맞춘다(기본 꺼짐, 임시저장 안 함).
+  const [matchProductColor, setMatchProductColor] = useState(false);
   // 2026-12-16 아직 제품컷/착용컷을 구분하기 전인 사진을 '기준'으로 정한 경우: AI 편집을 시작할 때 구분 결과에 따라 착용컷 기준·제품컷 기준으로 나뉜다.
   const [unsortedAnchorId, setUnsortedAnchorId] = useState("");
   const [pickedPool, setPickedPool] = useState<string[]>([]);
@@ -887,7 +889,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     const response = await fetch("/api/image-generator/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, category, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), references }),
+      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, category, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && matchProductColor && (!color || color === "original"), references }),
       signal,
     });
     // 서버가 JSON이 아닌 글자(용량 초과·시간 초과 등)를 돌려줘도 알아보기 쉬운 안내가 나오게 한다.
@@ -1294,6 +1296,12 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 고개 각도·시선·손 위치를 사진마다 조금씩 다르게 합니다. 기준을 누른 사진이나 모델 요청에 포즈를 적은 사진에는 적용되지 않습니다.">
             <input type="checkbox" checked={poseVary} disabled={busy} onChange={event => { setPoseVary(event.target.checked); invalidateResult(); }} />포즈 약간 바꾸기 (고개·시선·손, 상품은 그대로)
           </label>
+          {(productAnchorId || unsortedAnchorId) && (
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 6, marginTop: 6, fontSize: 12 }} title="제품컷 '기준'으로 고른 사진이 같은 상품일 때만 켜세요. 켜면 기준 사진의 상품 색감(채도·밝기·금속 광택)에 맞춰 상품 색을 보정합니다. 모양·각도·확대·개수는 편집 사진 그대로입니다. 끄면 상품 색은 각 사진 그대로 고정합니다. 제품 컬러를 '원본 유지'로 둘 때만 적용됩니다.">
+              <input type="checkbox" checked={matchProductColor} disabled={busy} style={{ marginTop: 2 }} onChange={event => { setMatchProductColor(event.target.checked); invalidateResult(); }} />
+              <span>같은 상품이에요: 상품 색·밝기도 기준에 맞추기 (기준 제품컷이 같은 상품일 때만{color && color !== "original" ? " · 제품 컬러를 '원본 유지'로 해야 적용" : ""})</span>
+            </label>
+          )}
         </div>
       </article>
       <article>
