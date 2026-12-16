@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { changeProductOptions, readCategoryTemplateInfo, readProductOptions, saveTemplateFile } from "@/lib/product-options/store";
 import { parseCoupangTemplate } from "@/lib/product-options/template-parse";
-import { categoryByCode } from "@/lib/domeggook/category-codes";
+import { categoryByCode, categoryDetailsProblem } from "@/lib/domeggook/category-codes";
 import { colorCodeInputProblem, colorNameKey } from "@/lib/excel/common";
 import type { CategoryConfig, OptionListKey, ProductOptionsConfig } from "@/lib/product-options/types";
 
@@ -50,6 +50,9 @@ type Body = {
   /** saveColorCode: 색상 이름·영문 약자 */
   color?: string;
   code?: string;
+  material?: string;
+  weight?: string;
+  volume?: string;
 };
 
 export async function POST(request: NextRequest) {
@@ -147,6 +150,18 @@ export async function POST(request: NextRequest) {
       if (!categoryByCode(code)) return fail(`도매꾹 코드표에 없는 번호입니다(${code}).`);
       const config = await changeProductOptions(config => {
         config.domeggookCategories = { ...(config.domeggookCategories || {}), [key]: code };
+      });
+      return NextResponse.json({ config }, { headers: NO_STORE });
+    }
+
+    if (action === "saveDomeggookDetails") {
+      const key = clean(body.value, 60);
+      if (!/^(cat|model):.+/.test(key)) return fail("카테고리 이름표가 올바르지 않습니다.");
+      const details = { material: clean(body.material, 40), weight: clean(body.weight, 20), volume: clean(body.volume, 30) };
+      const problem = categoryDetailsProblem(details);
+      if (problem) return fail(problem);
+      const config = await changeProductOptions(config => {
+        config.domeggookCategoryDetails = { ...(config.domeggookCategoryDetails || {}), [key]: details };
       });
       return NextResponse.json({ config }, { headers: NO_STORE });
     }

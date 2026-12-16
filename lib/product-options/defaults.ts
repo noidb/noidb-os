@@ -74,6 +74,7 @@ export function normalizeProductOptions(raw: unknown): ProductOptionsConfig {
     materials: Array.isArray(value.materials) && cleanList(value.materials).length ? cleanList(value.materials) : base.materials,
     colorCodes: normalizeColorCodeMap(value.colorCodes),
     domeggookCategories: normalizeDomeggookCategories(value.domeggookCategories),
+    domeggookCategoryDetails: normalizeDomeggookDetails(value.domeggookCategoryDetails),
     updatedAt: value.updatedAt,
   };
 }
@@ -119,6 +120,18 @@ function normalizeDomeggookCategories(map: unknown): Record<string, string> {
     const name = String(key || "").trim();
     const value = String(code ?? "").trim();
     if (/^(cat|model):.+/.test(name) && /^\d{1,6}$/.test(value)) out[name] = value;
+  }
+  return out;
+}
+
+function normalizeDomeggookDetails(map: unknown): Record<string, { material?: string; weight?: string; volume?: string }> {
+  if (!map || typeof map !== "object") return {};
+  const out: Record<string, { material?: string; weight?: string; volume?: string }> = {};
+  for (const [key, raw] of Object.entries(map as Record<string, unknown>)) {
+    if (!/^(cat|model):.+/.test(key) || !raw || typeof raw !== "object") continue;
+    const v = raw as Record<string, unknown>;
+    const item = { material: String(v.material ?? "").trim(), weight: String(v.weight ?? "").trim(), volume: String(v.volume ?? "").trim() };
+    if (item.material || item.weight || item.volume) out[key] = item;
   }
   return out;
 }

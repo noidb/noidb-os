@@ -116,8 +116,8 @@ export type DomeggookModelInput = {
 };
 
 /** 상품정보고시 8항목(번호:내용). 내용에 콜론이 있으면 오류(도매꾹이 칸을 잘못 나눔). */
-function noticeItems(kind: string, size: string) {
-  return [kind, DOMEGGOOK_FIXED.material, size, DOMEGGOOK_FIXED.maker, "중국", DOMEGGOOK_FIXED.care, DOMEGGOOK_FIXED.warranty, DOMEGGOOK_FIXED.afterService];
+function noticeItems(kind: string, material: string, size: string) {
+  return [kind, material, size, DOMEGGOOK_FIXED.maker, "중국", DOMEGGOOK_FIXED.care, DOMEGGOOK_FIXED.warranty, DOMEGGOOK_FIXED.afterService];
 }
 
 const NOTICE_LABELS = ["종류", "소재", "치수", "제조자", "제조국", "취급시 주의사항", "품질보증기준", "A/S 책임자와 전화번호"];
@@ -126,7 +126,7 @@ export function buildDomeggookRow(input: DomeggookModelInput): string[] {
   const category = input.categoryInfo;
   const title = cleanDomeggookTitle(input.title);
   const size = domeggookSizeText(input.dimension);
-  const items = noticeItems(category.kind, size);
+  const items = noticeItems(category.kind, category.material, size);
   const colon = items.find(item => item.includes(":"));
   if (colon) throw new Error(`${input.model}: 상품정보고시에 콜론(:)이 있습니다 → '${colon}'`);
   const wholesale = domeggookTierPrice(input.wholesalePrice);

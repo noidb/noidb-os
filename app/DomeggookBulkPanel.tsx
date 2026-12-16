@@ -11,6 +11,7 @@ type Candidate = { code: string; path: string };
 type ModelCheck = {
   model: string; category: string; title: string; skus: string[]; colors: string[]; problems: string[]; notes: string[];
   categoryText?: string;
+  categoryDetails?: { key: string; material: string; weight: string; volume: string };
   categoryChoice?: { key: string; label: string; candidates: Candidate[] };
 };
 type Skipped = { sku: string; model: string; reason: string };
@@ -80,6 +81,22 @@ export default function DomeggookBulkPanel() {
     }
   };
 
+  // 2026-12-16 카테고리별 소재·무게·부피 저장(같은 카테고리는 다음부터 자동).
+  const saveDetails = async (key: string, form: HTMLFormElement) => {
+    const f = new FormData(form);
+    setBusy("preview"); setError("");
+    try {
+      const res = await fetch("/api/product-options", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "saveDomeggookDetails", value: key, material: f.get("material"), weight: f.get("weight"), volume: f.get("volume") }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `저장 실패 (${res.status})`);
+      setBusy("");
+      await preview();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "저장 실패");
+      setBusy("");
+    }
+  };
+
   const create = async () => {
     if (!ready.length) return;
     setBusy("create"); setError("");
@@ -116,6 +133,15 @@ export default function DomeggookBulkPanel() {
                   <li key={m.model}>
                     {m.model} · {m.title} · 색상 {m.colors.join(", ") || "없음"}
                     {m.categoryText && <div style={{ color: "#355e3b", fontSize: 13 }}>· {m.categoryText}</div>}
+                    {m.categoryDetails && (
+                      <form key={m.categoryDetails.key + m.categoryDetails.material + m.categoryDetails.weight + m.categoryDetails.volume} style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 13, margin: "3px 0" }}
+                        onSubmit={e => { e.preventDefault(); void saveDetails(m.categoryDetails!.key, e.currentTarget); }}>
+                        <span>소재</span><input name="material" defaultValue={m.categoryDetails.material} style={{ width: 110 }} />
+                        <span>무게</span><input name="weight" defaultValue={m.categoryDetails.weight} style={{ width: 60 }} />
+                        <span>부피(cm)</span><input name="volume" defaultValue={m.categoryDetails.volume} style={{ width: 100 }} />
+                        <button className="secondaryButton" type="submit" disabled={!!busy} style={{ padding: "4px 10px", fontSize: 13 }}>{m.categoryDetails.key.startsWith("model:") ? "이 상품 값 저장" : "이 카테고리 값 저장"}</button>
+                      </form>
+                    )}
                     {m.notes.map(note => <div key={note} style={{ color: "#8a6d3b", fontSize: 13 }}>· {note}</div>)}
                   </li>
                 ))}

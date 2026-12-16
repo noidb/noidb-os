@@ -45,6 +45,8 @@ type ModelCheck = {
   notes: string[];
   /** 자동으로 정한(또는 사용자가 정해 둔) 카테고리와 그 근거 */
   categoryText?: string;
+  /** 소재·무게·부피 현재 값과 저장 이름표(화면에서 고칠 수 있음) */
+  categoryDetails?: { key: string; material: string; weight: string; volume: string };
   /** 번호를 못 정했을 때 사용자가 고를 후보 */
   categoryChoice?: { key: string; label: string; candidates: CategoryCandidate[] };
   folderId?: string;
@@ -143,7 +145,9 @@ async function checkModels(): Promise<{ checks: ModelCheck[]; skipped: { sku: st
     if (!model) { skipped.push({ sku: row.sku, model: "", reason: "모델명 빈칸" }); continue; }
     groups.set(model, [...(groups.get(model) || []), row]);
   }
-  const savedCategories = (await readProductOptions().catch(() => null))?.domeggookCategories || {};
+  const savedConfig = await readProductOptions().catch(() => null);
+  const savedCategories = savedConfig?.domeggookCategories || {};
+  const savedDetails = savedConfig?.domeggookCategoryDetails || {};
   let dbRootId: string | null = null;
   try { dbRootId = await resolveDbRoot(); } catch { dbRootId = null; }
   const checks: ModelCheck[] = [];
@@ -156,7 +160,8 @@ async function checkModels(): Promise<{ checks: ModelCheck[]; skipped: { sku: st
     const check: ModelCheck = { model, category, title, skus: group.map(r => r.sku), rows: group.map(r => r.row), colors, problems: [], notes: [] };
     checks.push(check);
     const title0 = pick("상품명");
-    const resolved = resolveDomeggookCategory(category, title0, model, savedCategories);
+    const resolved = resolveDomeggookCategory(category, title0, model, savedCategories, savedDetails);
+    if (resolved.ok) check.categoryDetails = { key: resolved.info.key, material: resolved.info.material, weight: resolved.info.weight, volume: resolved.info.volume };
     if (resolved.ok) check.categoryText = `카테고리번호 ${resolved.info.code} · ${resolved.info.path} — ${resolved.info.basis}`;
     else {
       check.categoryChoice = { key: resolved.key, label: resolved.label, candidates: resolved.candidates };
@@ -232,7 +237,7 @@ async function uploadToFolder(folderId: string, requested: string, buffer: Buffe
 }
 
 function publicCheck(check: ModelCheck) {
-  return { model: check.model, category: check.category, title: check.title, skus: check.skus, colors: check.colors, problems: check.problems, notes: check.notes, categoryText: check.categoryText, categoryChoice: check.categoryChoice };
+  return { model: check.model, category: check.category, title: check.title, skus: check.skus, colors: check.colors, problems: check.problems, notes: check.notes, categoryText: check.categoryText, categoryDetails: check.categoryDetails, categoryChoice: check.categoryChoice };
 }
 
 export async function POST(req: NextRequest) {

@@ -35,6 +35,8 @@ export type ProductOptionsConfig = {
   colorCodes?: Record<string, string>;
   /** 2026-12-16 사용자가 정한 도매꾹 카테고리 고유번호(이름표 'cat:집게핀' 또는 'model:wx011602' → 번호). 다음부터 자동으로 쓴다. */
   domeggookCategories?: Record<string, string>;
+  /** 2026-12-16 카테고리(또는 모델)별로 사용자가 정한 도매꾹 소재·무게·부피. 같은 이름표(cat:/model:)를 쓴다. */
+  domeggookCategoryDetails?: Record<string, { material?: string; weight?: string; volume?: string }>;
   updatedAt?: string;
 };
 

@@ -22,6 +22,10 @@ export type DomeggookCategoryInfo = {
   volume: string;
   weight: string;
   kind: string;
+  /** 상품정보고시 소재(사용자가 정하지 않았으면 기본 '폴리에스터') */
+  material: string;
+  /** 저장·수정에 쓰는 이름표(cat:… 또는 model:…) */
+  key: string;
   /** 점검 목록에 보여 줄 근거 */
   basis: string;
 };
@@ -37,6 +41,17 @@ const topOf = (path: string) => path.split(" → ")[0];
 
 export const DEFAULT_VOLUME = "20 x 20 x 5";
 export const DEFAULT_WEIGHT = "150g";
+export const DEFAULT_MATERIAL = "폴리에스터";
+
+export type CategoryDetails = Record<string, { material?: string; weight?: string; volume?: string }>;
+
+/** 소재·무게·부피 입력 검사. 문제가 있으면 안내 글, 없으면 빈 글자. */
+export function categoryDetailsProblem(d: { material?: string; weight?: string; volume?: string }) {
+  if (d.material && (d.material.includes(":") || d.material.length > 30)) return "소재에는 콜론(:)을 쓸 수 없고 30자까지만 됩니다.";
+  if (d.weight && !/^\d+(\.\d+)?\s?(g|kg)$/i.test(d.weight.trim())) return "무게는 숫자 뒤에 g 또는 kg을 붙여 주세요. 예) 50g";
+  if (d.volume && !/^\d+(\.\d+)?(\s?x\s?\d+(\.\d+)?){2}$/i.test(d.volume.trim())) return "부피는 가로 x 세로 x 높이(cm)로 적어 주세요. 예) 10 x 10 x 5";
+  return "";
+}
 
 /** 예전부터 쓰던 값(등록 성공 이력 있음). */
 const PRESETS: Record<string, { code: string; volume: string; weight: string; kind: string }> = {
@@ -86,10 +101,13 @@ function candidatesFromTitle(title: string): CategoryCandidate[] {
   return sortCandidates(out).slice(0, 8);
 }
 
-function toInfo(row: CategoryCandidate, basis: string, preset?: { volume: string; weight: string; kind: string }): DomeggookCategoryInfo {
+function toInfo(row: CategoryCandidate, basis: string, preset: { volume: string; weight: string; kind: string } | undefined, key: string, details: CategoryDetails, model: string): DomeggookCategoryInfo {
+  const own = { ...(details[key] || {}), ...(details[`model:${model}`] || {}) };
+  const pick = (v?: string) => (v || "").trim();
   return {
-    code: row.code, path: row.path, basis,
-    volume: preset?.volume || DEFAULT_VOLUME, weight: preset?.weight || DEFAULT_WEIGHT, kind: preset?.kind || leafOf(row.path),
+    code: row.code, path: row.path, basis, key,
+    volume: pick(own.volume) || preset?.volume || DEFAULT_VOLUME, weight: pick(own.weight) || preset?.weight || DEFAULT_WEIGHT,
+    kind: preset?.kind || leafOf(row.path), material: pick(own.material) || DEFAULT_MATERIAL,
   };
 }
 
@@ -102,29 +120,29 @@ export function categoryChoiceKey(category: string, model: string) {
 export function categoryLabel(path: string) { return path; }
 export function categoryByCode(code: string) { return BY_CODE.get(code) || null; }
 
-export function resolveDomeggookCategory(category: string, title: string, model: string, saved: Record<string, string> = {}): CategoryResolution {
+export function resolveDomeggookCategory(category: string, title: string, model: string, saved: Record<string, string> = {}, details: CategoryDetails = {}): CategoryResolution {
   const name = category.replace(/\s+/g, "");
   const key = categoryChoiceKey(category, model);
 
   for (const k of [`model:${model}`, key]) {
     const row = saved[k] ? BY_CODE.get(saved[k]) : null;
-    if (row) return { ok: true, info: toInfo(row, `사용자가 정해 둔 번호 ${row.code} (${row.path})`, PRESETS[name]) };
+    if (row) return { ok: true, info: toInfo(row, `사용자가 정해 둔 번호 ${row.code} (${row.path})`, PRESETS[name], key, details, model) };
   }
 
   const presetKey = PRESETS[name] ? name : /모자|햇|캡|비니|벙거지/.test(name) ? "모자" : /머플러|목도리|스카프|숄/.test(name) ? "머플러" : "";
   if (presetKey) {
     const preset = PRESETS[presetKey];
     const row = BY_CODE.get(preset.code) || { code: preset.code, path: presetKey };
-    return { ok: true, info: toInfo(row, `기본 등록값 ${row.code} (${row.path})`, preset) };
+    return { ok: true, info: toInfo(row, `기본 등록값 ${row.code} (${row.path})`, preset, key, details, model) };
   }
 
   const byName = candidatesFromName(name);
   const fashion = byName.filter(row => topOf(row.path) === "패션잡화");
   if (fashion.length === 1) {
-    return { ok: true, info: toInfo(fashion[0], `카테고리 '${category}' → 코드표 '${fashion[0].path}' 자동 선택 (${CODE_TABLE_SOURCE})`) };
+    return { ok: true, info: toInfo(fashion[0], `카테고리 '${category}' → 코드표 '${fashion[0].path}' 자동 선택 (${CODE_TABLE_SOURCE})`, undefined, key, details, model) };
   }
   if (!fashion.length && byName.length === 1) {
-    return { ok: true, info: toInfo(byName[0], `카테고리 '${category}' → 코드표 '${byName[0].path}' 자동 선택 (${CODE_TABLE_SOURCE})`) };
+    return { ok: true, info: toInfo(byName[0], `카테고리 '${category}' → 코드표 '${byName[0].path}' 자동 선택 (${CODE_TABLE_SOURCE})`, undefined, key, details, model) };
   }
   const candidates = sortCandidates(byName.length ? byName : []).slice(0, 8);
   const fromTitle = candidatesFromTitle(title).filter(row => !candidates.some(item => item.code === row.code));
