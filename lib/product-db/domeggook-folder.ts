@@ -460,6 +460,33 @@ export async function findEmptyModelFolders(root: FileSystemDirectoryHandle, pro
       if (check.empty) out.push({ parent, name, rel: [...segments, name].join("\\") });
     }
   }
+  // 2026-12-16 01 밖(02·03 등)도 본다. 맨 위 폴더(01·02·03…)와 상품등록자동저장은 대상이 아니고, 그 아래에서 '안이 전부 비어 있는' 가장 큰 폴더만 올린다.
+  const SKIP_TOP = new Set([MODEL_PARENT_NAME, "상품등록자동저장"]);
+  async function walkEmpty(dir: FileSystemDirectoryHandle, parent: FileSystemDirectoryHandle, name: string, segments: string[], isTop: boolean): Promise<boolean> {
+    let allEmpty = true;
+    const emptyKids: { dir: FileSystemDirectoryHandle; name: string }[] = [];
+    for await (const [childName, entry] of (dir as any).entries()) {
+      if (entry.kind === "directory") {
+        if (childName.startsWith(".")) { allEmpty = false; continue; }
+        const childEmpty = await walkEmpty(entry as FileSystemDirectoryHandle, dir, childName, [...segments, childName], false);
+        if (childEmpty) emptyKids.push({ dir: entry as FileSystemDirectoryHandle, name: childName }); else allEmpty = false;
+      } else if (!IGNORED_FILES.has(childName.toLowerCase())) {
+        allEmpty = false;
+      }
+    }
+    if (allEmpty && !isTop) return true;
+    // 이 폴더에 내용이 있으면, 안에서 비어 있던 하위 폴더를 각각 목록에 올린다.
+    for (const kid of emptyKids) out.push({ parent: dir, name: kid.name, rel: [...segments, kid.name].join("\\") });
+    return false;
+  }
+  try {
+    for await (const [name, entry] of (root as any).entries()) {
+      if (entry.kind !== "directory" || name.startsWith(".") || SKIP_TOP.has(name)) continue;
+      checked += 1;
+      progress(checked);
+      await walkEmpty(entry as FileSystemDirectoryHandle, root, name, [name], true).catch(() => false);
+    }
+  } catch { /* 01 쪽 결과는 그대로 돌려준다 */ }
   progress(checked);
   return out.sort((a, b) => a.rel.localeCompare(b.rel));
 }

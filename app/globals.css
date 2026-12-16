@@ -999,3 +999,6 @@ html,body{overflow-x:clip}
 .pageCutSticky{position:sticky;top:0;z-index:30;background:#fff;margin:0 -8px;padding:0 8px 2px;border-bottom:1px solid #e7e2db;box-shadow:0 6px 12px -8px rgba(30,28,25,.3)}
 .pageCutSticky .detailActions{margin-top:0;padding-top:8px}
 @media (max-width:900px){.pageCutSticky{padding-bottom:0}}
+
+.emptyCleanActions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.emptyCleanActions button{min-height:36px;padding:6px 16px;font-size:13px;line-height:1.2}

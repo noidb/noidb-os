@@ -4952,14 +4952,14 @@ export default function Home() {
         )}
         {dbSupported && (
           <div className="dbFileList" role="group" aria-label="빈 폴더 정리">
-            <div className="finalSaveActions">
-              <button type="button" disabled={emptyBusy || batchBusy} onClick={() => void findEmptyFolders()} title="전체제품사진\01 과 01\_제품별 아래에서 원본을 옮기고 남은 빈 모델 폴더를 찾습니다. 찾기만 하고 지우지 않습니다.">
-                {emptyBusy && !emptyFolders ? "찾는 중..." : "빈 폴더 정리(01 원본 폴더)"}
+            <div className="emptyCleanActions">
+              <button className="softBeigeButton" type="button" disabled={emptyBusy || batchBusy} onClick={() => void findEmptyFolders()} title="전체제품사진 안(01·02·03 등)에서 원본을 옮기고 남은 빈 폴더를 찾습니다. 찾기만 하고 지우지 않습니다.">
+                {emptyBusy && !emptyFolders ? "찾는 중..." : "빈 폴더 정리"}
               </button>
               {emptyFolders && emptyFolders.length > 0 && (
                 <>
-                  <button className="finalSaveAll" type="button" disabled={emptyBusy} onClick={() => void deleteEmptyFolders()}>{emptyBusy ? "삭제 중..." : `빈 폴더 ${emptyFolders.length}개 삭제`}</button>
-                  <button type="button" disabled={emptyBusy} onClick={() => { setEmptyFolders(null); setEmptyStatus("삭제하지 않았습니다."); }}>지우지 않기</button>
+                  <button className="softPinkButton" type="button" disabled={emptyBusy} onClick={() => void deleteEmptyFolders()}>{emptyBusy ? "삭제 중..." : `빈 폴더 ${emptyFolders.length}개 삭제`}</button>
+                  <button className="softApricotButton" type="button" disabled={emptyBusy} onClick={() => { setEmptyFolders(null); setEmptyStatus("삭제하지 않았습니다."); }}>지우지 않기</button>
                 </>
               )}
             </div>
