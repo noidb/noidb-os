@@ -2318,6 +2318,10 @@ export default function Home() {
     setAiCheckedSlots([]);
     // 2026-11-18 사진만 담고 AI 편집은 시작하지 않으므로 화면은 그대로 둔다(아래 2번에서 분위기·컬러를 고른 뒤 3번 버튼을 눌러야 시작).
   };
+  /** 2026-12-16 사진이 들어 있는 모든 칸(메인착용컷·전체옵션·옵션별·디테일·착용컷·추가칸) 키. 빈 칸은 제외. */
+  const allFilledAiSlotKeys = (): string[] => [
+    "mainWear", "all", ...slotVariants.map(variant => `opt:${variant.key}`), "detail", "wear01", "wear02", ...customSlots.map(item => `custom:${item.id}`),
+  ].filter(key => getSlotValue(key)?.dataUrl);
   const toggleAiChecked = (key: string) => setAiCheckedSlots(prev => prev.includes(key) ? prev.filter(item => item !== key) : [...prev, key]);
   const aiSlotProps = (key: string) => ({
     aiEdit: { checked: aiCheckedSlots.includes(key), onToggle: () => toggleAiChecked(key), onEdit: () => requestAiEdit([key]) },
@@ -4687,6 +4691,12 @@ export default function Home() {
           <button type="button" className="softSageButton aiEditCheckedButton" disabled={!aiCheckedSlots.filter(key => getSlotValue(key)).length}
             title="각 칸의 'AI 선택'에 체크한 사진을 아래 AI 사진편집에 담습니다. 분위기·컬러를 고르고 3번 버튼을 눌러야 편집이 시작됩니다(사진 1장마다 AI 사용량)."
             onClick={() => requestAiEdit(aiCheckedSlots)}>체크한 칸 AI 편집 ({aiCheckedSlots.filter(key => getSlotValue(key)).length}장)</button>
+          <button type="button" className="softBeigeButton aiEditCheckedButton" disabled={!allFilledAiSlotKeys().length}
+            title="사진이 들어 있는 모든 칸의 'AI 선택'을 한 번에 체크합니다. 빈 칸은 건드리지 않습니다."
+            onClick={() => setAiCheckedSlots(allFilledAiSlotKeys())}>전체 선택</button>
+          <button type="button" className="softBeigeButton aiEditCheckedButton" disabled={!aiCheckedSlots.length}
+            title="체크한 'AI 선택'을 모두 해제합니다."
+            onClick={() => setAiCheckedSlots([])}>전체 해제</button>
         </div>
         <div id="aiPanelBox" style={{ display: aiPanelOpen ? "block" : "none" }}>
           <QuickDetailRemake
