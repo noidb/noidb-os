@@ -212,6 +212,8 @@ The single input image is the exact photograph to edit. The output must contain 
     if (sectionKind === "wear") {
     const look = (body.look || null) as { skin?: string; eyes?: string; hair?: string; hairstyle?: string; clothing?: string; garment?: string; background?: string; face?: string } | null;
     const hasLookReference = body.hasLookReference === true;
+    // 2026-12-16 모델 요청 글로 먼저 만든 얼굴 참고 사진(두 번째 입력). 기준을 안 눌렀을 때만 쓰고 얼굴·피부만 따른다.
+    const hasFaceReference = body.hasFaceReference === true && !hasLookReference;
     // 기준 사진에서 읽은 옷·머리·배경 글이 있으면(기준 사진을 못 보낼 때도) 그것을 계절 선택·반대 머리색·분위기보다 우선한다.
     const lookFromReference = body.lookFromReference === true;
     const isClean = style !== "ivory" && style !== "modern";
@@ -228,6 +230,8 @@ The single input image is the exact photograph to edit. The output must contain 
     const poseVary = body.poseVary === true && !anchored && !poseOverride;
     const faceLine = hasLookReference
       ? "face: IDENTICAL to the person in the SECOND input image (same face shape, forehead, eyebrow shape, eye shape and eyelid, nose bridge and tip, lip shape and fullness, jawline, cheek contour and smile style). The face of the first input image must NOT appear in the output at all. The SECOND image defines ONLY who the person is, never the pose: the head orientation (turn left or right, tilt, chin up or down), gaze direction, expression intensity and the placement of the eyes, nose and mouth must follow the FIRST image exactly, even if the SECOND image shows a frontal face"
+      : hasFaceReference
+      ? "face: IDENTICAL to the person in the SECOND input image, a new model made for this set (same face shape, forehead, eyebrow shape, eye shape and eyelid, nose bridge and tip, lip shape and fullness, jawline, cheek contour and skin tone). The face of the FIRST input image must NOT appear in the output at all: the person in the FIRST image is replaced by the person in the SECOND image. The SECOND image defines ONLY who the person is and never the pose, hair shape, clothing or background: the head orientation (turn, tilt, chin up or down), gaze direction, expression, face size in the frame, the hand under or near the chin and the placement of the eyes, nose, mouth and ears must follow the FIRST image exactly, even if the SECOND image is frontal. The COMPOSITION LOCK freezes placement, size and angle, not identity: redraw the face as the SECOND image's person in exactly the same place"
       : lookFromReference && look?.face ? `face: the same woman or man as the model of this set: ${look.face}. Change the facial FEATURES of the input to this face; never change the head orientation, head tilt, gaze direction, expression, face size in the frame, or where the eyes, nose and mouth are placed` : `face: a COMPLETELY DIFFERENT PERSON, a stranger who looks nothing like the input. Redraw EVERY facial feature with a clearly new design: a different face shape and jawline, forehead, eyebrow shape and thickness, eye shape, eye size and eyelid type, nose bridge, width and tip, lip shape and fullness, cheekbones and chin. Someone who knew the person in the input must NOT recognize her or him; if the output could pass for the same person, the task has failed. Still a natural, attractive adult${modelRequest ? "" : " of the same gender and age range"}. ${poseOverride ? "The face size in the frame stays the same." : "This identity change must NEVER change the head orientation, head tilt, gaze direction, expression, face size in the frame, or where the eyes, nose and mouth are placed: those stay exactly as in the input."}`;
     // 2026-11-30 참고 사진(두 번째)의 얼굴을 따르다 보니 3장 모두 같은 정면 얼굴이 되었다. 편집할 사진의 고개 방향을 글로 읽어 따로 못 박는다.
     const headPose = String(body.headPose || "").trim();
@@ -282,7 +286,7 @@ The single input image is the exact photograph to edit. The output must contain 
       ? `\n\nSET CONSISTENCY: this photo belongs to the same product detail page as other wear shots, so the model must look like the SAME woman or man in every photo: use the exact appearance values below, the same overall face impression, the same hair color and texture, the same skin tone, the same clothing color and the same background tone and lighting.${hasLookReference ? " The SECOND input image is the finished MODEL IDENTITY REFERENCE of this set: the output must show the exact same woman or man as in it, with the same face, skin tone, eyes, hair color and hairstyle, the same clothing design and color, and the same background tone and lighting. It defines ONLY the face impression, hair color, clothing and background color: it may be a closer upper-body photo, but never copy its crop, framing or camera distance; if the FIRST image is a full-body photo, the output must stay full-body from the head down to the same hem or feet as the FIRST image. Never copy its composition, pose, head orientation, gaze direction, crop, jewelry, hat, cap or any other product it wears: that image may show the same product in a DIFFERENT COLOR option, so the product color, shape and texture in the output must come ONLY from the FIRST input image. The FIRST input image is only the photograph to edit for composition, pose and jewelry (keep its jewelry and composition): its person, face, hair and clothing must not be reused." : ""}`
       : "";
     const modelRequestBlock = modelNote
-      ? `\n\nMODEL REQUEST from the user (applies to the model only, never to the product): "${modelNote}". ${modelRequest ? "Apply every part of it to the person: face, apparent age, ethnicity or nationality, hair length and style, and pose. It overrides the 'same gender and age range', hairstyle and hair color lines below where they differ, but it never overrides the product rules, the HAIR SHAPE LOCK for pinned-up hair or hair-accessory products, or the BACKGROUND CLEANUP." : "This set uses a model reference, so IGNORE the parts about the face, age, hair and clothing and follow ONLY the pose, gaze, expression and hand position it asks for."}${poseOverride ? " POSE OVERRIDE: where the request names a head direction, gaze, expression or hand or arm position, the user's request OVERRIDES the COMPOSITION LOCK sentences below about head orientation, gaze, expression, pose and hand position (and the phone or hand rule), and the 'body pose' and face lines. The crop edges, camera distance and zoom of the FIRST input image still stay, and the product must stay fully visible and unchanged: when a hand would hide the product, move the hand away instead of moving the product." : ""}`
+      ? `\n\nMODEL REQUEST from the user (applies to the model only, never to the product): "${modelNote}". ${modelRequest ? "" + (hasFaceReference ? "The SECOND input image shows the face of the requested model: use it as the face and apparent age. " : "") + "The COMPOSITION LOCK below freezes placement, size and angle of the face, ear, neck and hand, NOT who the person is: redraw the facial features as a different person while keeping them exactly in place. Apply every part of it to the person: face, apparent age, ethnicity or nationality, hair length and style, and pose. It overrides the 'same gender and age range', hairstyle and hair color lines below where they differ, but it never overrides the product rules, the HAIR SHAPE LOCK for pinned-up hair or hair-accessory products, or the BACKGROUND CLEANUP." : "This set uses a model reference, so IGNORE the parts about the face, age, hair and clothing and follow ONLY the pose, gaze, expression and hand position it asks for."}${poseOverride ? " POSE OVERRIDE: where the request names a head direction, gaze, expression or hand or arm position, the user's request OVERRIDES the COMPOSITION LOCK sentences below about head orientation, gaze, expression, pose and hand position (and the phone or hand rule), and the 'body pose' and face lines. The crop edges, camera distance and zoom of the FIRST input image still stay, and the product must stay fully visible and unchanged: when a hand would hide the product, move the hand away instead of moving the product." : ""}`
       : "";
     const poseVaryBlock = poseVary ? "\n\nPOSE VARIATION (requested by the user, small): the 'body pose' line below allows a small change of head angle, gaze and hand position, and it overrides the COMPOSITION LOCK sentences about head orientation, gaze, expression and hand position. The crop edges, camera distance, zoom and the product rules stay locked." : "";
     return `${shared}${lookNote}${modelRequestBlock}${poseVaryBlock}
@@ -356,10 +360,29 @@ export async function POST(request: NextRequest) {
     if (!apiKey) return NextResponse.json({ error: "서버에 이미지 생성 API 키가 설정되지 않았습니다." }, { status: 500 });
     const body = await request.json() as Record<string, unknown> & { references?: Reference[] };
     const kind = String(body.kind || "");
+    // 2026-12-16 '모델 요청' 글로 모델 얼굴 참고 사진 1장을 먼저 만든다(상품·액세서리 없는 정면 얼굴 사진). 한 세트의 착용컷이 이 얼굴을 함께 쓴다.
+    if (kind === "model-face") {
+      const note = modelNoteOf(body);
+      if (!note) return NextResponse.json({ error: "모델 요청 글이 없습니다." }, { status: 400 });
+      const facePrompt = `A realistic studio portrait photo of a model for a Korean online jewelry shop. The model is described by the shop owner as: "${note}". Use ONLY the parts of that description about who the person is (gender, age, nationality or ethnicity, face, hair length and style); ignore any part about pose, hands, clothing or background. Show the head and shoulders, facing the camera straight on with a calm natural expression, a plain white crew-neck top, a plain light gray studio background and soft even lighting. Bare ears, no earrings, no necklace, no hat, no glasses and no other accessory. Natural realistic skin with pores, natural professional retouching, correct anatomy. No text, logo, border or watermark.`;
+      const faceResponse = await fetch("https://api.openai.com/v1/images/generations", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: "gpt-image-2", size: "1024x1024", quality: "medium", output_format: "jpeg", prompt: facePrompt }),
+        signal: AbortSignal.timeout(120000),
+      });
+      if (!faceResponse.ok) return NextResponse.json({ error: "모델 얼굴 참고 사진을 만들지 못했습니다." }, { status: faceResponse.status });
+      const faceData = await faceResponse.json() as { data?: Array<{ b64_json?: string }> };
+      const faceEncoded = faceData.data?.[0]?.b64_json;
+      if (!faceEncoded) return NextResponse.json({ error: "모델 얼굴 참고 사진이 비어 있습니다." }, { status: 502 });
+      return NextResponse.json({ imageDataUrl: `data:image/jpeg;base64,${faceEncoded}` });
+    }
     const allReferences = (body.references || []).filter(item => item.dataUrl?.startsWith("data:image/")).slice(0, 8);
     // 2026-12-14 기준컬러 사진(색 견본)은 따로 빼서 맨 마지막 입력 사진으로 보낸다.
     const colorRef = String(body.color || "") === "reference" ? allReferences.find(item => item.role === "color-reference") : undefined;
-    const references = allReferences.filter(item => item.role !== "color-reference");
+    const faceRef = allReferences.find(item => item.role === "model-face");
+    const references = allReferences.filter(item => item.role !== "color-reference" && item.role !== "model-face");
+    body.hasFaceReference = Boolean(faceRef) && body.sectionKind === "wear" && body.hasLookReference !== true && Boolean(modelNoteOf(body));
     body.hasColorReference = Boolean(colorRef);
     // 2026-12-16 기준(앵커)을 눌렀는지 기록해 둔다(아래에서 기준 사진을 빼고 보내도 '다른 사람' 강화는 적용하지 않기 위해).
     body.anchorUsed = body.hasLookReference === true;
@@ -393,6 +416,11 @@ export async function POST(request: NextRequest) {
           body.look = { ...base, ...(refLook.clothing ? { clothing: refLook.clothing } : {}), ...(refLook.garment ? { garment: refLook.garment } : {}), ...(refLook.hair ? { hair: refLook.hair } : {}), ...(refLook.background ? { background: refLook.background } : {}), ...(refLook.hairstyle ? { hairstyle: refLook.hairstyle } : {}), ...(refLook.face ? { face: refLook.face } : {}) };
           body.lookFromReference = true;
         }
+        if (body.hasFaceReference === true && faceRef?.dataUrl) {
+          // 얼굴이 안 보이는 사진(목 아래 컷)에는 얼굴 참고 사진을 보내지 않는다.
+          if (read.faceVisible === false) body.hasFaceReference = false;
+          else sendRefs = [references[0], faceRef];
+        }
         body.headPose = read.pose;
         body.originalHair = read.hair || "";
         // 2026-12-02 얼굴이 없는 사진(목 아래 컷)은 두 번째 참고 사진을 보내지 않는다. 같은 모델 느낌은 글(look)로 이미 통일되고,
@@ -422,6 +450,10 @@ export async function POST(request: NextRequest) {
         retry.append("prompt", promptFor(retryBody));
         const parsed = parseDataUrl(sendRefs[0].dataUrl!);
         retry.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), "reference-1.jpg");
+        if (body.hasFaceReference === true && faceRef?.dataUrl) {
+          const faceParsed = parseDataUrl(faceRef.dataUrl);
+          retry.append("image[]", new Blob([faceParsed.buffer], { type: faceParsed.mime }), "model-face.jpg");
+        }
         if (colorRef?.dataUrl) {
           const swatch = parseDataUrl(colorRef.dataUrl);
           retry.append("image[]", new Blob([swatch.buffer], { type: swatch.mime }), "color-reference.jpg");

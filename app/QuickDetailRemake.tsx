@@ -851,6 +851,22 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   }
 
   const editWarningsRef = useRef<string[]>([]);
+  // 모델 요청 글 하나당 얼굴 참고 사진 한 장을 만들어 두고, 같은 세트의 다른 착용컷이 같은 얼굴을 쓴다(글이 바뀌면 새로 만든다).
+  const modelFaceRef = useRef<{ note: string; promise: Promise<string | null> } | null>(null);
+  function getModelFace(note: string, signal?: AbortSignal): Promise<string | null> {
+    if (modelFaceRef.current?.note === note) return modelFaceRef.current.promise;
+    const promise = (async () => {
+      try {
+        const res = await fetch("/api/image-generator/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "model-face", modelNote: note }), signal });
+        const json = await res.json() as { imageDataUrl?: string };
+        return res.ok && json.imageDataUrl ? await shrinkForUpload(json.imageDataUrl) : null;
+      } catch { return null; }
+    })();
+    modelFaceRef.current = { note, promise };
+    // 실패하면 다음 사진에서 다시 시도하도록 기록을 지운다.
+    void promise.then(value => { if (!value && modelFaceRef.current?.promise === promise) modelFaceRef.current = null; });
+    return promise;
+  }
 
   async function editSection(section: QuickDetailSection, lookAnchor?: QuickDetailSection, signal?: AbortSignal, styleAnchor?: QuickDetailSection) {
     const isWear = section.kind === "wear";
@@ -859,6 +875,11 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     const references: Array<{ dataUrl: string; role: string }> = [{ dataUrl: await shrinkForUpload(section.dataUrl), role: section.kind || "detail-section" }];
     // 먼저 완성된 착용컷이 있으면 두 번째 참고 사진으로 보내 같은 모델·같은 분위기로 맞춘다.
     if (isWear && lookAnchor) references.push({ dataUrl: await shrinkForUpload(lookAnchor.dataUrl), role: "approved-look" });
+    // 2026-12-16 모델 요청 글이 있고 기준을 안 눌렀으면, 글로 만든 모델 얼굴 참고 사진(세트당 1장)을 두 번째 사진으로 함께 보낸다.
+    if (isWear && !lookAnchor && modelNote.trim()) {
+      const faceDataUrl = await getModelFace(modelNote.trim(), signal);
+      if (faceDataUrl) references.push({ dataUrl: faceDataUrl, role: "model-face" });
+    }
     // 제품컷 기준: 두 번째 참고 사진으로 보낸다(배경·소품·조명·톤만 따르고 상품은 첫 번째 사진 그대로).
     if (!isWear && styleAnchor) references.push({ dataUrl: await shrinkForUpload(styleAnchor.dataUrl), role: "style-reference" });
     const colorRefSection = color === "reference" ? originalSections.find(item => item.id === colorRefId) : undefined;
