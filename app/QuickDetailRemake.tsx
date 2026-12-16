@@ -29,9 +29,10 @@ const COLOR_OPTIONS: Array<{ value: QuickDetailColor; title: string; swatch: str
 
 type Result = { dataUrl: string; sectionCount: number; width: number; height: number };
 type CutHole = { from: number; to: number };
-type CutSnapshot = { top: number; bottom: number; holes: CutHole[] };
+type CutSnapshot = { top: number; bottom: number; holes: CutHole[]; dataUrl?: string };
 /** holes: 가운데 잘라내기로 뺄 구간(0~1 비율). holeStart: 가운데 잘라내기에서 첫 번째 클릭 위치. */
-type CutState = { dataUrl: string; name: string; top: number; bottom: number; holes: CutHole[]; holeStart: number | null; mode: "top" | "bottom" | "hole"; history: CutSnapshot[] };
+type CutState = { dataUrl: string; name: string; top: number; bottom: number; holes: CutHole[]; holeStart: number | null; mode: "top" | "bottom" | "hole" | "erase"; history: CutSnapshot[]; origUrl: string };
+type EraseBox = { x0: number; y0: number; x1: number; y1: number };
 
 /** 가운데 구간을 빼낼 때 사진 사이에 남기는 간격. 상세페이지 만들기의 기본 간격(780px 기준 90px)과 같은 비율. */
 const HOLE_GAP_PER_780 = 90;
@@ -187,6 +188,52 @@ export async function brightenWhiteBalance(dataUrl: string): Promise<string> {
   }
 }
 
+/** 2026-12-16 부분 지우기: 네모 영역(0~1 비율)을 테두리 바깥 가로 양쪽 색을 줄마다 이어서 채운다. AI 호출 없음. */
+async function eraseRegionDataUrl(dataUrl: string, box: EraseBox): Promise<string> {
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const element = new Image();
+    element.onload = () => resolve(element);
+    element.onerror = () => reject(new Error("상세페이지를 불러오지 못했습니다."));
+    element.src = dataUrl;
+  });
+  const W = image.naturalWidth, H = image.naturalHeight;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("캔버스를 만들 수 없습니다.");
+  ctx.drawImage(image, 0, 0);
+  const x0 = Math.max(0, Math.round(Math.min(box.x0, box.x1) * W)), x1 = Math.min(W, Math.round(Math.max(box.x0, box.x1) * W));
+  const y0 = Math.max(0, Math.round(Math.min(box.y0, box.y1) * H)), y1 = Math.min(H, Math.round(Math.max(box.y0, box.y1) * H));
+  if (x1 - x0 < 2 || y1 - y0 < 2) throw new Error("지울 영역이 너무 작습니다. 조금 더 크게 드래그해 주세요.");
+  const band = 4, smooth = 3;
+  const median = (values: number[]) => { const a = [...values].sort((m, n) => m - n); return a[Math.floor(a.length / 2)]; };
+  const sideColor = (xs: number, xe: number, y: number): [number, number, number] | null => {
+    if (xe - xs < 1) return null;
+    const ya = Math.max(0, y - smooth), yb = Math.min(H - 1, y + smooth);
+    const data = ctx.getImageData(xs, ya, xe - xs, yb - ya + 1).data;
+    const r: number[] = [], g: number[] = [], b: number[] = [];
+    for (let i = 0; i < data.length; i += 4) { r.push(data[i]); g.push(data[i + 1]); b.push(data[i + 2]); }
+    return [median(r), median(g), median(b)];
+  };
+  const out = ctx.getImageData(x0, y0, x1 - x0, y1 - y0);
+  for (let y = y0; y < y1; y += 1) {
+    const left = sideColor(Math.max(0, x0 - band), x0, y);
+    const right = sideColor(x1, Math.min(W, x1 + band), y);
+    const a = left || right || [255, 255, 255];
+    const c = right || left || [255, 255, 255];
+    for (let x = x0; x < x1; x += 1) {
+      const t = (x - x0) / Math.max(1, x1 - x0 - 1);
+      const i = ((y - y0) * (x1 - x0) + (x - x0)) * 4;
+      out.data[i] = Math.round(a[0] + (c[0] - a[0]) * t);
+      out.data[i + 1] = Math.round(a[1] + (c[1] - a[1]) * t);
+      out.data[i + 2] = Math.round(a[2] + (c[2] - a[2]) * t);
+      out.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(out, x0, y0);
+  return canvas.toDataURL("image/jpeg", 0.95);
+}
+
 async function cropDataUrl(dataUrl: string, top: number, bottom: number, holes: CutHole[] = []): Promise<string> {
   return ensureMinWidth(await cropDataUrlRaw(dataUrl, top, bottom, holes));
 }
@@ -338,6 +385,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const deletedDraftIdsRef = useRef(new Set<string>());
   const [dragging, setDragging] = useState(false);
   const [cut, setCut] = useState<CutState | null>(null);
+  const [eraseBox, setEraseBox] = useState<EraseBox | null>(null);
   const [source, setSource] = useState("");
   const [sourceName, setSourceName] = useState("");
   const [style, setStyle] = useState<QuickDetailStyle>("clean");
@@ -502,7 +550,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     }
     try {
       const dataUrl = await readImageFile(file);
-      setCut({ dataUrl, name: file.name, top: 0, bottom: 1, holes: [], holeStart: null, mode: "top", history: [] });
+      setCut({ dataUrl, name: file.name, top: 0, bottom: 1, holes: [], holeStart: null, mode: "top", history: [], origUrl: dataUrl });
       setMessage("자를 부분이 있으면 위·아래 위치를 클릭해 정한 뒤, 그대로 상세페이지에 쓸지 사진별로 나눌지 선택하세요.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "이미지를 불러오지 못했습니다.");
@@ -1239,16 +1287,43 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         <div className="detailActions">
           <button type="button" className={cut.mode === "top" ? "green" : "secondaryButton"} onClick={() => setCut(c => c && { ...c, mode: "top", holeStart: null })} style={{ padding: "9px 12px" }}>위쪽 자르기</button>
           <button type="button" className={cut.mode === "bottom" ? "green" : "secondaryButton"} onClick={() => setCut(c => c && { ...c, mode: "bottom", holeStart: null })} style={{ padding: "9px 12px" }}>아래쪽 자르기</button>
+          <button type="button" className={cut.mode === "erase" ? "green" : "secondaryButton"} onClick={() => { setEraseBox(null); setCut(c => c && { ...c, mode: "erase", holeStart: null }); }} style={{ padding: "9px 12px" }} title="사진 속 작은 부분(예: 사진 사이의 + 기호)만 네모로 드래그해 주변 배경색으로 지웁니다.">부분 지우기</button>
           <button type="button" className={cut.mode === "hole" ? "green" : "secondaryButton"} onClick={() => setCut(c => c && { ...c, mode: "hole", holeStart: null })} style={{ padding: "9px 12px" }} title="지울 문구의 바로 위와 바로 아래를 클릭하면 그 사이가 빠지고, 사이트 기본 간격만 남습니다.">가운데 자르기</button>
           <button type="button" className="secondaryButton" disabled={busy} onClick={() => void confirmCutForSplit()} title="사진별로 나눠서 등록이미지에 추가하거나 AI로 새로 만들 때 씁니다.">사진분할</button>
           <button type="button" className="purpleButton" disabled={busy} onClick={() => void useCroppedAsDetailPage()} title="자른 상세페이지를 로고 없이 그대로 6번 상세페이지 칸에 넣습니다.">상세페이지 사용</button>
           <button type="button" className="lightGrayButton" disabled={busy} onClick={() => void useCroppedAsDetailPageAndSplit()} title="6번 상세페이지 칸에 넣고, 같은 사진을 사진별로 나눠 위쪽 등록이미지 목록에도 한 번에 올립니다.">{busy ? "처리 중…" : "상세페이지 사용 + 사진분할"}</button>
           <button type="button" className="secondaryButton" disabled={!cut.history.length && cut.holeStart === null} onClick={() => setCut(c => c && (c.holeStart !== null ? { ...c, holeStart: null } : c.history.length ? { ...c, ...c.history[c.history.length - 1], holeStart: null, history: c.history.slice(0, -1) } : c))}>되돌리기</button>
-          <button type="button" className="secondaryButton" disabled={cut.top === 0 && cut.bottom === 1 && !cut.holes.length} onClick={() => setCut(c => c && { ...c, top: 0, bottom: 1, holes: [], holeStart: null, history: [...c.history, { top: c.top, bottom: c.bottom, holes: c.holes }] })}>초기화</button>
+          <button type="button" className="secondaryButton" disabled={cut.top === 0 && cut.bottom === 1 && !cut.holes.length && cut.dataUrl === cut.origUrl} onClick={() => setCut(c => c && { ...c, dataUrl: c.origUrl, top: 0, bottom: 1, holes: [], holeStart: null, history: [...c.history, { top: c.top, bottom: c.bottom, holes: c.holes, dataUrl: c.dataUrl }] })}>초기화</button>
         </div>
-        <p className="detailMessage">{cut.mode === "top" ? "사용할 부분이 시작되는 위치를 이미지에서 클릭하세요. 그 위쪽은 버려집니다. 클릭하면 바로 아래쪽 정하기로 넘어갑니다." : cut.mode === "bottom" ? "사용할 부분이 끝나는 위치를 이미지에서 클릭하세요. 그 아래쪽은 버려집니다." : cut.holeStart === null ? "지울 문구의 바로 위를 클릭하세요." : "지울 문구의 바로 아래를 클릭하세요. 그 사이가 빠지고 사이트 기본 간격만 남습니다."}</p>
+        <p className="detailMessage">{cut.mode === "top" ? "사용할 부분이 시작되는 위치를 이미지에서 클릭하세요. 그 위쪽은 버려집니다. 클릭하면 바로 아래쪽 정하기로 넘어갑니다." : cut.mode === "bottom" ? "사용할 부분이 끝나는 위치를 이미지에서 클릭하세요. 그 아래쪽은 버려집니다." : cut.mode === "erase" ? "지울 부분(예: + 기호)을 마우스로 네모 모양으로 드래그하세요. 손을 떼면 주변 배경색으로 채워집니다. 잘못 지웠으면 되돌리기를 누르세요." : cut.holeStart === null ? "지울 문구의 바로 위를 클릭하세요." : "지울 문구의 바로 아래를 클릭하세요. 그 사이가 빠지고 사이트 기본 간격만 남습니다."}</p>
         <div className="pageCutScroll">
-          <div className="pageCutFrame" onClick={event => {
+          <div className="pageCutFrame" style={cut.mode === "erase" ? { touchAction: "none" } : undefined}
+            onPointerDown={event => {
+              if (cut.mode !== "erase" || busy) return;
+              const rect = event.currentTarget.getBoundingClientRect();
+              const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)), y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+              event.currentTarget.setPointerCapture(event.pointerId);
+              setEraseBox({ x0: x, y0: y, x1: x, y1: y });
+            }}
+            onPointerMove={event => {
+              if (cut.mode !== "erase" || !eraseBox) return;
+              const rect = event.currentTarget.getBoundingClientRect();
+              const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)), y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+              setEraseBox(b => b && { ...b, x1: x, y1: y });
+            }}
+            onPointerUp={() => {
+              if (cut.mode !== "erase" || !eraseBox) return;
+              const box = eraseBox;
+              setEraseBox(null);
+              if (Math.abs(box.x1 - box.x0) < 0.004 || Math.abs(box.y1 - box.y0) < 0.002) return;
+              const before = cut.dataUrl;
+              void eraseRegionDataUrl(before, box).then(next => {
+                setCut(c => c && { ...c, dataUrl: next, history: [...c.history, { top: c.top, bottom: c.bottom, holes: c.holes, dataUrl: before }] });
+                setMessage("선택한 부분을 지웠습니다. 마음에 안 들면 '되돌리기'를 누르세요.");
+              }).catch(error => setMessage(error instanceof Error ? error.message : "부분 지우기에 실패했습니다."));
+            }}
+            onClick={event => {
+            if (cut.mode === "erase") return;
             const rect = event.currentTarget.getBoundingClientRect();
             const ratio = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
             setCut(c => {
@@ -1272,6 +1347,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
             <div className="pageCutShade" style={{ top: 0, height: `${cut.top * 100}%` }} />
             <div className="pageCutShade" style={{ top: `${cut.bottom * 100}%`, bottom: 0 }} />
             {cut.holes.map((hole, index) => <div className="pageCutShade" key={index} style={{ top: `${hole.from * 100}%`, height: `${(hole.to - hole.from) * 100}%`, background: "rgba(225,29,72,.35)" }} />)}
+            {eraseBox && <div style={{ position: "absolute", left: `${Math.min(eraseBox.x0, eraseBox.x1) * 100}%`, top: `${Math.min(eraseBox.y0, eraseBox.y1) * 100}%`, width: `${Math.abs(eraseBox.x1 - eraseBox.x0) * 100}%`, height: `${Math.abs(eraseBox.y1 - eraseBox.y0) * 100}%`, border: "2px dashed #e11d48", background: "rgba(225,29,72,.2)", pointerEvents: "none" }} />}
             {cut.holeStart !== null && <div className="pageCutLine" style={{ top: `${cut.holeStart * 100}%` }}>지울 구간 시작</div>}
             <div className="pageCutLine" style={{ top: `${cut.top * 100}%` }}>위쪽 자름선</div>
             <div className="pageCutLine" style={{ top: `${cut.bottom * 100}%` }}>아래쪽 자름선</div>
