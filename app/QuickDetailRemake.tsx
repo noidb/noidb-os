@@ -1297,6 +1297,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
 
     {cut && (
       <div className="pageCutPanel" style={{ marginTop: 16 }}>
+        <div className="pageCutSticky">
         <div className="detailActions">
           <button type="button" className={cut.mode === "top" ? "green" : "secondaryButton"} onClick={() => setCut(c => c && { ...c, mode: "top", holeStart: null })} style={{ padding: "9px 12px" }}>위쪽 자르기</button>
           <button type="button" className={cut.mode === "bottom" ? "green" : "secondaryButton"} onClick={() => setCut(c => c && { ...c, mode: "bottom", holeStart: null })} style={{ padding: "9px 12px" }}>아래쪽 자르기</button>
@@ -1309,6 +1310,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           <button type="button" className="secondaryButton" disabled={cut.top === 0 && cut.bottom === 1 && !cut.holes.length && cut.dataUrl === cut.origUrl} onClick={() => setCut(c => c && { ...c, dataUrl: c.origUrl, top: 0, bottom: 1, holes: [], holeStart: null, history: [...c.history, { top: c.top, bottom: c.bottom, holes: c.holes, dataUrl: c.dataUrl }] })}>초기화</button>
         </div>
         <p className="detailMessage">{cut.mode === "top" ? "사용할 부분이 시작되는 위치를 이미지에서 클릭하세요. 그 위쪽은 버려집니다. 클릭하면 바로 아래쪽 정하기로 넘어갑니다." : cut.mode === "bottom" ? "사용할 부분이 끝나는 위치를 이미지에서 클릭하세요. 그 아래쪽은 버려집니다." : cut.mode === "erase" ? "지울 부분(예: + 기호)을 마우스로 네모 모양으로 드래그하세요. 손을 떼면 주변 배경색으로 채워집니다. 잘못 지웠으면 되돌리기를 누르세요." : cut.holeStart === null ? "지울 문구의 바로 위를 클릭하세요." : "지울 문구의 바로 아래를 클릭하세요. 그 사이가 빠지고 사이트 기본 간격만 남습니다."}</p>
+        </div>
         <div className="pageCutScroll">
           <div className="pageCutFrame" style={cut.mode === "erase" ? { touchAction: "none" } : undefined}
             onPointerDown={event => {
