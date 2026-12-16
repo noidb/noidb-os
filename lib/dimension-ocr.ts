@@ -23,6 +23,13 @@ export type DimensionParse = {
   confirmed: number;
 };
 
+/** 치수 칸에 넣을 때 맨 앞에 '약 '을 붙인다(이미 '약'으로 시작하면 중복하지 않는다). */
+export function withApproxPrefix(text: string) {
+  const trimmed = String(text || "").trim();
+  if (!trimmed) return "";
+  return /^약(?:\s|$)/.test(trimmed) ? trimmed : `약 ${trimmed}`;
+}
+
 export function normalizeOcrLine(line: string) {
   return line
     .replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
@@ -105,28 +112,58 @@ export function parseDimensionLine(raw: string): DimensionParse {
   let text = normalizeOcrLine(raw);
   // ※ 뒤 안내문은 통째로 버린다.
   text = text.split(/[※＊]/)[0];
+  // '(*0.5~1.0cm 오차있음)'처럼 오차 안내는 치수가 아니다: 괄호째, 또는 '*'부터 끝까지 버린다.
+  text = text.replace(/[(（][^()（）]*(?:오차|[*＊])[^()（）]*[)）]?/g, " ").replace(/[*＊][^,，;]*$/, " ").replace(/[(（][^)）]*오차[^)）]*$/, " ").trim();
   // '사이즈 :' 앞부분(라벨)은 버린다.
   const labelMatch = text.match(new RegExp(`^.*?(?:${SIZE_LABEL.source})\\s*[:：]?\\s*`, "i"));
   if (labelMatch) text = text.slice(labelMatch[0].length);
   const parts = text.split(/\s*[,，;]\s*|\s+\/\s+/).map(part => part.trim()).filter(Boolean)
     .filter(part => !DISCLAIMER.test(part));
+  // 쉼표 없이 '가로 8cm 세로 4.5cm 너비 3cm'처럼 한 줄에 여러 치수가 이어진 경우, 단위(cm 등)가 나올 때마다 항목을 나눈다.
+  const groupOf: number[] = [];
+  const expanded = parts.flatMap((part, partIndex) => {
+    const matches = [...part.matchAll(VALUE_WITH_UNIT)];
+    if (matches.length < 2) { groupOf.push(partIndex); return [part]; }
+    const pieces: string[] = [];
+    let from = 0;
+    for (const match of matches) {
+      const end = (match.index ?? 0) + match[0].length;
+      pieces.push(part.slice(from, end).trim());
+      from = end;
+    }
+    const rest = part.slice(from).trim();
+    if (rest) pieces.push(rest);
+    pieces.forEach(() => groupOf.push(partIndex));
+    return pieces;
+  });
+  parts.length = 0;
+  parts.push(...expanded);
   const units = parts.map(part => [...part.matchAll(VALUE_WITH_UNIT)].pop()?.[2]?.toLowerCase()).filter(Boolean) as string[];
   const defaultUnit = units.filter(unit => unit === "mm").length > units.filter(unit => unit === "cm").length ? "mm" : "cm";
   const picked: string[] = [];
   const uncertain: string[] = [];
   let score = 0;
   let confirmed = 0;
-  for (const part of parts) {
+  const pickedGroup: number[] = [];
+  for (const [partIndex, part] of parts.entries()) {
     const parsed = parsePart(part, defaultUnit);
     if (!parsed) continue;
     if (picked.includes(parsed.text)) continue;
     picked.push(parsed.text);
+    pickedGroup.push(groupOf[partIndex]);
     // 단위가 제대로 읽힌 항목 10점, 단위를 짐작해 붙인 항목 3점, 확인이 필요한 항목 -5점
     if (parsed.uncertain) { uncertain.push(parsed.text); score -= 5; } else score += parsed.guessed ? 3 : 10;
     if (!parsed.uncertain && !parsed.guessed) confirmed += 1;
     if (parsed.labeled) score += 2;
   }
-  return { text: picked.join(", "), uncertain, score, confirmed };
+  // 쉼표 없이 이어 쓴 치수는 원래처럼 공백으로, 쉼표로 나뉜 항목은 ', '로 잇는다.
+  let joined = "";
+  picked.forEach((item, index) => {
+    if (index === 0) { joined = item; return; }
+    const sameGroup = pickedGroup[index] === pickedGroup[index - 1];
+    joined += `${sameGroup ? " " : ", "}${item}`;
+  });
+  return { text: joined, uncertain, score, confirmed };
 }
 
 /** 전체 OCR 글자에서 사이즈 줄을 찾아 정리한다. 사이즈 줄이 없거나 치수가 없으면 text가 빈 값이다. */

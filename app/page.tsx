@@ -44,7 +44,7 @@ import type { ReviewListItem } from "@/lib/review/types";
 import { CategoryExtraFields, CategoryManager, ColorCodeFields, ColorFamilyFields, ManageLink, OptionListManager, OptionSelect, useProductOptions, useTemplateInfo } from "./ProductOptionsPanel";
 import { BUILTIN_CATEGORIES, DEFAULT_GENDERS, DEFAULT_MATERIALS, DEFAULT_SUPPLIER, canonicalSupplierName, categoryLetter, categoryNames } from "@/lib/product-options/defaults";
 import { PRODUCT_INFO_STORAGE_KEY, parseProductInfo, parseProductTitle } from "@/lib/product-info";
-import { extractDimensionFromOcrText, findSizeLineIndex, orderStripsForOcr, parseDimensionLine, pickBestDimension, planOcrStrips, textLikeScore, type DimensionParse } from "@/lib/dimension-ocr";
+import { extractDimensionFromOcrText, findSizeLineIndex, orderStripsForOcr, parseDimensionLine, pickBestDimension, planOcrStrips, textLikeScore, withApproxPrefix, type DimensionParse } from "@/lib/dimension-ocr";
 import type { ImageReplaceCandidate as SheetImageCandidate } from "@/lib/wms/sheet-image-replace";
 import type { OptionListKey, ProductOptionsConfig } from "@/lib/product-options/types";
 import { ACTIVE_REGISTRATION_TAB_KEY, ADD_PHOTOS_CHANNEL, type AddPhotosAck, type AddPhotosRequest } from "@/lib/registration-photo-channel";
@@ -1475,10 +1475,11 @@ export default function Home() {
         setDimensionOcrMessage("사이즈 항목에 cm 같은 치수 숫자가 없어 치수 칸은 그대로 두었습니다. 필요하면 직접 입력해주세요.");
         return;
       }
-      update("dimension", best.text);
+      const dimensionText = withApproxPrefix(best.text);
+      update("dimension", dimensionText);
       setDimensionOcrMessage(best.uncertain.length
-        ? `인식 완료: ${best.text} · 확인 필요: ${best.uncertain.join(", ")} (글씨가 흐려 숫자를 정확히 못 읽었습니다)`
-        : `인식 완료: ${best.text}`);
+        ? `인식 완료: ${dimensionText} · 확인 필요: ${best.uncertain.join(", ")} (글씨가 흐려 숫자를 정확히 못 읽었습니다)`
+        : `인식 완료: ${dimensionText}`);
     } catch (error) {
       setDimensionOcrMessage(`치수 인식 실패: ${error instanceof Error ? error.message : "다시 시도해주세요."}`);
     } finally {

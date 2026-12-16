@@ -8,7 +8,7 @@ const source = fs.readFileSync(new URL("../lib/dimension-ocr.ts", import.meta.ur
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const module = { exports: {} };
 vm.runInNewContext(`(function(exports,module){${compiled}\n})(module.exports,module)`, { module });
-const { extractDimensionFromOcrText, parseDimensionLine, pickBestDimension, planOcrStrips, textLikeScore, orderStripsForOcr } = module.exports;
+const { extractDimensionFromOcrText, parseDimensionLine, pickBestDimension, withApproxPrefix, planOcrStrips, textLikeScore, orderStripsForOcr } = module.exports;
 
 // 속도: 긴 상세페이지는 겹치는 구역으로 나누고, 끝까지 빠짐없이 덮는다.
 {
@@ -77,4 +77,16 @@ assert.equal(parseDimensionLine("사이즈 길이 83cm, 진 주 장식 지름 6c
 assert.equal(parseDimensionLine("사이즈 지름 1.800, 두께 2mm").uncertain.join("|"), "지름 1.800");
 // 'FREE'를 '66'으로 잘못 읽은 것처럼 단위가 하나도 없는 결과는 쓰지 않는다
 assert.equal(pickBestDimension([parseDimensionLine("사이즈 66")]), undefined);
+// ws00493: 쉼표 없이 이어 쓴 치수는 숫자가 빠지지 않고, 오차 안내는 제외
+assert.equal(parseDimensionLine("사이즈 가로 8cm 세로4.5cm 너비 3cm (*0.5~1.0cm 오차있음)").text, "가로 8cm 세로 4.5cm 너비 3cm");
+assert.equal(parseDimensionLine("사이즈 가로 8cm 세로4.5cm 너비 3cm\n(*0.5~1.0cm 오차있음)".replace("\n", " ")).text, "가로 8cm 세로 4.5cm 너비 3cm");
+assert.equal(parseDimensionLine("사이즈 가로 8cm 세로4.5cm 너비 3cm (*0.5~1.0cm").text, "가로 8cm 세로 4.5cm 너비 3cm");
+assert.equal(extractDimensionFromOcrText(`모델명 ws00493\n사이즈 가로 8cm 세로4.5cm 너비 3cm\n(*0.5~1.0cm 오차있음)\n${disclaimer}`).text, "가로 8cm 세로 4.5cm 너비 3cm");
+assert.equal(parseDimensionLine("사이즈 지름 3cm 길이 5cm").text, "지름 3cm 길이 5cm");
+assert.equal(parseDimensionLine("사이즈 지름 3cm, 길이 5cm").text, "지름 3cm, 길이 5cm");
+// '약' 접두어
+assert.equal(withApproxPrefix("가로 8cm 세로 4.5cm 너비 3cm"), "약 가로 8cm 세로 4.5cm 너비 3cm");
+assert.equal(withApproxPrefix("약 가로 8cm"), "약 가로 8cm");
+assert.equal(withApproxPrefix("약가로 8cm"), "약 약가로 8cm");
+assert.equal(withApproxPrefix(""), "");
 console.log("치수 자동입력 정리 테스트 통과");
