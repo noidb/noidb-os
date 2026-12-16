@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { changeProductOptions, readCategoryTemplateInfo, readProductOptions, saveTemplateFile } from "@/lib/product-options/store";
 import { parseCoupangTemplate } from "@/lib/product-options/template-parse";
+import { categoryByCode } from "@/lib/domeggook/category-codes";
 import { colorCodeInputProblem, colorNameKey } from "@/lib/excel/common";
 import type { CategoryConfig, OptionListKey, ProductOptionsConfig } from "@/lib/product-options/types";
 
@@ -135,6 +136,18 @@ export async function POST(request: NextRequest) {
         config.colorCodes = { ...(config.colorCodes || {}), [colorNameKey(color)]: code };
       });
       if (error) return fail(error);
+      return NextResponse.json({ config }, { headers: NO_STORE });
+    }
+
+    // 2026-12-16 도매꾹 카테고리 고유번호를 사용자가 고르면 저장(다음부터 자동).
+    if (action === "saveDomeggookCategory") {
+      const key = clean(body.value, 60);
+      const code = clean(body.code, 8);
+      if (!/^(cat|model):.+/.test(key)) return fail("카테고리 이름표가 올바르지 않습니다.");
+      if (!categoryByCode(code)) return fail(`도매꾹 코드표에 없는 번호입니다(${code}).`);
+      const config = await changeProductOptions(config => {
+        config.domeggookCategories = { ...(config.domeggookCategories || {}), [key]: code };
+      });
       return NextResponse.json({ config }, { headers: NO_STORE });
     }
 

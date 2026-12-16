@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  buildDomeggookRow, buildDomeggookXls, cleanDomeggookTitle, domeggookCategory, domeggookDateStamp, domeggookKeywords,
+  buildDomeggookRow, buildDomeggookXls, cleanDomeggookTitle, domeggookDateStamp, domeggookKeywords,
   domeggookTierPrice, domemaePrice, type DomeggookModelInput,
 } from "@/lib/domeggook/bulk-file";
+import { resolveDomeggookCategory, type CategoryCandidate } from "@/lib/domeggook/category-codes";
+import { readProductOptions } from "@/lib/product-options/store";
 import { getValidDriveAccessToken } from "@/lib/wms/google-drive-oauth";
 import { listOAuthDriveFolderFiles, resolveDriveFolderPath, type OAuthDriveFileInfo } from "@/lib/wms/google-drive-oauth-reader";
 import { appendSheetRows, ensureHiddenSheet, fetchSheetRows, isWmsGoogleSheetsConfigured, updateSheetCells } from "@/lib/wms/google-sheets";
@@ -41,6 +43,10 @@ type ModelCheck = {
   problems: string[];
   /** 만들 수는 있지만 확인하면 좋은 점 */
   notes: string[];
+  /** 자동으로 정한(또는 사용자가 정해 둔) 카테고리와 그 근거 */
+  categoryText?: string;
+  /** 번호를 못 정했을 때 사용자가 고를 후보 */
+  categoryChoice?: { key: string; label: string; candidates: CategoryCandidate[] };
   folderId?: string;
   input?: DomeggookModelInput;
   imageIds?: string[];
@@ -137,6 +143,7 @@ async function checkModels(): Promise<{ checks: ModelCheck[]; skipped: { sku: st
     if (!model) { skipped.push({ sku: row.sku, model: "", reason: "모델명 빈칸" }); continue; }
     groups.set(model, [...(groups.get(model) || []), row]);
   }
+  const savedCategories = (await readProductOptions().catch(() => null))?.domeggookCategories || {};
   let dbRootId: string | null = null;
   try { dbRootId = await resolveDbRoot(); } catch { dbRootId = null; }
   const checks: ModelCheck[] = [];
@@ -148,11 +155,19 @@ async function checkModels(): Promise<{ checks: ModelCheck[]; skipped: { sku: st
     const colors = Array.from(new Set(group.map(r => r.values["색상"]).filter(Boolean)));
     const check: ModelCheck = { model, category, title, skus: group.map(r => r.sku), rows: group.map(r => r.row), colors, problems: [], notes: [] };
     checks.push(check);
-    if (!domeggookCategory(category)) check.problems.push(`카테고리 '${category}'의 도매꾹 카테고리번호가 정해지지 않았습니다(모자 4479·머플러 4512만 있음).`);
+    const title0 = pick("상품명");
+    const resolved = resolveDomeggookCategory(category, title0, model, savedCategories);
+    if (resolved.ok) check.categoryText = `카테고리번호 ${resolved.info.code} · ${resolved.info.path} — ${resolved.info.basis}`;
+    else {
+      check.categoryChoice = { key: resolved.key, label: resolved.label, candidates: resolved.candidates };
+      check.problems.push(resolved.candidates.length
+        ? `${resolved.label}의 도매꾹 카테고리번호를 코드표에서 하나로 정하지 못했습니다. 아래 후보 중 골라 주세요(한 번 고르면 다음부터 자동).`
+        : `${resolved.label}과 맞는 도매꾹 카테고리를 코드표에서 찾지 못했습니다. 개발 쪽에 알려 주세요.`);
+    }
     if (!title) check.problems.push("상품명이 비어 있습니다.");
     const dimension = pick("치수");
     if (!dimension) check.problems.push("치수가 비어 있습니다.");
-    else if (!/\d/.test(dimension)) check.problems.push(`치수에 숫자가 없습니다(${dimension}).`);
+    else if (!/\d/.test(dimension)) check.notes.push(`치수에 숫자가 없어 '${dimension}' 글자 그대로 넣습니다(약·오차 문구 없음).`);
     if (!domeggookTierPrice(pick("도매꾹 판매가"))) check.problems.push(`도매꾹 판매가 형식이 이상합니다(${pick("도매꾹 판매가")}).`);
     if (!domemaePrice(pick("도매매 판매가"))) check.problems.push("도매매 판매가(AL)가 비어 있습니다.");
     const prices = new Set(group.map(r => `${r.values["도매꾹 판매가"]}|${r.values["도매매 판매가"]}`));
@@ -170,10 +185,10 @@ async function checkModels(): Promise<{ checks: ModelCheck[]; skipped: { sku: st
       if (!thumb) check.problems.push(`대표이미지(${model}_썸네일.jpg)가 도매꾹 폴더에 없습니다.`);
       if (!details.length) check.problems.push(`상세 이미지(${model}_01.jpg~)가 도매꾹 폴더에 없습니다.`);
       if (details.length > 25) check.notes.push(`상세 조각이 ${details.length}장으로 많습니다.`);
-      if (thumb && details.length) {
+      if (thumb && details.length && resolved.ok) {
         check.imageIds = [thumb.id, ...details.map(d => d.id)];
         check.input = {
-          model, category, title, tags, dimension, colors,
+          model, category, categoryInfo: resolved.info, title, tags, dimension, colors,
           wholesalePrice: pick("도매꾹 판매가"), domemaePrice: pick("도매매 판매가"),
           thumbnailId: thumb.id, detailIds: details.map(d => d.id),
         };
@@ -217,7 +232,7 @@ async function uploadToFolder(folderId: string, requested: string, buffer: Buffe
 }
 
 function publicCheck(check: ModelCheck) {
-  return { model: check.model, category: check.category, title: check.title, skus: check.skus, colors: check.colors, problems: check.problems, notes: check.notes };
+  return { model: check.model, category: check.category, title: check.title, skus: check.skus, colors: check.colors, problems: check.problems, notes: check.notes, categoryText: check.categoryText, categoryChoice: check.categoryChoice };
 }
 
 export async function POST(req: NextRequest) {

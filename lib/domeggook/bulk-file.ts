@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import type { DomeggookCategoryInfo } from "./category-codes";
 
 /**
  * 2026-12-15 도매꾹 대량등록(엑셀 업로드) 파일 만들기.
@@ -44,21 +45,6 @@ export const DOMEGGOOK_FIXED = {
   ],
 };
 
-/** 카테고리별 도매꾹 카테고리번호·포장·종류. 여기에 없는 카테고리는 파일을 만들지 않고 알려 준다. */
-export const DOMEGGOOK_CATEGORY: Record<string, { code: string; volume: string; weight: string; kind: string }> = {
-  모자: { code: "4479", volume: "20 x 20 x 5", weight: "150g", kind: "모자" },
-  머플러: { code: "4512", volume: "20 x 60 x 5", weight: "150g", kind: "목도리/머플러" },
-  목도리: { code: "4512", volume: "20 x 60 x 5", weight: "150g", kind: "목도리/머플러" },
-};
-
-export function domeggookCategory(category: string) {
-  const key = category.replace(/\s+/g, "");
-  if (DOMEGGOOK_CATEGORY[key]) return DOMEGGOOK_CATEGORY[key];
-  if (/모자|햇|캡|비니|벙거지/.test(key)) return DOMEGGOOK_CATEGORY["모자"];
-  if (/머플러|목도리|스카프|숄/.test(key)) return DOMEGGOOK_CATEGORY["머플러"];
-  return null;
-}
-
 /** 상품명에서 '울' 글자 제거(겨울의 울은 남김), 이중 공백 정리. */
 export function cleanDomeggookTitle(title: string) {
   return title.replace(/(?<!겨)울/g, "").replace(/\s+/g, " ").trim();
@@ -68,6 +54,8 @@ export function cleanDomeggookTitle(title: string) {
 export function domeggookSizeText(dimension: string) {
   const base = dimension.replace(/\s*\(재는 방법에 따라 약간의 오차가 있습니다\)\s*$/, "").replace(/\s+/g, " ").trim();
   if (!base) return "";
+  // 숫자가 없는 치수(예: '상세페이지 참조')는 '약'·오차 문구를 붙이지 않고 그대로 쓴다.
+  if (!/\d/.test(base)) return base;
   const withAbout = base.replace(/(^|[^\d.~\-])(\d+(?:\.\d+)?)/g, (match, before: string, num: string, offset: number, whole: string) => {
     const preceding = whole.slice(0, offset + before.length);
     if (/약\s*$/.test(preceding)) return match;
@@ -113,6 +101,8 @@ export function driveImageUrl(fileId: string) {
 export type DomeggookModelInput = {
   model: string;
   category: string;
+  /** 2026-12-16 코드표에서 자동으로 찾았거나 사용자가 정한 도매꾹 카테고리(번호·포장·종류) */
+  categoryInfo: DomeggookCategoryInfo;
   title: string;
   tags: string;
   dimension: string;
@@ -133,8 +123,7 @@ function noticeItems(kind: string, size: string) {
 const NOTICE_LABELS = ["종류", "소재", "치수", "제조자", "제조국", "취급시 주의사항", "품질보증기준", "A/S 책임자와 전화번호"];
 
 export function buildDomeggookRow(input: DomeggookModelInput): string[] {
-  const category = domeggookCategory(input.category);
-  if (!category) throw new Error(`${input.model}: 도매꾹 카테고리번호가 정해지지 않은 카테고리입니다(${input.category}).`);
+  const category = input.categoryInfo;
   const title = cleanDomeggookTitle(input.title);
   const size = domeggookSizeText(input.dimension);
   const items = noticeItems(category.kind, size);

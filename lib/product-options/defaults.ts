@@ -73,6 +73,7 @@ export function normalizeProductOptions(raw: unknown): ProductOptionsConfig {
     genders: Array.isArray(value.genders) && cleanList(value.genders).length ? cleanList(value.genders) : base.genders,
     materials: Array.isArray(value.materials) && cleanList(value.materials).length ? cleanList(value.materials) : base.materials,
     colorCodes: normalizeColorCodeMap(value.colorCodes),
+    domeggookCategories: normalizeDomeggookCategories(value.domeggookCategories),
     updatedAt: value.updatedAt,
   };
 }
@@ -109,4 +110,15 @@ export function isSiteFilledHeader(header: string): boolean {
   if (/^유통기간/.test(key) || /추가\s*이미지/.test(key)) return true;
   if (/전기용품.*생활용품.*어린이.*kc.*인증/i.test(key) || /방송통신.*기자재.*emc/i.test(key) || /^kcs\s*인증번호$/i.test(key)) return true;
   return false;
+}
+
+function normalizeDomeggookCategories(map: unknown): Record<string, string> {
+  if (!map || typeof map !== "object") return {};
+  const out: Record<string, string> = {};
+  for (const [key, code] of Object.entries(map as Record<string, unknown>)) {
+    const name = String(key || "").trim();
+    const value = String(code ?? "").trim();
+    if (/^(cat|model):.+/.test(name) && /^\d{1,6}$/.test(value)) out[name] = value;
+  }
+  return out;
 }

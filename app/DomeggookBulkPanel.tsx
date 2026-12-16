@@ -7,7 +7,12 @@ import { useState } from "react";
  * 1) '도매꾹 등록파일 만들기' → 재고과다 탭 '도매꾹 파일생성' 줄을 점검만 한다.
  * 2) 점검 결과를 보고 '파일 만들기' → 모델별 파일 + 통합 파일을 드라이브에 저장, 통합 파일 다운로드, 현재상태 '도매꾹 등록완료'.
  */
-type ModelCheck = { model: string; category: string; title: string; skus: string[]; colors: string[]; problems: string[]; notes: string[] };
+type Candidate = { code: string; path: string };
+type ModelCheck = {
+  model: string; category: string; title: string; skus: string[]; colors: string[]; problems: string[]; notes: string[];
+  categoryText?: string;
+  categoryChoice?: { key: string; label: string; candidates: Candidate[] };
+};
 type Skipped = { sku: string; model: string; reason: string };
 type CreateResult = {
   made: { model: string; file: string; folder: string }[];
@@ -60,6 +65,21 @@ export default function DomeggookBulkPanel() {
     }
   };
 
+  // 2026-12-16 후보 중 하나를 고르면 서버 설정에 저장하고 다시 점검한다(다음부터 자동).
+  const chooseCategory = async (key: string, candidate: Candidate) => {
+    setBusy("preview"); setError("");
+    try {
+      const res = await fetch("/api/product-options", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "saveDomeggookCategory", value: key, code: candidate.code }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `저장 실패 (${res.status})`);
+      setBusy("");
+      await preview();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "카테고리 저장 실패");
+      setBusy("");
+    }
+  };
+
   const create = async () => {
     if (!ready.length) return;
     setBusy("create"); setError("");
@@ -95,6 +115,7 @@ export default function DomeggookBulkPanel() {
                 {ready.map(m => (
                   <li key={m.model}>
                     {m.model} · {m.title} · 색상 {m.colors.join(", ") || "없음"}
+                    {m.categoryText && <div style={{ color: "#355e3b", fontSize: 13 }}>· {m.categoryText}</div>}
                     {m.notes.map(note => <div key={note} style={{ color: "#8a6d3b", fontSize: 13 }}>· {note}</div>)}
                   </li>
                 ))}
@@ -109,6 +130,16 @@ export default function DomeggookBulkPanel() {
                   <li key={m.model}>
                     {m.model} · {m.title}
                     {m.problems.map(problem => <div key={problem} style={{ color: "#b42318", fontSize: 13 }}>· {problem}</div>)}
+                    {m.categoryChoice && m.categoryChoice.candidates.length > 0 && (
+                      <div style={{ marginTop: 4, display: "grid", gap: 4 }}>
+                        {m.categoryChoice.candidates.map(candidate => (
+                          <button key={candidate.code} className="secondaryButton" type="button" disabled={!!busy} style={{ textAlign: "left", fontSize: 13, padding: "6px 10px" }}
+                            onClick={() => void chooseCategory(m.categoryChoice!.key, candidate)}>
+                            {candidate.code} · {candidate.path} → 이 번호로 정하기
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
