@@ -80,7 +80,7 @@ export default function DomeggookBulkPanel() {
     <div className="detailMessage" style={{ marginTop: 12, padding: 12, border: "1px solid #e5d3b3", borderRadius: 10, background: "#fffaf2" }}>
       <strong>도매꾹 대량등록 파일</strong>
       <p style={{ margin: "6px 0" }}>재고과다 탭에서 현재상태가 &apos;도매꾹 파일생성&apos;인 상품을 모두 모아 도매꾹 업로드용 엑셀을 만듭니다. 먼저 점검 결과를 보여 드리고, 확인을 누르면 만듭니다.</p>
-      <button className="secondaryButton" type="button" disabled={!!busy} onClick={() => void preview()}>
+      <button className="secondaryButton" type="button" style={{ padding: "14px 24px", minHeight: 48, borderRadius: 12, cursor: busy ? "default" : "pointer" }} disabled={!!busy} onClick={() => void preview()}>
         {busy === "preview" ? "점검 중... (상품 수에 따라 10초~1분)" : "도매꾹 등록파일 만들기"}
       </button>
       {error && <p className="dangerAlert">오류: {error}</p>}
