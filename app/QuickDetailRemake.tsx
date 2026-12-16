@@ -397,6 +397,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   // 2026-12-08 의상 선택(자동=예전 동작 그대로)과 추가 요청 입력칸. 이미 편집된 사진은 그대로 두고 다음 편집부터 적용된다.
   const [outfit, setOutfit] = useState<"auto" | "winter" | "summer">("auto");
   const [outfitNote, setOutfitNote] = useState("");
+  const [modelNote, setModelNote] = useState("");
+  const [poseVary, setPoseVary] = useState(false);
   const [originalSections, setOriginalSections] = useState<QuickDetailSection[]>([]);
   const [editedSections, setEditedSections] = useState<QuickDetailSection[]>([]);
   /** 2026-12-14 '다시 편집'으로 지운 이전 AI 결과(사진 id별). 실수로 눌러도 '이전 결과'로 되돌릴 수 있다. */
@@ -515,14 +517,14 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       if (!draftId) setDraftId(id);
       const draft: QuickDetailDraft = {
         id, savedAt: new Date().toISOString(), modelName, source, sourceName, headerUrl: "", headerName: "", footerUrl: "", footerName: "",
-        style, color, originalSections, editedSections, previousEdits, finalSections, sectionActions, result, scanSummary,
+        style, color, outfitNote, modelNote, poseVary, originalSections, editedSections, previousEdits, finalSections, sectionActions, result, scanSummary,
         preview: editedSections[0]?.dataUrl || originalSections[0]?.dataUrl || source,
       };
       void saveQuickDraft(draft).then(items => setDrafts(items)).catch(() => undefined);
     }, 700);
     return () => window.clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftsReady, draftId, source, sourceName, modelName, style, color, originalSections, editedSections, previousEdits, finalSections, sectionActions, result, scanSummary]);
+  }, [draftsReady, draftId, source, sourceName, modelName, style, color, outfitNote, modelNote, poseVary, originalSections, editedSections, previousEdits, finalSections, sectionActions, result, scanSummary]);
 
   useEffect(() => {
     if (incomingFile) void startUpload(incomingFile);
@@ -857,7 +859,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     const response = await fetch("/api/image-generator/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), category, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), references }),
+      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, category, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), references }),
       signal,
     });
     // 서버가 JSON이 아닌 글자(용량 초과·시간 초과 등)를 돌려줘도 알아보기 쉬운 안내가 나오게 한다.
@@ -1000,6 +1002,9 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     setSourceName(draft.sourceName);
     setStyle(draft.style);
     setColor(draft.color || "original");
+    setOutfitNote(draft.outfitNote || "");
+    setModelNote(draft.modelNote || "");
+    setPoseVary(draft.poseVary === true);
     setOriginalSections(draft.originalSections);
     setEditedSections(draft.editedSections);
     setPreviousEdits(draft.previousEdits || {});
@@ -1223,6 +1228,13 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           <input type="text" value={outfitNote} maxLength={200} disabled={busy} placeholder="옷 추가 요청 (예: 흰색 롱코트에 베이지 터틀넥) · 200자까지" aria-label="의상 추가 요청"
             onChange={event => { setOutfitNote(event.target.value); invalidateResult(); }}
             style={{ marginTop: 0, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
+          {/* 2026-12-16 모델(얼굴·머리·포즈) 요청 칸. 착용컷에만 쓰이고, 기준을 누른 사진은 포즈 요청만 따른다. */}
+          <input type="text" value={modelNote} maxLength={200} disabled={busy} placeholder="모델 요청 (예: 20대 초반 한국 여성, 단발머리 · 정면, 손 내리고) · 200자까지" aria-label="모델 요청"
+            onChange={event => { setModelNote(event.target.value); invalidateResult(); }}
+            style={{ marginTop: 6, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
+          <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 고개 각도·시선·손 위치를 사진마다 조금씩 다르게 합니다. 기준을 누른 사진이나 모델 요청에 포즈를 적은 사진에는 적용되지 않습니다.">
+            <input type="checkbox" checked={poseVary} disabled={busy} onChange={event => { setPoseVary(event.target.checked); invalidateResult(); }} />포즈 약간 바꾸기 (고개·시선·손, 상품은 그대로)
+          </label>
         </div>
       </article>
       <article>

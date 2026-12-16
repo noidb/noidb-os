@@ -20,6 +20,10 @@ export type QuickDetailDraft = {
   style: QuickDetailStyle;
   /** 예전 보관 작업에는 없을 수 있다(없으면 원본 유지). */
   color?: QuickDetailColor;
+  /** 2026-12-16 '옷 추가 요청'·'모델 요청' 입력칸 글. 예전 보관 작업에는 없다. */
+  outfitNote?: string;
+  modelNote?: string;
+  poseVary?: boolean;
   originalSections: QuickDetailSection[];
   editedSections: QuickDetailSection[];
   /** 2026-12-14 '다시 편집'으로 지운 이전 AI 결과(사진 id별). 예전 보관 작업에는 없다. */

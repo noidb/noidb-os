@@ -129,6 +129,11 @@ async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey:
   }
 }
 
+/** 2026-12-16 모델 요청 글에 포즈(방향·시선·손·표정)를 직접 적었는지. 적었으면 구도 고정보다 그 요청이 우선하고 점검 POSE 줄은 무시한다. */
+const POSE_WORDS = /정면|측면|옆모습|옆얼굴|옆으로|뒷모습|뒤돌|시선|바라보|쳐다|고개|턱|손|포즈|자세|표정|웃|미소|올려다|내려다|돌린|돌려|front|side|profile|gaze|pose|hand|chin|smile|looking/i;
+function modelNoteOf(body: Record<string, unknown>) { return String(body.modelNote || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 200); }
+function wantsPoseChange(body: Record<string, unknown>) { return POSE_WORDS.test(modelNoteOf(body)); }
+
 function checkWarnings(check: EditCheck) {
   const warnings: string[] = [];
   if (check.watermark) warnings.push("워터마크 흔적이 남은 것 같습니다");
@@ -214,12 +219,23 @@ The single input image is the exact photograph to edit. The output must contain 
       ? "skin tone: bright, clean and luminous fair skin that stays as light as the input photo or lighter; neutral and natural, with NO pink, rosy, peach, orange, yellow or beige cast and never darker or duller than the input"
       : look?.skin ? `skin tone: exactly ${look.skin}` : "skin tone: a noticeably different natural skin tone and undertone";
     const eyesLine = look?.eyes ? `eyes: ${look.eyes}, without changing where the eyes are` : "eyes: a different natural eye shape and eye color, without changing where the eyes are";
+    // 2026-12-16 '모델 요청' 칸: 기준(앵커)을 쓰지 않은 사진은 얼굴·머리·나이·포즈를 따르고, 기준을 쓴 사진은 포즈 요청만 따른다.
+    const anchored = hasLookReference || lookFromReference || body.anchorUsed === true;
+    const modelNote = modelNoteOf(body);
+    const poseOverride = Boolean(modelNote) && wantsPoseChange(body);
+    const modelRequest = Boolean(modelNote) && !anchored;
+    // 2026-12-16 '포즈 약간 바꾸기'(기본 꺼짐): 기준을 안 눌렀고 모델 요청에 포즈가 없을 때만 고개·시선·손 위치를 조금 바꾼다.
+    const poseVary = body.poseVary === true && !anchored && !poseOverride;
     const faceLine = hasLookReference
       ? "face: IDENTICAL to the person in the SECOND input image (same face shape, forehead, eyebrow shape, eye shape and eyelid, nose bridge and tip, lip shape and fullness, jawline, cheek contour and smile style). The face of the first input image must NOT appear in the output at all. The SECOND image defines ONLY who the person is, never the pose: the head orientation (turn left or right, tilt, chin up or down), gaze direction, expression intensity and the placement of the eyes, nose and mouth must follow the FIRST image exactly, even if the SECOND image shows a frontal face"
-      : lookFromReference && look?.face ? `face: the same woman or man as the model of this set: ${look.face}. Change the facial FEATURES of the input to this face; never change the head orientation, head tilt, gaze direction, expression, face size in the frame, or where the eyes, nose and mouth are placed` : "face: a clearly different person from the input: change the facial FEATURES only (face shape and jawline, eyebrow shape, eye shape and eyelid type, nose bridge and tip, lip shape and fullness) so she or he reads as a different person side by side, still a natural, attractive adult of the same gender and age range. This identity change must NEVER change the head orientation, head tilt, gaze direction, expression, face size in the frame, or where the eyes, nose and mouth are placed: those stay exactly as in the input";
+      : lookFromReference && look?.face ? `face: the same woman or man as the model of this set: ${look.face}. Change the facial FEATURES of the input to this face; never change the head orientation, head tilt, gaze direction, expression, face size in the frame, or where the eyes, nose and mouth are placed` : `face: a COMPLETELY DIFFERENT PERSON, a stranger who looks nothing like the input. Redraw EVERY facial feature with a clearly new design: a different face shape and jawline, forehead, eyebrow shape and thickness, eye shape, eye size and eyelid type, nose bridge, width and tip, lip shape and fullness, cheekbones and chin. Someone who knew the person in the input must NOT recognize her or him; if the output could pass for the same person, the task has failed. Still a natural, attractive adult${modelRequest ? "" : " of the same gender and age range"}. ${poseOverride ? "The face size in the frame stays the same." : "This identity change must NEVER change the head orientation, head tilt, gaze direction, expression, face size in the frame, or where the eyes, nose and mouth are placed: those stay exactly as in the input."}`;
     // 2026-11-30 참고 사진(두 번째)의 얼굴을 따르다 보니 3장 모두 같은 정면 얼굴이 되었다. 편집할 사진의 고개 방향을 글로 읽어 따로 못 박는다.
     const headPose = String(body.headPose || "").trim();
-    const poseLine = hasLookReference
+    const poseLine = poseVary
+      ? "body pose: change the pose SLIGHTLY and naturally so this photo does not look like a copy of the input: turn or tilt the head by a small amount (about 10 to 20 degrees), shift the gaze a little, and place the hands or arms differently if they are visible. The shoulders, camera distance, zoom and crop edges stay the same as the FIRST input image, and the angle must keep the product fully visible, unobstructed and unchanged (for a hat or earring never turn the head so far that the product is hidden or looks different; if a hand would hide the product, move the hand away). Never change the product to match the new pose"
+      : poseOverride
+      ? `body pose: as requested by the user in the MODEL REQUEST below (head direction, gaze, expression, hands and arms). Follow the requested pose instead of the input's pose; if a hand or arm in the input covers or touches the face and the request says otherwise, redraw it as requested. Keep the same camera distance, zoom and crop edges as the FIRST input image, and keep the product fully visible and unchanged`
+      : hasLookReference
       ? `body pose lock: the head, neck, shoulders and collarbones must keep exactly the same orientation, tilt and angle as the FIRST input image${headPose ? ` (${headPose})` : ""}, and the collar or neckline opening must keep the same shape and the same left-right asymmetry as in the FIRST image. If the FIRST image is turned to a side or tilted, the output must be turned and tilted the same way; never turn the body toward the camera because the SECOND image is frontal. Redraw the SECOND image's identity rotated into the first image's pose, so each photo of the set shows a natural, different angle`
       : `body pose lock: keep exactly the head orientation, neck tilt, shoulder angle and gaze direction of the input${headPose ? ` (${headPose})` : ""}, and keep the same collar or neckline opening shape and the same left-right asymmetry as the input; never turn the body or head toward the camera`;
     // 2026-12-14 원본 머리색의 반대로: 검정·진갈색이면 연갈색, 밝은 색이면 검정(원본 모델과 확실히 달라 보이게). 읽기 실패 시 기존 방식.
@@ -265,7 +281,11 @@ The single input image is the exact photograph to edit. The output must contain 
     const lookNote = look
       ? `\n\nSET CONSISTENCY: this photo belongs to the same product detail page as other wear shots, so the model must look like the SAME woman or man in every photo: use the exact appearance values below, the same overall face impression, the same hair color and texture, the same skin tone, the same clothing color and the same background tone and lighting.${hasLookReference ? " The SECOND input image is the finished MODEL IDENTITY REFERENCE of this set: the output must show the exact same woman or man as in it, with the same face, skin tone, eyes, hair color and hairstyle, the same clothing design and color, and the same background tone and lighting. It defines ONLY the face impression, hair color, clothing and background color: it may be a closer upper-body photo, but never copy its crop, framing or camera distance; if the FIRST image is a full-body photo, the output must stay full-body from the head down to the same hem or feet as the FIRST image. Never copy its composition, pose, head orientation, gaze direction, crop, jewelry, hat, cap or any other product it wears: that image may show the same product in a DIFFERENT COLOR option, so the product color, shape and texture in the output must come ONLY from the FIRST input image. The FIRST input image is only the photograph to edit for composition, pose and jewelry (keep its jewelry and composition): its person, face, hair and clothing must not be reused." : ""}`
       : "";
-    return `${shared}${lookNote}
+    const modelRequestBlock = modelNote
+      ? `\n\nMODEL REQUEST from the user (applies to the model only, never to the product): "${modelNote}". ${modelRequest ? "Apply every part of it to the person: face, apparent age, ethnicity or nationality, hair length and style, and pose. It overrides the 'same gender and age range', hairstyle and hair color lines below where they differ, but it never overrides the product rules, the HAIR SHAPE LOCK for pinned-up hair or hair-accessory products, or the BACKGROUND CLEANUP." : "This set uses a model reference, so IGNORE the parts about the face, age, hair and clothing and follow ONLY the pose, gaze, expression and hand position it asks for."}${poseOverride ? " POSE OVERRIDE: where the request names a head direction, gaze, expression or hand or arm position, the user's request OVERRIDES the COMPOSITION LOCK sentences below about head orientation, gaze, expression, pose and hand position (and the phone or hand rule), and the 'body pose' and face lines. The crop edges, camera distance and zoom of the FIRST input image still stay, and the product must stay fully visible and unchanged: when a hand would hide the product, move the hand away instead of moving the product." : ""}`
+      : "";
+    const poseVaryBlock = poseVary ? "\n\nPOSE VARIATION (requested by the user, small): the 'body pose' line below allows a small change of head angle, gaze and hand position, and it overrides the COMPOSITION LOCK sentences about head orientation, gaze, expression and hand position. The crop edges, camera distance, zoom and the product rules stay locked." : "";
+    return `${shared}${lookNote}${modelRequestBlock}${poseVaryBlock}
 
 This is a WEAR SHOT. COMPOSITION LOCK (second only to the product rule, and it overrides every appearance instruction and every reference image): the output must have the SAME composition as the FIRST input image. A frontal face stays frontal and looks straight into the camera; a side or three-quarter view keeps the same side and the same degree of turn; the gaze keeps the same direction; the expression keeps the same smile or mouth shape. The crop edges stay identical: if the top of the head, forehead, chin or shoulders are cut off by the frame in the input, they are cut off at exactly the same place in the output. Keep the same camera distance and zoom, so the face and the product have the same size in the frame; never zoom out to show more of the body, and never zoom in. Never add earrings, necklaces, rings or any other accessory that is not in the input. FRAMING LOCK FOR FULL-BODY AND MIRROR SELFIE PHOTOS (as strict as the product rule): if the input shows the body down to the waist, hips, knees or feet, the output must show exactly the same length of body with the same top and bottom crop (for example from the head to below the knees and the skirt hem); never crop it into an upper-body or face shot, never zoom in on the face, and keep the face the same small size in the frame as in the input. Keep BOTH frame edges where they are: if the top of the head or the phone is cut by the top edge in the input, it stays cut the same way; never add empty space above the head and never shift the person down or up in the frame, because that cuts off the legs or hem at the bottom. The lowest visible part of the body or clothing (hem, knees, legs or feet) must be at the same height near the bottom edge as in the input. Draw the facial details at that same small size. PHONE OR HAND IN FRONT OF THE FACE (for example a mirror selfie): keep the phone or hand at the same position, size and angle as in the input. The face must never look half-erased or incomplete: every part of the face that is NOT behind the phone or hand (an eye, an eyebrow, the nose, the mouth, the cheek, the jawline or chin) must be fully and naturally drawn with real, recognizable features, exactly where they would be on a real face. Never leave blank, smooth, featureless skin where an eye, nose or mouth should be. If a feature would only be partly visible, either draw it naturally peeking out beside the phone or let the phone cover it completely; never an in-between missing feature. HAIR SHAPE LOCK (as strict as the product rule, overrides the hairstyle line below): keep the hair SHAPE of the FIRST input image exactly as it is: an updo, bun, ponytail, braid, half-up style or hair fixed with a claw clip, barrette, hairpin or hair tie stays pinned up in the same shape, at the same place, with the same volume, the same length, the same parting and the same angle (a back view or side view of the head stays a back or side view). Never let pinned-up hair fall loose, never turn it into a bob or loose short hair, never remove, move or redraw the clip, pin or hair tie. When the product is a hair accessory (hairpin, claw clip, barrette, hair tie, headband), changing the hair shape makes the product disappear, so this lock is the top priority: change ONLY the hair color and the face and clothing, never the hair shape. The hairstyle line below applies only to loose, unpinned hair. Keep the photograph's composition exactly as it is: the same framing, crop, camera angle and distance, the same pose, the same head and body position and orientation, the same position and scale of the face, ear, neck, hand and shoulders. Nothing may move, rotate, zoom or reframe. Only the following appearance attributes must change, and each change must be clearly visible when the output is compared side by side with the input:
 - ${skinLine};
@@ -336,6 +356,8 @@ export async function POST(request: NextRequest) {
     const colorRef = String(body.color || "") === "reference" ? allReferences.find(item => item.role === "color-reference") : undefined;
     const references = allReferences.filter(item => item.role !== "color-reference");
     body.hasColorReference = Boolean(colorRef);
+    // 2026-12-16 기준(앵커)을 눌렀는지 기록해 둔다(아래에서 기준 사진을 빼고 보내도 '다른 사람' 강화는 적용하지 않기 위해).
+    body.anchorUsed = body.hasLookReference === true;
     if (kind !== "model-template" && !references.length) return NextResponse.json({ error: "생성에 사용할 승인 이미지나 제품 사진이 없습니다." }, { status: 400 });
     if (allReferences.some(item => (item.dataUrl?.length || 0) > 8_000_000)) return NextResponse.json({ error: "참고 사진 용량이 너무 큽니다." }, { status: 413 });
     let response: Response;
@@ -418,13 +440,17 @@ export async function POST(request: NextRequest) {
     const expectedColor = colorRef ? "the same color as the product in image 3 (the color reference)" : String(body.color || "") === "navy" ? "a muted steel-blue navy (grayish slate blue, not dark midnight navy)" : "";
     const checkTarget = recolorTargetNoun(body.category);
     if (kind === "quick-detail" && references[0]?.dataUrl) {
+      // 2026-12-16 모델 요청에 포즈를 적은 착용컷은 구도(POSE) 점검을 무시한다(요청대로 바뀐 것이므로 재편집·경고 안 함).
+      const poseAsked = isWearEdit && (wantsPoseChange(body) || (body.poseVary === true && body.anchorUsed !== true));
       let check = await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || "");
+      if (poseAsked) check = { ...check, pose: false };
       // 2026-12-14 상품 색·모양이 바뀌었으면 1회 다시 편집하고, 다시 한 것이 괜찮을 때만 바꿔 쓴다(바뀐 사진만 편집 1번 추가 비용).
       // 착용컷은 구도(정면·측면·시선·자르는 위치·거리)가 바뀐 경우도 같은 방식으로 1회 다시 편집한다(참고 사진 없이).
       if ((check.changed || check.pose) && redoEdit && Date.now() - startedAt < 150000) {
         const redone = await (redoEdit as () => Promise<string | null>)();
         if (redone) {
           const recheck = await checkEditedResult(references[0].dataUrl, redone, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || "");
+          if (poseAsked) recheck.pose = false;
           if (!recheck.changed && !(check.pose && recheck.pose)) { imageDataUrl = redone; check = recheck; }
         }
       }
@@ -434,6 +460,7 @@ export async function POST(request: NextRequest) {
         if (cleaned) {
           const recheck = await checkEditedResult(references[0].dataUrl, cleaned, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || "");
           // 다시 다듬다가 상품 모양이 바뀌었다고 나오면 첫 결과를 그대로 쓴다.
+          if (poseAsked) recheck.pose = false;
           if (!recheck.changed && !recheck.pose) { imageDataUrl = cleaned; check = recheck; }
         }
       }
