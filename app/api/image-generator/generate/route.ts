@@ -292,6 +292,11 @@ Fill the complete square with no embedded white border, frame, panel or letterbo
 Visual direction: ${mood}. Keep a square 1:1 composition suitable for a Korean online jewelry shop. No text, logo, border, watermark or props that hide the product.${colorRule}${toneRule}`;
     }
 
+    // 2026-12-16 제품컷에서도 '추가 요청' 칸 글을 반영한다(전에는 착용컷 의상으로만 쓰였다). NEIGHBOR CLEANUP 규칙이 항상 먼저다.
+    const productNote = String(body.outfitNote || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    const productExtra = productNote
+      ? `\n\nUSER EXTRA REQUEST for this product photo (follow it, but it never overrides the product lock, the framing lock or the NEIGHBOR CLEANUP rule, and the NEIGHBOR CLEANUP rule is always applied in full even if this request does not mention it): "${productNote}"`
+      : "";
     return `${shared}
 
 This is definitely a PRODUCT-ONLY SHOT. Preserve the jewelry pixels and exact identity as aggressively as possible: silhouette, engraving, grooves, facets, stone count and placement, clasp, thickness, proportions, metal and non-metal colors. Do not rotate, bend, redraw, reinterpret or generate a new camera side of the product. Keep the same product-facing angle; change only the surrounding studio background, lighting, shadows and placement.
@@ -300,7 +305,7 @@ FRAMING LOCK (2nd priority after the product rule): keep the same zoom level and
 
 GROUNDING (the jewelry must never look like it is floating): it must clearly rest on one visible, flat surface (the white fabric, plate, book or pedestal top). Lay it flat so every part that would touch the surface, such as earring posts, backs and the bottom ends of long chains or bars, visibly touches it. Add a soft, realistic contact shadow directly under and along the jewelry where it touches the surface, plus a faint wider ambient shadow, both matching one consistent light direction. Keep the shadow light and neutral, never dark, hard or colored, and never let it dirty or darken the jewelry itself. Reframe and enlarge the unchanged product naturally so the square is visually full with no embedded margins, screenshot frames, panels or letterboxing.
 
-Visual direction: ${mood}. Keep a square 1:1 composition suitable for a Korean online jewelry shop. No text, logo, border or watermark. This must look like a new studio setting around the exact same product.${colorRule}${toneRule}`;
+Visual direction: ${mood}. Keep a square 1:1 composition suitable for a Korean online jewelry shop. No text, logo, border or watermark. This must look like a new studio setting around the exact same product.${colorRule}${toneRule}${productExtra}`;
   }
   const product = (body.product || {}) as Record<string, unknown>;
   const profile = categoryProfile(String(product.category || "귀걸이"));
