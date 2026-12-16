@@ -369,6 +369,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const [anchorId, setAnchorId] = useState("");
   // 2026-12-16 제품컷 '기준': 완성된 다른 제품컷의 배경·소품·조명·톤을 따라 하게 한다(착용컷 기준 얼굴과 별개, 임시저장에는 저장 안 함).
   const [productAnchorId, setProductAnchorId] = useState("");
+  // 2026-12-16 아직 제품컷/착용컷을 구분하기 전인 사진을 '기준'으로 정한 경우: AI 편집을 시작할 때 구분 결과에 따라 착용컷 기준·제품컷 기준으로 나뉜다.
+  const [unsortedAnchorId, setUnsortedAnchorId] = useState("");
   const [pickedPool, setPickedPool] = useState<string[]>([]);
   /** 가져온 사진(구역 id) → 결과를 돌려줄 칸 이름. 칸의 [AI 편집]으로 시작했을 때만 채워진다. */
   const slotKeyBySection = useRef<Record<string, string>>({});
@@ -538,6 +540,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   function resetWork() {
     wearLookRef.current = null;
     setAnchorId("");
+    setUnsortedAnchorId("");
     setOriginalSections([]);
     setEditedSections([]);
     setPreviousEdits({});
@@ -923,6 +926,17 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         total = workingSections.filter(section => (sectionActions[section.id] || "edit") === "edit" && !byId.has(section.id)).length;
         setRunTotal(total);
       }
+      // 구분 전 사진을 기준으로 정했다면 구분 결과에 따라 착용컷 기준 또는 제품컷 기준으로 쓴다.
+      let effAnchorId = anchorId;
+      let effStyleId = productAnchorId;
+      const unsortedAnchor = unsortedAnchorId ? workingSections.find(item => item.id === unsortedAnchorId) : undefined;
+      if (unsortedAnchor) {
+        if (unsortedAnchor.kind === "wear") effAnchorId = unsortedAnchor.id; else effStyleId = unsortedAnchor.id;
+        if (unsortedAnchor.reason !== UNSORTED_REASON) {
+          if (unsortedAnchor.kind === "wear") setAnchorId(unsortedAnchor.id); else setProductAnchorId(unsortedAnchor.id);
+          setUnsortedAnchorId("");
+        }
+      }
       for (const section of workingSections) {
         if ((sectionActions[section.id] || "edit") === "original") {
           completed.push(section);
@@ -934,11 +948,11 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           setProgress(runIndex);
           setMessage(`체크한 사진 ${total}장 중 ${runIndex + 1}번째를 AI 편집하고 있습니다. 완성된 사진은 그대로 보관됩니다.`);
           // 기준 얼굴로 정한 착용컷이 있으면 그 사진을, 없으면 먼저 끝난 착용컷을 기준으로 삼는다.
-          const chosenAnchor = anchorId ? byId.get(anchorId) : undefined;
+          const chosenAnchor = effAnchorId && effAnchorId !== section.id ? (byId.get(effAnchorId) ?? workingSections.find(item => item.id === effAnchorId)) : undefined;
           const lookAnchor = section.kind === "wear"
             ? (chosenAnchor && chosenAnchor.kind === "wear" ? chosenAnchor : workingSections.map(item => byId.get(item.id)).find((item): item is QuickDetailSection => Boolean(item) && item!.kind === "wear"))
             : undefined;
-          const chosenStyle = productAnchorId && productAnchorId !== section.id ? byId.get(productAnchorId) : undefined;
+          const chosenStyle = effStyleId && effStyleId !== section.id ? (byId.get(effStyleId) ?? workingSections.find(item => item.id === effStyleId)) : undefined;
           const styleAnchor = section.kind !== "wear" && chosenStyle && chosenStyle.kind !== "wear" ? chosenStyle : undefined;
           edited = await editSection(section, lookAnchor, controller.signal, styleAnchor);
           if (stopRef.current) { byId.set(section.id, edited); setEditedSections(Array.from(byId.values())); throw new Error("STOPPED"); }
@@ -1087,6 +1101,22 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
                   onClick={() => { setProductAnchorId(section.id); setMessage(`${index + 1}번 제품컷을 기준으로 정했습니다. 맞추고 싶은 제품컷은 "다시 편집"을 누른 뒤 3번의 "AI 편집 시작"을 누르면 이 사진의 배경·조명·톤으로 다시 만듭니다. 상품 색·모양은 각 사진 그대로입니다.`); }}>{productAnchorId === section.id ? "기준 ✓" : "기준"}</button>}
                 {previousEdits[section.id] && <button type="button" className={styles.reviewAnchor} disabled={editing} title="다시 편집하기 전의 AI 결과와 지금 결과를 서로 바꿉니다." onClick={() => restorePrevious(section.id)}>이전 결과</button>}
                 <button type="button" className={styles.reviewDelete} disabled={editing} title="AI 결과를 지우고 이 사진을 다시 편집할 수 있게 합니다. 지운 결과는 '이전 결과'로 되돌릴 수 있습니다." onClick={() => redoSection(section.id)}>다시 편집</button>
+              </div>}
+              {/* 2026-12-16 편집 전(구분 전 포함) 원본 사진도 그대로 '기준'으로 정할 수 있다. 정하면 이 사진은 편집하지 않고 원본 그대로 둔다. */}
+              {!done && <div className={styles.reviewActions}>
+                {(() => {
+                  const selected = unsorted ? unsortedAnchorId === section.id : section.kind === "wear" ? anchorId === section.id : productAnchorId === section.id;
+                  return <button type="button" className={selected ? styles.reviewSelected : styles.reviewAnchor} disabled={editing}
+                    title="AI로 편집하지 않은 이 원본 사진을 그대로 기준으로 정합니다. 제품컷이면 배경·소품·조명·톤, 착용컷이면 얼굴·머리·옷·배경을 다른 사진에 맞춥니다."
+                    onClick={() => {
+                      if (unsorted) setUnsortedAnchorId(section.id);
+                      else if (section.kind === "wear") setAnchorId(section.id);
+                      else setProductAnchorId(section.id);
+                      setSectionActions(current => ({ ...current, [section.id]: "original" }));
+                      invalidateResult();
+                      setMessage(`${index + 1}번 원본 사진을 ${unsorted ? "기준(AI 편집을 시작할 때 제품컷·착용컷 구분에 따라 적용)" : section.kind === "wear" ? "착용컷 기준" : "제품컷 기준"}으로 정했습니다. 이 사진은 편집하지 않고 원본 그대로 둡니다. 맞추고 싶은 사진만 체크한 뒤 "AI 편집 시작"을 누르세요.`);
+                    }}>{selected ? "기준 ✓" : "기준"}</button>;
+                })()}
               </div>}
               {!done && previousEdits[section.id] && <div className={styles.reviewActions}>
                 <button type="button" className={styles.reviewAnchor} disabled={editing} title="다시 편집을 누르기 전의 AI 결과로 되돌립니다." onClick={() => restorePrevious(section.id)}>이전 결과로 되돌리기</button>
