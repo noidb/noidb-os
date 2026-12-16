@@ -1248,10 +1248,12 @@ export default function Home() {
 
   const legacyColorThumbs = Object.entries(optionThumbs).filter(([color, slot]) =>
     slot?.dataUrl && variants.filter(variant => variant.color === color).length > 1);
-  const requireVariantImages = () => {
+  const requireVariantImages = (options?: { skipPhotos?: boolean }) => {
     if (variantOptions.error) throw new Error(variantOptions.error);
     if (variantOptions.codeError) throw new Error(variantOptions.codeError);
     if (!variants.length) throw new Error("색상과 사이즈 옵션을 먼저 입력해주세요.");
+    // 2026-12-16 도매꾹용 저장은 썸네일 한 장만 있으면 되므로 옵션 사진 전부를 요구하지 않는다.
+    if (options?.skipPhotos) return;
     const missing = variants.filter(variant => !activeVariantThumbs[variant.key]?.dataUrl);
     if (missing.length) throw new Error(`옵션 사진을 모두 올려주세요: ${missing.map(variant => variant.label).join(", ")}`);
   };
@@ -3217,7 +3219,7 @@ export default function Home() {
       return;
     }
     try {
-      requireVariantImages();
+      requireVariantImages({ skipPhotos: true });
     } catch (error) {
       setBatchStatus(`오류: ${error instanceof Error ? error.message : "옵션 사진을 확인해주세요."}`);
       return;
