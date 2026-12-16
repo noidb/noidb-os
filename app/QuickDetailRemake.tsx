@@ -385,6 +385,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const deletedDraftIdsRef = useRef(new Set<string>());
   const [dragging, setDragging] = useState(false);
   const [cut, setCut] = useState<CutState | null>(null);
+  /** 2026-12-16 "상세페이지 사용"을 눌러 편집 화면이 닫혀도 자른 구간·부분 지우기·되돌리기 기록을 기억해 두었다가 "다시 편집"으로 그대로 복원한다. */
+  const [lastCut, setLastCut] = useState<CutState | null>(null);
   const [eraseBox, setEraseBox] = useState<EraseBox | null>(null);
   const [source, setSource] = useState("");
   const [sourceName, setSourceName] = useState("");
@@ -550,6 +552,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     }
     try {
       const dataUrl = await readImageFile(file);
+      setLastCut(null);
       setCut({ dataUrl, name: file.name, top: 0, bottom: 1, holes: [], holeStart: null, mode: "top", history: [], origUrl: dataUrl });
       setMessage("자를 부분이 있으면 위·아래 위치를 클릭해 정한 뒤, 그대로 상세페이지에 쓸지 사진별로 나눌지 선택하세요.");
     } catch (error) {
@@ -596,6 +599,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       setSectionActions(Object.fromEntries(sections.map(section => [section.id, "edit"])));
       setScanSummary({ found: found.length, kept: sections.length, excluded: 0 });
       setCut(null);
+      setLastCut(null);
       setMessage(`${sections.length}장을 가져왔습니다. 제품컷·착용컷 구분을 확인하고 새로 만들기를 누르세요.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "상세페이지를 나누지 못했습니다.");
@@ -626,6 +630,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       setSectionActions(Object.fromEntries(sections.map(section => [section.id, "edit"])));
       setScanSummary({ found: sections.length, kept: sections.length, excluded: 0 });
       setCut(null);
+      setLastCut(null);
       setPickingPool(false);
       setPickedPool([]);
       if (autoStart) setAutoRun(true);
@@ -674,6 +679,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     try {
       const usable = await cropDataUrl(cut.dataUrl, cut.top, cut.bottom, cut.holes);
       onComplete({ dataUrl: usable, sections: [], logoApplied: false });
+      setLastCut(cut);
       setCut(null);
       setMessage("자른 상세페이지를 로고 없이 그대로 6번 상세페이지 칸에 넣었습니다. 로고가 필요하면 6번의 \"상단 로고 붙이기\"를 누르세요.");
     } catch (error) {
@@ -714,6 +720,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       setSectionActions(Object.fromEntries(sections.map(section => [section.id, "edit"])));
       setScanSummary({ found: found.length, kept: sections.length, excluded: 0 });
       setAddedVersion(value => value + 1);
+      setLastCut(cut);
       setCut(null);
       setMessage(`6번 상세페이지 칸에 넣고, 사진 ${items.length}장을 위쪽 등록이미지 목록에 올렸습니다. 위 목록에서 썸네일·추가이미지 칸으로 끌어 넣으세요.`);
     } catch (error) {
@@ -987,6 +994,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     }
     deletedDraftIdsRef.current.delete(draft.id);
     setCut(null);
+    setLastCut(null);
     setDraftId(draft.id);
     setSource(draft.source);
     setSourceName(draft.sourceName);
@@ -1170,6 +1178,11 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
             </button>
             {domeSplitMessage && <p className={domeSplitMessage.startsWith("오류") ? "error" : "detailMessage"} style={{ margin: "0 0 10px", fontSize: 12 }}>{domeSplitMessage}</p>}
           </>
+        )}
+        {!cut && lastCut && (
+          <button type="button" className="secondaryButton" style={{ width: "100%", marginTop: 10, padding: "12px 16px", borderRadius: 12, boxSizing: "border-box", fontFamily: "inherit", fontSize: 15, fontWeight: 800 }} disabled={busy}
+            title="방금 편집하던 화면(자른 구간·부분 지우기·되돌리기 기록)을 그대로 다시 엽니다."
+            onClick={() => { setCut(lastCut); setLastCut(null); setMessage("편집하던 화면을 그대로 다시 열었습니다. 수정한 뒤 다시 \"상세페이지 사용\"을 누르세요."); }}>다시 편집 (방금 편집 이어서)</button>
         )}
         <div className={styles.photoSourceButtons} style={{ flex: "0 0 auto", marginTop: 10 }}>
           <button type="button" disabled={busy || !poolImages.length}
