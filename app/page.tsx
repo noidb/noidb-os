@@ -26,7 +26,7 @@ import { buildSkuRows, costWithVat, missingColorCodeMessage, missingColorCodes, 
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
-import { backupModelFiles, diffModelFiles, DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
+import { backupModelFiles, diffModelFiles, DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, recordedOutsideFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
 import { buildProductDbZip } from "@/lib/product-db/zip";
 import { compressImageDataUrl } from "@/lib/image/compress";
@@ -3474,7 +3474,11 @@ export default function Home() {
   };
 
   /** 2026-12-14 사진선택 '등록 준비' 기록에서 이 모델(또는 예전 모델명 wg↔wm)의 원본 폴더(01\...) 목록을 읽는다. */
-  const recordedOriginFolders = async () => recordedModelFolders(await recordedPhotoPaths([model.trim(), reregisterModelName.trim()]).catch(() => []));
+  const recordedOriginFolders = async () => {
+    const paths = await recordedPhotoPaths([model.trim(), reregisterModelName.trim()]).catch(() => []);
+    // 2026-12-16 사진선택 기록이 01 밖(03 등)이어도 모델번호 맞는 폴더를 체크 목록 후보로 올린다.
+    return [...recordedModelFolders(paths), ...recordedOutsideFolders(paths, [model.trim(), reregisterModelName.trim()])];
+  };
   /** 목록에서 미리 체크할 폴더: 사진선택 기록에 있는 폴더, 없으면 후보가 하나일 때만 그 폴더. */
   const defaultSimilarPick = (similar: { rel: string; recorded: boolean }[]) => {
     const recorded = similar.filter(item => item.recorded).map(item => item.rel);
@@ -3500,7 +3504,7 @@ export default function Home() {
     setBatchBusy(true);
     try {
       setBatchStatus("고른 폴더의 원본 사진을 확인하고 있습니다...");
-      const scan = await scanOriginals(pick.root, pick.model, pick.selected, []);
+      const scan = await scanOriginals(pick.root, pick.model, pick.selected, pick.selected);
       if (!scan.items.length) {
         setBatchStatus("고른 폴더에 옮길 파일이 없습니다. 아무것도 옮기지 않았습니다.");
         return;

@@ -145,9 +145,39 @@ export function recordedModelFolders(paths: string[]) {
   return [...out.values()];
 }
 
-async function findPhotoModelDirs(root: FileSystemDirectoryHandle, key: string, recorded: Set<string>) {
+/**
+ * 2026-12-16 사진선택 기록 경로가 01 밖(예: 03\\_모음·분류자료\\재고 떨이 상품\\집게핀\\겨울퍼집게핀 모음\\ws011290 틴틴…)에 있을 때,
+ * 모델번호(성별 글자+숫자)가 맞는 '맨 아래' 폴더 하나를 뽑는다. 폴더 이름에 다른 모델번호가 함께 든 공용 폴더, 02·예전 폴더(별도로 찾음)는 뺀다.
+ * 돌려주는 값은 전체제품사진 기준 상대 경로(\\로 구분). 자동으로 옮기지 않고 체크 목록에만 올린다.
+ */
+export function recordedOutsideFolders(paths: string[], models: string[]) {
+  const wanted = models.map(modelParts).filter((part): part is NonNullable<ReturnType<typeof modelParts>> => Boolean(part));
+  const out = new Map<string, string>();
+  if (!wanted.length) return [];
+  for (const path of paths) {
+    const all = path.split(/[\\/]+/).filter(Boolean);
+    const segments = all.length && all[0].replace(/^★/, "") === PHOTO_ROOT_NAME ? all.slice(1) : all;
+    if (segments.length < 2) continue;
+    const top = segments[0];
+    if (top === MODEL_PARENT_NAME || top === "02" || top === DOMEGGOOK_FOLDER_NAME || top === LEGACY_EDIT_FOLDER_NAME) continue;
+    // 파일 이름(마지막)은 빼고, 가장 깊은 폴더부터 모델번호가 맞는 폴더를 찾는다.
+    for (let i = segments.length - 2; i >= 0; i -= 1) {
+      const name = segments[i];
+      const have = modelParts(name);
+      if (!have || !wanted.some(want => want.gender === have.gender && want.number === have.number)) continue;
+      const rest = name.toLowerCase().slice(have.code.length);
+      if (/^[0-9]/.test(rest) || (rest && !/^[\s_\-(.]/.test(rest)) || (rest.match(MODEL_CODE) || []).length) break;
+      const rel = segments.slice(0, i + 1).join("\\");
+      out.set(rel.toLowerCase(), rel);
+      break;
+    }
+  }
+  return [...out.values()];
+}
+
+async function findPhotoModelDirs(root: FileSystemDirectoryHandle, key: string, recorded: Set<string>, recordedRaw: string[] = []) {
   const out: PhotoModelDir[] = [];
-  const similar: (PhotoModelDir & { recorded: boolean })[] = [];
+  const similar: (PhotoModelDir & { recorded: boolean; outside?: boolean })[] = [];
   for (const segments of [[MODEL_PARENT_NAME], [MODEL_PARENT_NAME, LEGACY_MODEL_PARENT_NAME]]) {
     const parent = await descend(root, segments).catch(() => null);
     if (!parent) continue;
@@ -158,6 +188,18 @@ async function findPhotoModelDirs(root: FileSystemDirectoryHandle, key: string, 
       if (name.toLowerCase() === key) out.push(item);
       else if (isRecorded || isSimilarModelFolder(name, key)) similar.push({ ...item, recorded: isRecorded });
     }
+  }
+  // 2026-12-16 사진선택 기록이 01 밖(03 등)을 가리키면 그 폴더도 후보로 올린다(항상 체크 목록, 자동 이동 없음).
+  for (const rel of recordedRaw) {
+    const segments = rel.split("\\").filter(Boolean);
+    if (segments.length < 2 || segments[0] === MODEL_PARENT_NAME) continue;
+    const dir = await descend(root, segments).catch(() => null);
+    if (!dir) continue;
+    const parent = await descend(root, segments.slice(0, -1)).catch(() => null);
+    if (!parent) continue;
+    const name = dir.name;
+    if (similar.some(item => item.rel.toLowerCase() === segments.join("\\").toLowerCase())) continue;
+    similar.push({ dir, rel: segments.join("\\"), parent, name, recorded: true, outside: true });
   }
   return { exact: out, similar };
 }
@@ -223,10 +265,10 @@ export async function scanOriginals(root: FileSystemDirectoryHandle, model: stri
       skipped(prefix, error);
     }
   }
-  const photoDirs = await findPhotoModelDirs(root, key, new Set(recordedFolders.map(rel => rel.toLowerCase())))
+  const photoDirs = await findPhotoModelDirs(root, key, new Set(recordedFolders.map(rel => rel.toLowerCase())), recordedFolders)
     .catch(error => { skipped("01", error); return { exact: [] as PhotoModelDir[], similar: [] as (PhotoModelDir & { recorded: boolean })[] }; });
   // 사진선택 '등록 준비' 기록에 남은 폴더가 딱 하나면(이름이 같은 폴더가 없을 때) 그 폴더를 바로 쓴다. 여러 개면 목록에서 고르게 한다.
-  const recordedDirs = photoDirs.similar.filter(item => item.recorded);
+  const recordedDirs = photoDirs.similar.filter(item => item.recorded && !("outside" in item && item.outside));
   if (!photoDirs.exact.length && recordedDirs.length === 1) chosen.add(recordedDirs[0].rel.toLowerCase());
   for (const found of photoDirs.similar) {
     if (chosen.has(found.rel.toLowerCase())) continue;
