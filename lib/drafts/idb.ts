@@ -3,6 +3,9 @@ const LEGACY_DB_NAME = ["noi", "db-product-drafts"].join("");
 const STORE_NAME = "drafts";
 const DB_VERSION = 1;
 const MAX_DRAFTS = 20;
+/** 2026-12-17 '전체 파일 저장' 순간의 화면 보관본. 임시저장과 같은 저장소를 쓰되 이름표로 구분하고, 임시저장 목록·개수 제한에는 넣지 않는다. */
+const SNAPSHOT_PREFIX = "__quote_snapshot__:";
+const isSnapshotKey = (model: string) => model.startsWith(SNAPSHOT_PREFIX);
 
 export type ProductDraftRecord = {
   model: string;
@@ -67,7 +70,7 @@ export async function listProductDrafts(): Promise<ProductDraftRecord[]> {
   const tx = db.transaction(STORE_NAME, "readonly");
   const rows = await requestResult(tx.objectStore(STORE_NAME).getAll());
   db.close();
-  return (rows as ProductDraftRecord[]).sort((a, b) => b.savedAt - a.savedAt);
+  return (rows as ProductDraftRecord[]).filter(row => !isSnapshotKey(row.model)).sort((a, b) => b.savedAt - a.savedAt);
 }
 
 export async function saveProductDraft(record: ProductDraftRecord) {
@@ -82,6 +85,7 @@ export async function saveProductDraft(record: ProductDraftRecord) {
   const store = tx.objectStore(STORE_NAME);
   await requestResult(store.put(record));
   const rows = (await requestResult(store.getAll()) as ProductDraftRecord[])
+    .filter(row => !isSnapshotKey(row.model))
     .sort((a, b) => b.savedAt - a.savedAt);
   for (const old of rows.slice(MAX_DRAFTS)) {
     await requestResult(store.delete(old.model));
@@ -96,4 +100,46 @@ export async function deleteProductDraft(model: string) {
   const tx = db.transaction(STORE_NAME, "readwrite");
   await requestResult(tx.objectStore(STORE_NAME).delete(model));
   db.close();
+}
+
+/** 전체 파일 저장 순간의 화면을 보관한다(같은 모델을 다시 전체 파일 저장하면 새것으로 바뀐다). */
+export async function saveQuoteSnapshot(record: ProductDraftRecord) {
+  await migrateLegacyDraftDb();
+  const db = await openDraftDb();
+  try {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const done = new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    tx.objectStore(STORE_NAME).put({ ...record, model: SNAPSHOT_PREFIX + record.model.trim().toLowerCase(), data: record.data, savedAt: record.savedAt });
+    await done;
+  } finally {
+    db.close();
+  }
+}
+
+export async function getQuoteSnapshot(model: string): Promise<ProductDraftRecord | null> {
+  await migrateLegacyDraftDb();
+  const db = await openDraftDb();
+  try {
+    const row = await requestResult(db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(SNAPSHOT_PREFIX + model.trim().toLowerCase())) as ProductDraftRecord | undefined;
+    // 불러올 때는 원래 모델명으로 되돌려서 돌려준다. 보관 때 소문자로 맞춘 이름표만 쓰므로 모델명은 호출한 값을 쓴다.
+    return row ? { model, savedAt: row.savedAt, data: row.data } : null;
+  } finally {
+    db.close();
+  }
+}
+
+export async function deleteQuoteSnapshots(models: string[]) {
+  if (!models.length) return;
+  await migrateLegacyDraftDb();
+  const db = await openDraftDb();
+  try {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    for (const model of models) tx.objectStore(STORE_NAME).delete(SNAPSHOT_PREFIX + model.trim().toLowerCase());
+  } finally {
+    db.close();
+  }
 }

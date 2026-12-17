@@ -36,7 +36,7 @@ import { normalizeCoupangImage } from "@/lib/image/normalize-coupang";
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { loadPreparedDetail, loadPreparedPhotos, recordedPhotoPaths, type PreparedDetail } from "@/lib/image-search/browser-folder";
 import { brushToSourceFrac, canvasToSource, cropQuality, defaultFitAdjust, extendToSquareCanvas, fitToWhiteCanvas, drawSquareCrop, makePreviewSource, maxZoomForQuality, removeBlemishes, renderSquareCrop, sharpenAmount, sourceToCanvas, type BlemishStroke, type FitAdjust, type SquareCrop } from "@/lib/thumbnail/fit";
-import { deleteProductDraft, listProductDrafts, saveProductDraft, type ProductDraftRecord } from "@/lib/drafts/idb";
+import { deleteProductDraft, deleteQuoteSnapshots, getQuoteSnapshot, listProductDrafts, saveProductDraft, saveQuoteSnapshot, type ProductDraftRecord } from "@/lib/drafts/idb";
 import { mergeProductDrafts, readDraftResponse, type ListedProductDraft } from "@/lib/drafts/records";
 import { ensureNoidbActionSession } from "@/lib/wms/noidb-action-session-client";
 import { submitReview } from "@/lib/review/client";
@@ -455,6 +455,21 @@ function readFile(file: File) {
   });
 }
 
+/** 임시저장 목록 한 줄에 보여 줄 사진·상품명. 썸네일로 넣은 사진 → 1번 분석용 제품사진 → 다른 칸 사진 순서로 고른다. */
+function draftPreview(record: ProductDraftRecord): { image: string; title: string } {
+  const data = (record.data || {}) as any;
+  const firstUrl = (value: unknown): string => {
+    const item = value as { dataUrl?: unknown } | null | undefined;
+    return item && typeof item.dataUrl === "string" ? item.dataUrl : "";
+  };
+  const fromMap = (map: unknown) => Object.values((map && typeof map === "object" ? map : {}) as Record<string, unknown>).map(firstUrl).find(Boolean) || "";
+  const image = fromMap(data.variantThumbs) || fromMap(data.optionThumbs)
+    || (Array.isArray(data.photos) ? data.photos.map(firstUrl).find(Boolean) : "") || ""
+    || firstUrl(data.mainWear) || firstUrl(data.allOptions) || firstUrl(data.detailCut) || firstUrl(data.wear01) || firstUrl(data.wear02)
+    || (Array.isArray(data.uploadPool) ? data.uploadPool.map(firstUrl).find(Boolean) : "") || "";
+  return { image, title: typeof data.title === "string" ? data.title.trim() : "" };
+}
+
 async function postGoogleSheet(body: unknown, signal?: AbortSignal): Promise<Response> {
   if (!await ensureNoidbActionSession()) throw new Error("관리자 잠금 해제를 취소했습니다.");
   return fetch("/api/google-sheet", {
@@ -534,9 +549,10 @@ export default function Home() {
   const [adjustResult, setAdjustResult] = useState("");
   const [lightbox, setLightbox] = useState("");
   const [lightboxInfo, setLightboxInfo] = useState("");
+  const [lightboxCaption, setLightboxCaption] = useState("");
   // 2026-11-11 사진 목록에서 연 확대 보기는 ◀ ▶(키보드 ← →)로 다음 사진을 본다.
   const [lightboxList, setLightboxList] = useState<string[]>([]);
-  const closeLightbox = () => { setLightbox(""); setLightboxInfo(""); setLightboxList([]); };
+  const closeLightbox = () => { setLightbox(""); setLightboxInfo(""); setLightboxCaption(""); setLightboxList([]); };
   const lightboxIndex = lightbox ? lightboxList.indexOf(lightbox) : -1;
   const lightboxStep = (direction: number) => {
     if (lightboxIndex < 0 || lightboxList.length < 2) return;
@@ -2199,6 +2215,7 @@ export default function Home() {
       const data = await response.json();
       if (!response.ok || data.error) throw new Error(data.error || "견적서 대기목록 비우기 실패");
       setExportMessage(`${group.gender} ${group.category} 대기목록 ${Number(data.cleared || 0).toLocaleString()}모델을 비웠습니다.`);
+      void deleteQuoteSnapshots(group.records.map(record => record.model)).catch(() => undefined);
       await loadQuoteQueue();
     } catch (error) {
       setExportMessage(`오류: ${error instanceof Error ? error.message : "견적서 대기목록 비우기 실패"}`);
@@ -2222,11 +2239,35 @@ export default function Home() {
         cleared += Number(data.cleared || 0);
       }
       setExportMessage(`묶음 견적서 대기목록 전체를 비웠습니다. (${cleared.toLocaleString()}모델)`);
+      void deleteQuoteSnapshots(quoteGroups.flatMap(group => group.records.map(record => record.model))).catch(() => undefined);
     } catch (error) {
       setExportMessage(`오류: ${error instanceof Error ? error.message : "대기목록 전체 삭제 실패"}`);
     } finally {
       try { await loadQuoteQueue(); } catch { /* 불러오기 실패는 무시 */ }
       setQuoteQueueBusy("");
+    }
+  };
+
+  /** 2026-12-17 묶음 견적서 칩의 상품명을 누르면 그 모델을 '전체 파일 저장'하던 순간의 화면을 다시 연다. 보관본이 없으면 임시저장을 연다. */
+  const openQuoteSnapshot = async (modelName: string) => {
+    try {
+      const snapshot = await getQuoteSnapshot(modelName);
+      const fallback = snapshot ? null : (await listProductDrafts().catch(() => [])).find(row => row.model.trim().toLowerCase() === modelName.trim().toLowerCase()) || null;
+      const target = snapshot || fallback;
+      if (!target) {
+        setDraftStatus(`${modelName}: 저장 당시 화면도 임시저장도 이 컴퓨터에서 찾지 못했습니다. 다른 컴퓨터에서 저장한 상품이면 그 컴퓨터에서 열어주세요.`);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+      // 지금 작업하던 화면이 있으면 사라지지 않게 먼저 이 기기 임시저장에 넣어 둔다.
+      if (model) { try { await saveProductDraft(buildDraftRecord()); void refreshDrafts(); } catch { /* 저장이 안 돼도 불러오기는 계속 */ } }
+      loadDraft(target);
+      setDraftStatus(snapshot
+        ? `${modelName} 전체 파일 저장 당시 화면을 불러왔습니다. (지금까지 작업하던 화면은 임시저장 목록에 넣어 두었습니다.)`
+        : `${modelName}: 저장 당시 보관본이 아직 없어(이전에 저장한 상품) 임시저장을 열었습니다. 이 임시저장은 저장 뒤에 고쳤을 수 있습니다.`);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (error) {
+      setDraftStatus(`저장 당시 화면 불러오기 실패: ${error instanceof Error ? error.message : "다시 시도해주세요."}`);
     }
   };
 
@@ -2238,6 +2279,7 @@ export default function Home() {
       const data = await response.json();
       if (!response.ok || data.error) throw new Error(data.error || "모델 삭제 실패");
       setExportMessage(`${modelName}을(를) 묶음 견적서 대기목록에서 삭제했습니다.`);
+      void deleteQuoteSnapshots([modelName]).catch(() => undefined);
       await loadQuoteQueue();
     } catch (error) {
       setExportMessage(`오류: ${error instanceof Error ? error.message : "모델 삭제 실패"}`);
@@ -3729,6 +3771,8 @@ export default function Home() {
       }
       if (isActual) {
         setRegistrationUploadReady({ model, files: files.map(file => file.path) });
+        // 2026-12-17 묶음 견적서 목록에서 '저장 당시 화면'을 다시 열 수 있게, 전체 파일 저장 순간의 화면을 임시저장과 따로 보관한다.
+        try { await saveQuoteSnapshot(buildDraftRecord()); } catch { /* 보관 실패는 저장 결과에 영향 없음 */ }
         await saveDraft(false);
         await loadQuoteQueue();
       }
@@ -4136,7 +4180,17 @@ export default function Home() {
                   checked={selectedDrafts.includes(record.model)}
                   onChange={event => setSelectedDrafts(current => event.target.checked ? [...current, record.model] : current.filter(model => model !== record.model))}
                 />
-                <div><strong>{record.model}</strong><span>{new Date(record.savedAt).toLocaleString("ko-KR")}</span>
+                {(() => {
+                  const info = draftPreview(record.localCopy || record);
+                  const thumb = info.image || getWmsDisplayImageUrl(quoteThumbs[record.model.trim().toLowerCase()] || "");
+                  return thumb
+                    ? <button type="button" className="draftThumbButton" title="누르면 사진을 크게 봅니다" aria-label={`${record.model} 사진 크게 보기`}
+                        onClick={() => { setLightboxList([]); setLightboxInfo(""); setLightboxCaption(`${record.model}${info.title ? ` · ${info.title}` : ""}`); setLightbox(thumb); }}>
+                        <img src={thumb} alt="" loading="lazy" />
+                      </button>
+                    : <span className="draftThumbEmpty" aria-hidden="true">사진 없음</span>;
+                })()}
+                <div><strong>{record.model}</strong>{draftPreview(record.localCopy || record).title && <span className="draftTitleLine">{draftPreview(record.localCopy || record).title}</span>}<span>{new Date(record.savedAt).toLocaleString("ko-KR")}</span>
                   {record.localCopy && <span>다른 기기에 더 최신 기본정보가 있습니다. 이 기기 저장본에는 이미지가 포함됩니다.</span>}
                   {(() => {
                     const review = reviewItems.find(item => item.model === record.model);
@@ -5125,10 +5179,19 @@ export default function Home() {
                       const thumb = getWmsDisplayImageUrl(quoteThumbs[modelName.trim().toLowerCase()] || "");
                       return (
                       <span className="quoteModelChip" key={modelName}>
-                        {thumb && <img className="quoteModelThumb" src={thumb} alt="" loading="lazy" />}
-                        <span className="quoteModelText"><b>{modelName}</b>{title && <em>{title}</em>}</span>
+                        {thumb
+                          ? <button type="button" className="quoteChipThumbButton" title="누르면 사진을 크게 봅니다" aria-label={`${modelName} 사진 크게 보기`}
+                              onClick={() => { setLightboxList([]); setLightboxInfo(""); setLightboxCaption(`${modelName}${title ? ` · ${title}` : ""}`); setLightbox(thumb); }}>
+                              <img className="quoteModelThumb" src={thumb} alt="" loading="lazy" />
+                            </button>
+                          : <span className="quoteModelThumb quoteModelThumbEmpty" aria-hidden="true">사진 없음</span>}
+                        <button type="button" className="quoteChipTextButton" title={`${modelName}${title ? ` · ${title}` : ""}\n누르면 전체 파일 저장 당시 화면을 불러옵니다.`}
+                          onClick={() => void openQuoteSnapshot(modelName)}>
+                          <b>{modelName}</b>{title && <em>{title}</em>}
+                        </button>
                         <button
                           type="button"
+                          className="quoteChipDelete"
                           aria-label={`${modelName} 대기목록에서 삭제`}
                           title="이 모델만 대기목록에서 삭제"
                           disabled={Boolean(quoteQueueBusy)}
@@ -5169,6 +5232,7 @@ export default function Home() {
             )}
           </div>
           {(lightboxInfo || lightboxIndex >= 0) && <span className="lightboxInfo">{lightboxIndex >= 0 && lightboxList.length > 1 ? `${lightboxIndex + 1} / ${lightboxList.length}` : ""}{lightboxInfo && lightboxIndex >= 0 && lightboxList.length > 1 ? " · " : ""}{lightboxInfo ? `원본 ${lightboxInfo}` : ""}</span>}
+          {lightboxCaption && <span className="lightboxInfo">{lightboxCaption}</span>}
           {lightboxCopyMessage && <span className="lightboxInfo" role="status">{lightboxCopyMessage}</span>}
         </div>
       )}
