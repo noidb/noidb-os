@@ -129,6 +129,51 @@ async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey:
   }
 }
 
+/** 2026-12-17 착용컷 얼굴이 원본과 같은 사람처럼 남았는지(저렴한 모델 1회). 읽기 실패면 null(=모름, 추가 편집 안 함). */
+async function faceStillSame(originalUrl: string, editedUrl: string, apiKey: string): Promise<boolean | null> {
+  try {
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-4.1-mini",
+        max_output_tokens: 20,
+        input: [{ role: "user", content: [
+          { type: "input_text", text: "Image 1 is an original photo and image 2 is an edited version. Compare ONLY the person's facial features (eye shape and size, eyebrows, nose, lips and mouth, chin and jaw, and the face outline or side profile). Ignore pose, hair, clothing and background. Answer exactly one line: FACE: same if image 2 looks like the same person as image 1 (similar eyes, mouth and profile), or FACE: different if the facial features are clearly redrawn as another person." },
+          { type: "input_image", image_url: originalUrl, detail: "high" },
+          { type: "input_image", image_url: editedUrl, detail: "high" },
+        ] }],
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
+    const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n") || "";
+    if (/FACE:\s*same/i.test(text)) return true;
+    if (/FACE:\s*different/i.test(text)) return false;
+    return null;
+  } catch { return null; }
+}
+
+/** 2026-12-17 얼굴 전용 2차 편집: 1차 결과에서 얼굴 이목구비·옆모습 윤곽만 새로 그린다(귀·귀걸이·머리·옷·배경·구도는 그대로). */
+async function redrawFaceOnly(editedDataUrl: string, faceText: string, apiKey: string): Promise<string | null> {
+  try {
+    const parsed = parseDataUrl(editedDataUrl);
+    const form = new FormData();
+    form.append("model", "gpt-image-2");
+    form.append("size", "1536x1536");
+    form.append("quality", "medium");
+    form.append("output_format", "jpeg");
+    form.append("prompt", `Redraw ONLY the face of the person in this photo as a clearly DIFFERENT person. New face: ${faceText}. Change the eye shape and size, eyebrows, nose, lips and mouth (the lips must not stick out more than the new face describes), chin, jawline, cheeks and the face outline; when the face is seen from the side, redraw the side profile outline (forehead, nose, lips, chin) as well, so that someone who knew the old face would not recognize it. The face must be a natural, attractive adult with realistic skin and pores. KEEP EXACTLY THE SAME, pixel for pixel where possible: the head position, angle and tilt, the gaze direction, the crop and zoom, the ear, every earring, necklace, hat or other product (shape, size, position, color), the hair color and shape, the neck, hands, clothing, background and lighting. Do not touch anything outside the face. Never add any accessory.`);
+    form.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), "reference-1.jpg");
+    const res = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form, signal: AbortSignal.timeout(130000) });
+    if (!res.ok) return null;
+    const json = await res.json() as { data?: Array<{ b64_json?: string }> };
+    const b64 = json.data?.[0]?.b64_json;
+    return b64 ? `data:image/jpeg;base64,${b64}` : null;
+  } catch { return null; }
+}
+
 /** 2026-12-16 모델 요청 글에 포즈(방향·시선·손·표정)를 직접 적었는지. 적었으면 구도 고정보다 그 요청이 우선하고 점검 POSE 줄은 무시한다. */
 const POSE_WORDS = /정면|측면|옆모습|옆얼굴|옆으로|뒷모습|뒤돌|시선|바라보|쳐다|고개|턱|손|포즈|자세|표정|웃|미소|올려다|내려다|돌린|돌려|front|side|profile|gaze|pose|hand|chin|smile|looking/i;
 function modelNoteOf(body: Record<string, unknown>) { return String(body.modelNote || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 200); }
@@ -428,6 +473,7 @@ export async function POST(request: NextRequest) {
           if (read.faceVisible === false) body.hasFaceReference = false;
           else sendRefs = [references[0], faceRef];
         }
+        body.faceVisibleRead = read.faceVisible;
         body.headPose = read.pose;
         body.originalHair = read.hair || "";
         // 2026-12-02 얼굴이 없는 사진(목 아래 컷)은 두 번째 참고 사진을 보내지 않는다. 같은 모델 느낌은 글(look)로 이미 통일되고,
@@ -503,6 +549,23 @@ export async function POST(request: NextRequest) {
           if (!recheck.changed && !(check.pose && recheck.pose)) { imageDataUrl = redone; check = recheck; }
         }
       }
+      // 2026-12-17 착용컷 얼굴이 원본과 같은 사람으로 남았으면(옆모습·클로즈업은 구도 고정 때문에 자주 그렇다) 얼굴만 다시 그리는 2차 편집 1회.
+      // 상품(귀걸이)·구도가 바뀌거나 얼굴이 그래도 같으면 1차 결과를 그대로 쓰고 안내 문구를 띄운다. 사진 1장당 점검 2회+편집 1회가 추가될 수 있다.
+      const faceExtraWarnings: string[] = [];
+      if (isWearEdit && body.faceVisibleRead !== false && !poseAsked && Date.now() - startedAt < 150000) {
+        const same = await faceStillSame(references[0].dataUrl, imageDataUrl, apiKey);
+        if (same === true) {
+          const lookFace = ((body.look || {}) as { face?: string }).face || "";
+          const faceText = modelNoteOf(body) || (lookFace ? `the same woman or man as the model of this set: ${lookFace}` : "a soft, youthful, friendly face with large round eyes with clear double eyelids, softly curved eyebrows, a small straight nose, small closed lips that do not protrude, a gentle flat side profile and a rounded small chin");
+          const faceRedone = await redrawFaceOnly(imageDataUrl, faceText, apiKey);
+          if (faceRedone) {
+            const faceCheck = await checkEditedResult(references[0].dataUrl, faceRedone, apiKey, true, expectedColor, checkTarget, "");
+            const nowSame = await faceStillSame(references[0].dataUrl, faceRedone, apiKey);
+            if (!faceCheck.changed && !faceCheck.pose && nowSame !== true) { imageDataUrl = faceRedone; check = { ...check, watermark: faceCheck.watermark }; }
+            else faceExtraWarnings.push(faceCheck.changed ? "얼굴을 바꾸려다 상품이 달라져 1차 결과를 그대로 썼어요. 모델 요청 칸에 얼굴 특징을 적고 '다시 편집'을 눌러 보세요." : "얼굴이 원본과 거의 같게 나왔어요. 모델 요청 칸에 얼굴 특징(예: 눈은 크고 동그랗게, 입술은 작게)을 적고 '다시 편집'을 눌러 보세요.");
+          }
+        }
+      }
       // 2026-12-14 워터마크가 남았고 상품 모양은 그대로일 때만 1회 다시 다듬는다(남은 사진만 편집 1번 추가 비용).
       if (check.watermark && !check.changed && Date.now() - startedAt < 150000) {
         const cleaned = await cleanupWatermark(imageDataUrl, "1536x1536", apiKey);
@@ -513,7 +576,7 @@ export async function POST(request: NextRequest) {
           if (!recheck.changed && !recheck.pose) { imageDataUrl = cleaned; check = recheck; }
         }
       }
-      warnings = checkWarnings(check);
+      warnings = [...checkWarnings(check), ...faceExtraWarnings];
     }
     return NextResponse.json({ imageDataUrl, usage: data.usage || null, warnings });
   } catch (error) {
