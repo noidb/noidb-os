@@ -4996,6 +4996,7 @@ export default function Home() {
             footerUrl={detailFooter?.dataUrl || ""}
             modelName={model}
             category={product.category}
+            productGender={product.gender}
             poolImages={quickRemakePool}
             presentImages={presentImages}
             incomingFile={incomingDetailFile}

@@ -74,6 +74,7 @@ type Props = {
   modelName: string;
   /** 상품 카테고리(귀걸이일 때만 AI에 귀 노출 지시를 넣는다). */
   category?: string;
+  productGender?: string;
   incomingFile: File | null;
   incomingToken: number;
   /** 2026-11-30 재등록 상품에서 사진선택 때 골라 둔 기존 상세페이지 후보. 있으면 1번 칸에 "기존상세페이지 사용" 버튼이 보인다. */
@@ -353,7 +354,7 @@ function makeWearLook(style: QuickDetailStyle = "clean"): WearLook {
   };
 }
 
-export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, reviewHostId, poolImages = [], presentImages }: Props) {
+export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, reviewHostId, poolImages = [], presentImages }: Props) {
   const [domeSplitBusy, setDomeSplitBusy] = useState(false);
   const [domeSplitMessage, setDomeSplitMessage] = useState("");
   const [pickingPool, setPickingPool] = useState(false);
@@ -859,7 +860,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     if (modelFaceRef.current?.note === note) return modelFaceRef.current.promise;
     const promise = (async () => {
       try {
-        const res = await fetch("/api/image-generator/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "model-face", modelNote: note }), signal });
+        const res = await fetch("/api/image-generator/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "model-face", modelNote: note, productGender }), signal });
         const json = await res.json() as { imageDataUrl?: string };
         return res.ok && json.imageDataUrl ? await shrinkForUpload(json.imageDataUrl) : null;
       } catch { return null; }
@@ -889,7 +890,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     const response = await fetch("/api/image-generator/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, category, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && matchProductColor && (!color || color === "original"), references }),
+      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, category, productGender, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && matchProductColor && (!color || color === "original"), references }),
       signal,
     });
     // 서버가 JSON이 아닌 글자(용량 초과·시간 초과 등)를 돌려줘도 알아보기 쉬운 안내가 나오게 한다.
