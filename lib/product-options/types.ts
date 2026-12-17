@@ -57,6 +57,8 @@ export type TemplateInfo = {
   sheetName: string;
   categoryPaths: string[];
   fields: TemplateField[];
+  /** 양식 안 'Retail_Categorized_Excel:…:Version191'의 번호(최신견적서 폴더 자동 비교용) */
+  version?: number | null;
 };
 
 export type OptionListKey = "suppliers" | "genders" | "materials";

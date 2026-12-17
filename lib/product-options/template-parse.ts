@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import JSZip from "jszip";
 import { isAlwaysBlankHeader, isSiteFilledHeader } from "./defaults";
 import type { TemplateField, TemplateInfo } from "./types";
 
@@ -105,5 +106,18 @@ export async function parseCoupangTemplate(buffer: ArrayBuffer | Buffer, fileNam
     sheetName: sheet.name,
     categoryPaths: categoryColumn?.choices || [],
     fields: fields.filter(field => field.header !== "카테고리"),
+    version: await templateVersion(buffer),
   };
+}
+
+/** 양식 버전(Retail_Categorized_Excel:…:VersionNNN). 못 찾으면 null */
+async function templateVersion(buffer: ArrayBuffer | Buffer): Promise<number | null> {
+  try {
+    const zip = await JSZip.loadAsync(buffer);
+    const shared = await zip.file("xl/sharedStrings.xml")?.async("string");
+    const match = shared?.match(/Retail_Categorized_Excel[^<]*?Version(\d+)/) || shared?.match(/Version(\d{2,})/);
+    return match ? Number(match[1]) : null;
+  } catch {
+    return null;
+  }
 }

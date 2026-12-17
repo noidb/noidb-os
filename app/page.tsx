@@ -47,6 +47,7 @@ import { PRODUCT_INFO_STORAGE_KEY, parseProductInfo, parseProductTitle } from "@
 import { extractDimensionFromOcrText, findSizeLineIndex, orderStripsForOcr, parseDimensionLine, pickBestDimension, planOcrStrips, textLikeScore, withApproxPrefix, type DimensionParse } from "@/lib/dimension-ocr";
 import type { ImageReplaceCandidate as SheetImageCandidate } from "@/lib/wms/sheet-image-replace";
 import type { OptionListKey, ProductOptionsConfig } from "@/lib/product-options/types";
+import { syncLatestQuoteTemplates } from "@/lib/product-options/latest-template";
 import { ACTIVE_REGISTRATION_TAB_KEY, ADD_PHOTOS_CHANNEL, type AddPhotosAck, type AddPhotosRequest } from "@/lib/registration-photo-channel";
 
 type Product = {
@@ -200,7 +201,17 @@ function mergeSupplierOptions(values: string[]) {
  * 견적서(쿠팡 등록 엑셀) 요청. 쿠팡 필수 칸이 비어 있으면 어느 칸인지 보여주고,
  * 그래도 만들겠다고 하면 비운 채로 만든다(2026-10-27).
  */
+let quoteTemplateNote = "";
+/** 최신견적서 폴더에서 새 양식을 적용했으면 그 안내를 완료 문구 앞에 붙인다(2026-12-17). */
+function withQuoteTemplateNote(text: string) {
+  return quoteTemplateNote ? `${quoteTemplateNote} · ${text}` : text;
+}
+
 async function requestQuote(body: Record<string, unknown>): Promise<Response> {
+  // 2026-12-17: 견적서를 만들기 전에 상품등록자동저장\최신견적서 폴더의 새 쿠팡 양식을 자동 적용한다.
+  const payloads = Array.isArray(body.payloads) ? body.payloads as { product?: { category?: string } }[] : [];
+  const categories = [...payloads.map(item => item?.product?.category || ""), (body.product as { category?: string } | undefined)?.category || ""];
+  quoteTemplateNote = await syncLatestQuoteTemplates(categories).catch(() => "");
   const send = (extra: Record<string, unknown> = {}) => fetch("/api/export-quote", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -2119,20 +2130,20 @@ export default function Home() {
       if (response.headers.get("X-NOIDB-Drive-Saved") === "true") {
         const driveFolder = decodeURIComponent(response.headers.get("X-NOIDB-Drive-Folder") || `전체제품사진\\상품등록자동저장\\${group.category}`);
         const savedName = decodeURIComponent(response.headers.get("X-NOIDB-Drive-File-Name") || name);
-        setExportMessage(`${summary} 묶음 견적서가 G:\\내 드라이브\\${driveFolder} 에 자동저장되었습니다. (${savedName})`);
+        setExportMessage(withQuoteTemplateNote(`${summary} 묶음 견적서가 G:\\내 드라이브\\${driveFolder} 에 자동저장되었습니다. (${savedName})`));
         return;
       }
       const driveWarning = response.headers.get("X-NOIDB-Drive-Save-Warning");
-      if (driveWarning) setExportMessage(`${decodeURIComponent(driveWarning)} 대신 아래 방식으로 저장합니다.`);
+      if (driveWarning) setExportMessage(withQuoteTemplateNote(`${decodeURIComponent(driveWarning)} 대신 아래 방식으로 저장합니다.`));
       if (dbHandle && await ensureReadWritePermission(dbHandle)) {
         const savedPath = await writeCategoryFile(dbHandle, group.category, name, blob);
         // 카테고리 폴더 원본 저장과 별도로 검수용 사본을 브라우저 다운로드에도 보냅니다.
         // 브라우저 다운로드 목록에서 누르면 Excel로 바로 열 수 있습니다.
         downloadBlobFile(blob, name);
-        setExportMessage(`${group.gender} ${group.category} · ${latestRecords.length}모델 · ${latestSkuCount.toLocaleString()} SKU 최신 묶음 견적서 저장 완료 → ${savedPath} · 검수용 파일도 다운로드했습니다. 브라우저 다운로드 목록에서 눌러 Excel로 여세요.`);
+        setExportMessage(withQuoteTemplateNote(`${group.gender} ${group.category} · ${latestRecords.length}모델 · ${latestSkuCount.toLocaleString()} SKU 최신 묶음 견적서 저장 완료 → ${savedPath} · 검수용 파일도 다운로드했습니다. 브라우저 다운로드 목록에서 눌러 Excel로 여세요.`));
       } else {
         downloadBlobFile(blob, name);
-        setExportMessage(`${group.gender} ${group.category} · ${latestRecords.length}모델 · ${latestSkuCount.toLocaleString()} SKU 최신 묶음 견적서 다운로드 완료 · 상품등록자동저장 폴더를 선택하면 ${group.category} 폴더에 바로 저장됩니다.`);
+        setExportMessage(withQuoteTemplateNote(`${group.gender} ${group.category} · ${latestRecords.length}모델 · ${latestSkuCount.toLocaleString()} SKU 최신 묶음 견적서 다운로드 완료 · 상품등록자동저장 폴더를 선택하면 ${group.category} 폴더에 바로 저장됩니다.`));
       }
     } catch (error) {
       setExportMessage(`오류: ${error instanceof Error ? error.message : "묶음 견적서 생성 실패"}`);
@@ -3746,16 +3757,16 @@ export default function Home() {
       if (dbHandle && await ensureReadWritePermission(dbHandle)) {
         try {
           await writeProductDbFiles(dbHandle, product.category, model, [{ folder: "", filename: quoteName, blob: quoteBlob, path: quoteName }], { overwriteExisting: true });
-          setExportMessage(`저장완료 · ${quoteName} → ${product.category}/${model}/ (같은 이름이 있으면 덮어씀)`);
+          setExportMessage(withQuoteTemplateNote(`저장완료 · ${quoteName} → ${product.category}/${model}/ (같은 이름이 있으면 덮어씀)`));
           return;
         } catch (saveError) {
           downloadBlobFile(quoteBlob, quoteName);
-          setExportMessage(`오류: 모델 폴더에 저장하지 못해 내려받았습니다. ${saveError instanceof Error ? saveError.message : ""}`);
+          setExportMessage(withQuoteTemplateNote(`오류: 모델 폴더에 저장하지 못해 내려받았습니다. ${saveError instanceof Error ? saveError.message : ""}`));
           return;
         }
       }
       downloadBlobFile(quoteBlob, quoteName);
-      setExportMessage("상품등록자동저장 폴더가 선택되지 않아 내려받았습니다. 상단에서 상품등록자동저장 폴더를 선택하면 모델 폴더에 자동 저장됩니다.");
+      setExportMessage(withQuoteTemplateNote("상품등록자동저장 폴더가 선택되지 않아 내려받았습니다. 상단에서 상품등록자동저장 폴더를 선택하면 모델 폴더에 자동 저장됩니다."));
     } catch (e) {
       setExportMessage(`오류: ${e instanceof Error ? e.message : "견적서 실패"}`);
     } finally {

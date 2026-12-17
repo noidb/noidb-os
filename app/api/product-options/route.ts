@@ -178,7 +178,7 @@ async function uploadTemplate(request: NextRequest) {
   const file = form.get("file");
   if (!name) return fail("카테고리를 먼저 저장해주세요.");
   if (!(file instanceof File)) return fail("양식 파일을 골라주세요.");
-  if (!/\.xlsx$/i.test(file.name)) return fail("엑셀(.xlsx) 파일만 올릴 수 있습니다.");
+  if (!/\.xlsx$/i.test(file.name)) return fail("엑셀(.xlsx) 또는 쿠팡에서 받은 압축(.zip) 파일만 올릴 수 있습니다. 화면을 새로고침(Ctrl+F5)한 뒤 다시 올려주세요.");
   if (file.size > 4 * 1024 * 1024) return fail("양식 파일이 너무 큽니다(4MB 이하).");
   const buffer = Buffer.from(await file.arrayBuffer());
   const info = await parseCoupangTemplate(buffer, file.name);

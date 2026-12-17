@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import { defaultProductOptions, normalizeProductOptions } from "@/lib/product-options/defaults";
 import { guessColorFamily, isColorFamilyHeader } from "@/lib/product-options/color-family";
 import { colorCodeInputProblem } from "@/lib/excel/common";
+import { templateXlsxFromFile } from "@/lib/product-options/latest-template";
 import type { CategoryConfig, OptionListKey, ProductOptionsConfig, TemplateField, TemplateInfo } from "@/lib/product-options/types";
 
 const CACHE_KEY = "noidb-product-options";
@@ -315,9 +316,11 @@ export function CategoryManager({ config, send, setConfig, initialCategory, onCl
   const upload = async (file: File) => {
     setBusy(true); setMessage("양식 파일을 읽고 있습니다...");
     try {
+      // 2026-12-17: 쿠팡에서 받은 zip을 그대로 골라도 안의 견적서 엑셀을 꺼내 올린다.
+      const xlsx = await templateXlsxFromFile(file);
       const body = new FormData();
       body.append("category", selected);
-      body.append("file", file);
+      body.append("file", xlsx);
       const response = await fetch("/api/product-options", { method: "POST", body });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "양식을 올리지 못했습니다.");
@@ -325,7 +328,7 @@ export function CategoryManager({ config, send, setConfig, initialCategory, onCl
       infoMemory.set(templateKey(next, selected), data.info || null);
       setConfig(next);
       onTemplateChanged?.();
-      setMessage(`양식을 읽었습니다: 칸 ${data.info?.fields?.length || 0}개, 카테고리 경로 ${data.info?.categoryPaths?.length || 0}개. 아래에서 경로와 기본값을 확인하고 '설정 저장'을 눌러주세요.`);
+      setMessage(`양식을 읽었습니다${data.info?.version ? `(Version${data.info.version})` : ""}: 칸 ${data.info?.fields?.length || 0}개, 카테고리 경로 ${data.info?.categoryPaths?.length || 0}개. 아래에서 경로와 기본값을 확인하고 '설정 저장'을 눌러주세요.`);
     } catch (e) { setMessage(e instanceof Error ? e.message : "양식을 올리지 못했습니다."); }
     finally { setBusy(false); if (fileRef.current) fileRef.current.value = ""; }
   };
@@ -377,8 +380,8 @@ export function CategoryManager({ config, send, setConfig, initialCategory, onCl
             <div className="categoryTemplateBox">
               <div className="categoryTemplateHead">
                 <strong>쿠팡 양식</strong>
-                <span>{form.template ? `${form.template.fileName} (올린 양식)` : info ? `${info.fileName} (기본 제공)` : template.loading ? "확인 중..." : "없음 — 양식을 올려야 등록 엑셀을 만들 수 있습니다."}</span>
-                <input ref={fileRef} type="file" accept=".xlsx" hidden onChange={e => { const file = e.target.files?.[0]; if (file) void upload(file); }} />
+                <span>{form.template ? `${form.template.fileName} (올린 양식)` : info ? `${info.fileName} (기본 제공)` : template.loading ? "확인 중..." : "없음 — 양식을 올려야 등록 엑셀을 만들 수 있습니다."}{info?.version ? ` · Version${info.version}` : ""}</span>
+                <input ref={fileRef} type="file" accept=".xlsx,.zip" hidden onChange={e => { const file = e.target.files?.[0]; if (file) void upload(file); }} />
                 <button type="button" className="softBeigeButton" disabled={busy} onClick={() => fileRef.current?.click()}>{hasTemplate ? "양식 바꾸기" : "쿠팡 양식 올리기"}</button>
               </div>
               {template.error && <p className="optionError">{template.error}</p>}

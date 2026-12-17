@@ -1,4 +1,5 @@
 import { normalizeCoupangImage } from "@/lib/image/normalize-coupang";
+import { syncLatestQuoteTemplates } from "@/lib/product-options/latest-template";
 import { buildSkuRows, colorCode as skuColorCode } from "@/lib/excel/common";
 
 export type ProductDbFile = {
@@ -435,6 +436,9 @@ export async function collectProductDbFiles(
       // 견적서에는 옵션 이미지가 들어가지 않는다. 원본 data URL까지 보내면
       // 이미지가 많은 상품에서 Vercel 요청 용량을 초과해 견적서만 누락될 수 있다.
       const { optionImages: _unusedOptionImages, skuImages: _unusedSkuImages, ...quotePayload } = payload;
+      // 2026-12-17: 최신견적서 폴더에 새 쿠팡 양식이 있으면 먼저 적용한다(바꿨으면 결과 목록에 알림).
+      const templateNote = await syncLatestQuoteTemplates([category]).catch(() => "");
+      if (templateNote) readyFiles.push(templateNote);
       const send = (extra: Record<string, unknown> = {}) => fetch("/api/export-quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
