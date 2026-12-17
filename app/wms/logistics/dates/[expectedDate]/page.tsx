@@ -94,6 +94,8 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   const [pendingAction, setPendingAction] = useState<"confirm" | "dispatched" | null>(null);
   // 2026-12-03: 2번 칸의 합친 버튼(발주확정 기록 + 송장파일 생성)에서 확정 기록 뒤 이어서 송장파일을 만들지 표시.
   const [invoiceAfterConfirm, setInvoiceAfterConfirm] = useState(false);
+  // 2026-12-17: '기록 → 송장파일 생성'을 한 번에 이어 갈 때 버튼 글자가 저장 중/기록 중/생성 중으로 바뀌며 세 번 기다리는 것처럼 보이던 것을 하나의 진행 표시로 합친다.
+  const [invoiceChainRunning, setInvoiceChainRunning] = useState(false);
   /** 2026-11-18: 최근 추가한 발주서번호가 이 날짜 목록에 제대로 들어갔는지 복붙으로 확인하는 검색칸. */
   const [poSearch, setPoSearch] = useState("");
   const initialLoadKey = useRef<string | null>(null);
@@ -335,8 +337,13 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   async function handleConfirmPanelOk() {
     const continueInvoice = invoiceAfterConfirm;
     setInvoiceAfterConfirm(false);
-    const ok = await executeConfirmAll();
-    if (ok && continueInvoice) await handleGenerateInvoice(true);
+    if (continueInvoice) setInvoiceChainRunning(true);
+    try {
+      const ok = await executeConfirmAll();
+      if (ok && continueInvoice) await handleGenerateInvoice(true);
+    } finally {
+      setInvoiceChainRunning(false);
+    }
   }
 
   function responseFileName(response: Response, fallback: string): string {
@@ -774,7 +781,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
         <p style={{ margin: "7px 0 12px", fontSize: "12px", lineHeight: 1.6 }}>{expectedDate} · {pendingAction === "confirm" ? `발주 ${purchaseOrderNumbers.length}건 · 묶음 ${groups.length}건` : `출고준비 완료된 묶음 ${readyForDispatchCount}건 · 발주 ${groups.filter(group => missingInvoiceGroupDispatchRequirements(group).length === 0).reduce((sum, group) => sum + group.purchaseOrderNumbers.length, 0)}건`}. {pendingAction === "confirm" ? `Supplier Hub에서 실제 발주확정을 마친 경우에만 확인하세요.${invoiceAfterConfirm ? " 기록 뒤 이어서 송장파일을 만듭니다." : ""}` : "실제 출고를 확인한 뒤에만 저장하세요."}</p>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
           <button type="button" onClick={() => { setPendingAction(null); setInvoiceAfterConfirm(false); }} style={wmsGhostButton}>취소</button>
-          <button type="button" disabled={confirming || advancing} onClick={() => void (pendingAction === "confirm" ? handleConfirmPanelOk() : executeStageAction())} style={{ ...wmsPrimaryButton, opacity: confirming || advancing ? 0.5 : 1 }}>{confirming || advancing ? "저장 중..." : pendingAction === "confirm" && invoiceAfterConfirm ? "확인하고 기록 + 송장파일 생성" : "확인하고 기록"}</button>
+          <button type="button" disabled={invoiceChainRunning || confirming || advancing} onClick={() => void (pendingAction === "confirm" ? handleConfirmPanelOk() : executeStageAction())} style={{ ...wmsPrimaryButton, opacity: invoiceChainRunning || confirming || advancing ? 0.5 : 1 }}>{invoiceChainRunning ? "기록 + 송장파일 생성 중..." : confirming || advancing ? "저장 중..." : pendingAction === "confirm" && invoiceAfterConfirm ? "확인하고 기록 + 송장파일 생성" : "확인하고 기록"}</button>
         </div>
       </section>}
       {groups.length > 0 && <>
@@ -852,20 +859,20 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
         {invoiceMessage && <p style={{ color: wmsColors.greenDark, fontSize: "12px" }}>{invoiceMessage}</p>}
         {/* 2026-10-21: 송장파일 생성과 한진택배 송장출력 화면 바로가기를 같은 크기로 나란히 */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px" }}>
-          <button type="button" disabled={confirming || generatingInvoice || previewLoading || !preview?.canGenerate} onClick={() => void handleConfirmAndGenerateInvoice()} style={{ ...wmsPrimaryButton, width: "100%", opacity: confirming || generatingInvoice || previewLoading || !preview?.canGenerate ? 0.5 : 1 }}>
-            {confirming ? "기록 중..." : generatingInvoice ? "생성 중..." : confirmedCount !== purchaseOrderNumbers.length ? `발주확정 기록 + 송장파일 생성 (${purchaseOrderNumbers.length - confirmedCount}건)` : invoiceGeneratedForAll ? "송장파일 다시 생성" : "이 날짜 송장파일 한 번에 생성"}
+          <button type="button" disabled={invoiceChainRunning || confirming || generatingInvoice || previewLoading || !preview?.canGenerate} onClick={() => void handleConfirmAndGenerateInvoice()} style={{ ...wmsPrimaryButton, width: "100%", opacity: invoiceChainRunning || confirming || generatingInvoice || previewLoading || !preview?.canGenerate ? 0.5 : 1 }}>
+            {invoiceChainRunning ? "발주확정 기록 + 송장파일 생성 중..." : confirming ? "기록 중..." : generatingInvoice ? "생성 중..." : confirmedCount !== purchaseOrderNumbers.length ? `발주확정 기록 + 송장파일 생성 (${purchaseOrderNumbers.length - confirmedCount}건)` : invoiceGeneratedForAll ? "송장파일 다시 생성" : "이 날짜 송장파일 한 번에 생성"}
           </button>
           {/* 일반 크롬에서는 한진 오즈뷰어 오류가 나서, 컴퓨터에 등록한 'hanjinprint' 주소로 전용 크롬(전용 사용자 폴더·확장 끔)을 연다(2026-10-21). 2026-11-03: 연결 명령의 %LOCALAPPDATA%를 윈도우가 연결 주소 실행 때 잘못 읽어 일반 크롬에 탭만 생기는 문제가 있어, 설치 파일(.cmd)이 실제 폴더 주소를 적어 등록하도록 바꿨다. */}
-          <a href="hanjinprint:open" onClick={handleHanjinPrintClick} style={{ ...wmsPrimaryButton, width: "100%", background: "#f2dfd8", color: "#7f4032", border: "1px solid #dfbdb2", textDecoration: "none", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" }}>
-            송장출력 하러가기
+          <a href="hanjinauto:run" onClick={handleHanjinPrintClick} style={{ ...wmsPrimaryButton, width: "100%", background: "#f2dfd8", color: "#7f4032", border: "1px solid #dfbdb2", textDecoration: "none", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" }}>
+            송장 자동 출력
           </a>
         </div>
         <p style={{ margin: "6px 0 0", fontSize: "11px", color: wmsColors.muted, textAlign: "right" }}>
-          '송장출력 하러가기'가 안 열리거나 일반 크롬에서 열리는 컴퓨터는 <a href="/downloads/hanjin-print-chrome-setup.cmd" download style={{ color: wmsColors.muted }}>한진 전용 크롬 연결 파일</a>을 받아 한 번 실행해 주세요.
+          '송장 자동 출력'은 새 송장파일을 만든 뒤 누르세요. 한진 전용 크롬이 열려 업로드부터 출력까지 자동으로 합니다. 안 열리는 컴퓨터는 <a href="/downloads/hanjin-auto-setup.cmd" download style={{ color: wmsColors.muted }}>자동 출력 설정 파일</a>을 받아 한 번 실행해 주세요.
         </p>
         {hanjinOpenHint && (
           <div style={{ marginTop: "6px", padding: "8px 10px", borderRadius: "8px", background: "#fff7f4", border: "1px solid #dfbdb2", fontSize: "12px", color: "#7f4032", lineHeight: 1.6 }}>
-            한진 전용 크롬이 열리지 않았나요? 크롬 위쪽에 &apos;열기&apos; 창이 보이면 &apos;항상 허용&apos;에 체크하고 &apos;열기&apos;를 눌러 주세요. 창이 안 보이면 이 컴퓨터에 아직 연결이 안 된 것이니 <a href="/downloads/hanjin-print-chrome-setup.cmd" download style={{ color: "#7f4032", fontWeight: 700 }}>한진 전용 크롬 연결 파일</a>을 받아 한 번 실행한 뒤 다시 눌러 주세요.
+            자동 출력이 시작되지 않았나요? 크롬 위쪽에 &apos;열기&apos; 창이 보이면 &apos;항상 허용&apos;에 체크하고 &apos;열기&apos;를 눌러 주세요. 창이 안 보이면 이 컴퓨터에 아직 연결이 안 된 것이니 <a href="/downloads/hanjin-auto-setup.cmd" download style={{ color: "#7f4032", fontWeight: 700 }}>자동 출력 설정 파일</a>을 받아 한 번 실행한 뒤 다시 눌러 주세요.
             <div style={{ marginTop: "4px", display: "flex", gap: "10px", justifyContent: "flex-end" }}>
               <a href="https://focus.hanjin.com/" target="_blank" rel="noreferrer" onClick={() => setHanjinOpenHint(false)} style={{ color: "#7f4032" }}>일반 크롬으로 열기(오류가 날 수 있음)</a>
               <button type="button" onClick={() => setHanjinOpenHint(false)} style={{ background: "none", border: "none", color: wmsColors.muted, cursor: "pointer", fontSize: "12px", padding: 0 }}>닫기</button>

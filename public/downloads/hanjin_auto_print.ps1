@@ -1,0 +1,229 @@
+﻿# NOID-B: Hanjin n-Focus auto print helper (v1)
+# Does what you do by hand: new print screen -> Coupang [fixed] form -> upload newest invoice xlsx
+# -> freight type S for all -> web instant print -> "print directly" (the OK dialog is handled by hanjin_ok_watcher).
+# Needs the dedicated Hanjin Chrome started with the debug port (hanjin_print_chrome_debug_setup.cmd) and logged in.
+param([switch]$DryRun, [int]$Port = 9333)
+$ErrorActionPreference = 'Stop'
+$log = Join-Path $PSScriptRoot 'hanjin_auto_print.log'
+function Log($m) {
+  $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m
+  Write-Host $line
+  try { [IO.File]::AppendAllText($log, $line + "`r`n", [Text.Encoding]::UTF8) } catch {}
+}
+function Notify($text) {
+  if ($DryRun) { return }
+  try { [void](New-Object -ComObject WScript.Shell).Popup($text, 10, 'NOID-B 한진 자동 출력', 64) } catch {}
+}
+$created = $false
+$mutex = New-Object Threading.Mutex($true, 'NoidbHanjinAutoPrint', [ref]$created)
+if (-not $created) { Log 'already running: skip'; exit }
+$InvoiceDir = 'G:\내 드라이브\쿠팡데이터\한진택배 송장파일'
+$MaxAgeHours = 3
+
+try {
+  Log ("=== start (DryRun={0}) ===" -f $DryRun)
+
+  # 1) newest invoice upload file (safety: must be recent)
+  $file = Get-ChildItem -LiteralPath $InvoiceDir -Filter '한진택배_업로드_*.xlsx' -ErrorAction Stop | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  if (-not $file) { throw "송장 파일을 찾지 못했습니다: $InvoiceDir" }
+  $ageH = ((Get-Date) - $file.LastWriteTime).TotalHours
+  Log ("invoice file: {0} ({1:N1}h old)" -f $file.Name, $ageH)
+  if ($ageH -gt $MaxAgeHours) { throw ("가장 최근 송장 파일이 {0:N0}시간 전 것입니다. 사이트에서 '송장파일 생성'을 먼저 해 주세요." -f $ageH) }
+  $tmp = Join-Path $env:TEMP 'noidb_hanjin_upload.xlsx'
+  Copy-Item -LiteralPath $file.FullName -Destination $tmp -Force
+
+  # 2) connect to the dedicated Chrome (debug port)
+  $tabs = $null
+  try { $tabs = Invoke-RestMethod ("http://127.0.0.1:{0}/json" -f $Port) -TimeoutSec 3 } catch {}
+  if (-not $tabs) {
+    Log "전용 크롬이 꺼져 있어 엽니다."
+    try { Start-Process 'hanjinprint:open' } catch { throw "한진 전용 크롬을 열지 못했습니다. 설정 파일(hanjin-auto-setup.cmd)을 한 번 실행해 주세요." }
+    for ($i = 0; $i -lt 40; $i++) {
+      Start-Sleep -Seconds 1
+      try { $tabs = Invoke-RestMethod ("http://127.0.0.1:{0}/json" -f $Port) -TimeoutSec 2; break } catch {}
+    }
+    if (-not $tabs) { throw "한진 전용 크롬(디버그 포트 $Port)에 연결하지 못했습니다. 설정 파일(hanjin-auto-setup.cmd)을 한 번 실행해 주세요." }
+  }
+  $tab = $null
+  for ($i = 0; $i -lt 20 -and -not $tab; $i++) {
+    $tabs = Invoke-RestMethod ("http://127.0.0.1:{0}/json" -f $Port) -TimeoutSec 3
+    $tab = $tabs | Where-Object { $_.type -eq 'page' -and $_.url -like '*focus.hanjin.com*' } | Select-Object -First 1
+    if (-not $tab) { Start-Sleep -Seconds 1 }
+  }
+  if (-not $tab) { throw "한진 화면(focus.hanjin.com) 탭이 없습니다. 전용 크롬에서 한진에 로그인해 주세요." }
+  $ws = New-Object System.Net.WebSockets.ClientWebSocket
+  $ws.ConnectAsync([Uri]$tab.webSocketDebuggerUrl, [Threading.CancellationToken]::None).Wait()
+  $script:id = 0
+
+  function Recv {
+    $cts = New-Object Threading.CancellationTokenSource (60000)
+    $buf = New-Object byte[] 65536
+    $ms = New-Object IO.MemoryStream
+    do {
+      $r = $ws.ReceiveAsync([ArraySegment[byte]]::new($buf), $cts.Token).Result
+      $ms.Write($buf, 0, $r.Count)
+    } while (-not $r.EndOfMessage)
+    [Text.Encoding]::UTF8.GetString($ms.ToArray())
+  }
+  function Cdp($method, $params) {
+    $script:id++
+    $my = $script:id
+    $msg = @{ id = $my; method = $method; params = $params } | ConvertTo-Json -Depth 10 -Compress
+    $bytes = [Text.Encoding]::UTF8.GetBytes($msg)
+    $ws.SendAsync([ArraySegment[byte]]::new($bytes), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).Wait()
+    while ($true) {
+      $o = (Recv) | ConvertFrom-Json
+      if ($o.id -eq $my) {
+        if ($o.error) { throw ("CDP {0}: {1}" -f $method, $o.error.message) }
+        return $o.result
+      }
+    }
+  }
+  $H = @'
+var vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
+var T=e=>(e.innerText||"").replace(/\s+/g," ").trim();
+var ctr=e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}};
+'@
+  function Js($expr) {
+    $r = Cdp 'Runtime.evaluate' @{ expression = ($H + "`n" + $expr); returnByValue = $true; awaitPromise = $true }
+    if ($r.exceptionDetails) { throw ("JS 오류: " + $r.exceptionDetails.text + " " + $r.exceptionDetails.exception.description) }
+    return $r.result.value
+  }
+  function Mouse($x, $y) {
+    [void](Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = $x; y = $y })
+    Start-Sleep -Milliseconds 150
+    [void](Cdp 'Input.dispatchMouseEvent' @{ type = 'mousePressed'; x = $x; y = $y; button = 'left'; clickCount = 1 })
+    [void](Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseReleased'; x = $x; y = $y; button = 'left'; clickCount = 1 })
+  }
+  function Pt($finder) {
+    $v = Js ("(()=>{const e=(" + $finder + ");return e?JSON.stringify(ctr(e)):null})()")
+    if (-not $v) { return $null }
+    return ($v | ConvertFrom-Json)
+  }
+  function Click($finder, $what) {
+    $p = Pt $finder
+    if (-not $p) { throw "화면에서 찾지 못했습니다: $what" }
+    Mouse $p.x $p.y
+    Log "click: $what"
+  }
+  function WaitFor($finder, $what, $sec) {
+    for ($i = 0; $i -lt ($sec * 2); $i++) {
+      if (Pt $finder) { return }
+      Start-Sleep -Milliseconds 500
+    }
+    throw "기다렸지만 나타나지 않았습니다: $what"
+  }
+  function Sel($ph) { '[...document.querySelectorAll(".el-select")].find(e=>{const i=e.querySelector("input");return vis(e)&&i&&i.placeholder==="' + $ph + '"})' }
+  function Item($txt) { '[...document.querySelectorAll(".el-select-dropdown__item")].find(e=>vis(e)&&T(e)==="' + $txt + '")' }
+  function Btn($txt) { '[...document.querySelectorAll("button")].find(e=>vis(e)&&!e.disabled&&T(e)==="' + $txt + '")' }
+
+  [void](Cdp 'Page.bringToFront' @{})
+  [void](Cdp 'DOM.enable' @{})
+
+  # 3) go to the new print screen
+  $path = Js 'location.pathname'
+  Log "page: $path"
+  if ($path -ne '/release/listup-improvement') {
+    $menuF = '[...document.querySelectorAll("a")].find(e=>vis(e)&&T(e)==="출고관리")'
+    $hasMenu = $null
+    Notify '한진에 로그인이 안 되어 있으면 한진 전용 크롬에서 로그인해 주세요. 로그인하면 자동으로 이어갑니다(최대 3분).'
+    for ($i = 0; $i -lt 360 -and -not $hasMenu; $i++) { $hasMenu = Pt $menuF; if (-not $hasMenu) { Start-Sleep -Milliseconds 500 } }
+    if (-not $hasMenu) { throw "한진 메뉴가 보이지 않습니다. 로그인되어 있는지 확인해 주세요." }
+    $subF = '[...document.querySelectorAll("a")].find(e=>vis(e)&&T(e)==="출력자료등록(신규)")'
+    $shown = $false
+    for ($try = 0; $try -lt 4 -and -not $shown; $try++) {
+      $p = Pt $menuF
+      if ($p) {
+        if ($try -eq 0) { Mouse $p.x $p.y }
+        else { [void](Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = ($p.x + 4); y = ($p.y + 3) }); Start-Sleep -Milliseconds 200; [void](Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = $p.x; y = $p.y }) }
+      }
+      for ($i = 0; $i -lt 6; $i++) { Start-Sleep -Milliseconds 500; if (Pt $subF) { $shown = $true; break } }
+    }
+    if (-not $shown) { throw "출력자료등록(신규) 메뉴가 열리지 않았습니다." }
+    Click '[...document.querySelectorAll("a")].find(e=>vis(e)&&T(e)==="출력자료등록(신규)")' '출력자료등록(신규)'
+    for ($i = 0; $i -lt 20; $i++) { Start-Sleep -Milliseconds 500; if ((Js 'location.pathname') -eq '/release/listup-improvement') { break } }
+    if ((Js 'location.pathname') -ne '/release/listup-improvement') { throw "신규 출력 화면으로 이동하지 못했습니다." }
+  }
+  WaitFor (Btn '엑셀파일로 일괄등록') '엑셀파일로 일괄등록 버튼' 15
+  Start-Sleep -Milliseconds 800
+
+  # 4) form = Coupang [fixed]
+  $form = Js ('(()=>{const e=' + (Sel '양식을 선택하세요.') + ';return e?e.querySelector("input").value:null})()')
+  if ($form -ne '쿠팡 [고정형]') {
+    Click (Sel '양식을 선택하세요.') '양식 선택'
+    Start-Sleep -Milliseconds 500
+    Click (Item '쿠팡 [고정형]') '쿠팡 [고정형]'
+    Start-Sleep -Milliseconds 700
+  }
+  $form = Js ('(()=>{const e=' + (Sel '양식을 선택하세요.') + ';return e?e.querySelector("input").value:null})()')
+  Log "form: $form"
+  if ($form -ne '쿠팡 [고정형]') { throw "양식이 '쿠팡 [고정형]'으로 선택되지 않았습니다(현재: $form)." }
+
+  # 5) skip-rows = 1
+  $skipFinder = '(()=>{const D=[...document.querySelectorAll("dt")].find(e=>T(e).replace(/\s/g,"")==="행생략");if(!D)return null;return D.parentElement.querySelector(".el-select")})()'
+  $skip = Js ('(()=>{const e=' + $skipFinder + ';return e?e.querySelector("input").value:null})()')
+  Log "skip rows: $skip"
+  if ($skip -ne '1') {
+    Click $skipFinder '행생략'
+    Start-Sleep -Milliseconds 500
+    Click (Item '1') '행생략 1'
+    Start-Sleep -Milliseconds 500
+  }
+
+  # 6) upload the xlsx (hidden file input, no file dialog)
+  $doc = Cdp 'DOM.getDocument' @{ depth = 0 }
+  $q = Cdp 'DOM.querySelector' @{ nodeId = $doc.root.nodeId; selector = 'input[type=file]' }
+  if (-not $q.nodeId) { throw "파일 올리기 칸을 찾지 못했습니다." }
+  [void](Cdp 'DOM.setFileInputFiles' @{ files = @($tmp); nodeId = $q.nodeId })
+  Log "uploaded: $($file.Name)"
+  $total = 0
+  for ($i = 0; $i -lt 90; $i++) {
+    Start-Sleep -Seconds 1
+    $t = Js '(()=>{const D=[...document.querySelectorAll("dt")].find(e=>T(e)==="Total");const v=D&&D.nextElementSibling?parseInt(T(D.nextElementSibling)):0;return v>0?v:0})()'
+    if ($t -gt 0) { $total = $t; break }
+  }
+  if ($total -le 0) { throw "엑셀을 올렸지만 송장 목록이 나타나지 않았습니다. 한진 화면의 안내 창을 확인해 주세요." }
+  Log "rows loaded: $total"
+  Start-Sleep -Seconds 1
+
+  # 7) select all rows, freight type S, apply
+  $cb = '[...document.querySelectorAll("th .el-checkbox")].find(vis)'
+  $pre = Js ('(()=>{const e=' + $cb + ';return e?e.classList.contains("is-checked"):false})()')
+  if (-not $pre) { Click $cb '전체 선택'; Start-Sleep -Milliseconds 700 }
+  $checked = Js ('(()=>{const e=' + $cb + ';return e?e.classList.contains("is-checked"):false})()')
+  if (-not $checked) { throw "목록 전체 선택이 되지 않았습니다." }
+  Click (Sel '운임타입') '운임타입'
+  Start-Sleep -Milliseconds 500
+  $items = Js '[...document.querySelectorAll(".el-select-dropdown__item")].filter(vis).map(T).join(" / ")'
+  Log "freight options: $items"
+  $s = Pt (Item 'S')
+  if (-not $s) { throw "운임타입 목록에 'S'가 없습니다(목록: $items)." }
+  Mouse $s.x $s.y
+  Start-Sleep -Milliseconds 600
+  Click (Btn '적용') '적용'
+  Start-Sleep -Seconds 2
+  $ok = Pt (Btn '확인')
+  if ($ok) { Click (Btn '확인') '안내 확인' ; Start-Sleep -Seconds 1 }
+
+  # 8) web instant print
+  Click (Btn '웹 즉시출력') '웹 즉시출력'
+  $popPrint = '[...document.querySelectorAll(".el-dialog button, .el-dialog__wrapper button")].find(e=>vis(e)&&!e.disabled&&T(e)==="출력")'
+  WaitFor $popPrint '즉시 출력 창의 출력 버튼' 40
+  Start-Sleep -Seconds 4
+  $g = Pt (Btn '확인')
+  if ($g) { Click (Btn '확인') '안내 확인'; Start-Sleep -Seconds 2 }
+  if ($DryRun) { Log "DryRun: 즉시 출력 창에서 '출력' 누르기 직전에서 멈춥니다. 화면을 확인하세요."; return }
+  Click $popPrint '출력'
+  $direct = '[...document.querySelectorAll("button")].find(e=>vis(e)&&!e.disabled&&T(e).includes("프린터 바로 출력"))'
+  $found = $false
+  for ($i = 0; $i -lt 20; $i++) { if (Pt $direct) { $found = $true; break }; Start-Sleep -Seconds 1 }
+  if ($found) { Click $direct '프린터 바로 출력' } else { Log "프린터 바로 출력 버튼은 나타나지 않음(출력만 눌렀음)" }
+  Log "DONE: 출력을 눌렀습니다."
+  Notify '송장 출력을 눌렀습니다. 프린터에서 송장이 나오는지 확인해 주세요.'
+}
+catch {
+  Log ("STOP: " + $_.Exception.Message)
+  Notify ("자동 출력이 멈췄습니다: " + $_.Exception.Message)
+  Write-Host ""
+  Write-Host ("멈춤: " + $_.Exception.Message) -ForegroundColor Yellow
+}
