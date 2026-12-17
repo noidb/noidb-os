@@ -5,7 +5,8 @@ const DB_VERSION = 1;
 const MAX_DRAFTS = 20;
 /** 2026-12-17 '전체 파일 저장' 순간의 화면 보관본. 임시저장과 같은 저장소를 쓰되 이름표로 구분하고, 임시저장 목록·개수 제한에는 넣지 않는다. */
 const SNAPSHOT_PREFIX = "__quote_snapshot__:";
-const isSnapshotKey = (model: string) => model.startsWith(SNAPSHOT_PREFIX);
+const PREVIOUS_PREFIX = "__quote_prev__:";
+const isSnapshotKey = (model: string) => model.startsWith(SNAPSHOT_PREFIX) || model.startsWith(PREVIOUS_PREFIX);
 
 export type ProductDraftRecord = {
   model: string;
@@ -138,7 +139,54 @@ export async function deleteQuoteSnapshots(models: string[]) {
   const db = await openDraftDb();
   try {
     const tx = db.transaction(STORE_NAME, "readwrite");
-    for (const model of models) tx.objectStore(STORE_NAME).delete(SNAPSHOT_PREFIX + model.trim().toLowerCase());
+    for (const model of models) {
+      tx.objectStore(STORE_NAME).delete(SNAPSHOT_PREFIX + model.trim().toLowerCase());
+      tx.objectStore(STORE_NAME).delete(PREVIOUS_PREFIX + model.trim().toLowerCase());
+    }
+  } finally {
+    db.close();
+  }
+}
+
+/** 덮어쓰기 직전에, 지금 보관 중인 '저장 당시 화면'을 '이전 보관본'으로 한 번 더 남긴다(보관본이 없으면 아무것도 안 함). */
+export async function archiveQuotePrevious(model: string) {
+  await migrateLegacyDraftDb();
+  const db = await openDraftDb();
+  try {
+    const key = model.trim().toLowerCase();
+    const row = await requestResult(db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(SNAPSHOT_PREFIX + key)) as ProductDraftRecord | undefined;
+    if (!row) return;
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const done = new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    tx.objectStore(STORE_NAME).put({ model: PREVIOUS_PREFIX + key, savedAt: row.savedAt, data: row.data });
+    await done;
+  } finally {
+    db.close();
+  }
+}
+
+export async function getQuotePrevious(model: string): Promise<ProductDraftRecord | null> {
+  await migrateLegacyDraftDb();
+  const db = await openDraftDb();
+  try {
+    const row = await requestResult(db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(PREVIOUS_PREFIX + model.trim().toLowerCase())) as ProductDraftRecord | undefined;
+    return row ? { model, savedAt: row.savedAt, data: row.data } : null;
+  } finally {
+    db.close();
+  }
+}
+
+/** 이전 보관본이 있는 모델명(소문자) 목록. */
+export async function listQuotePreviousModels(): Promise<string[]> {
+  await migrateLegacyDraftDb();
+  const db = await openDraftDb();
+  try {
+    const keys = await requestResult(db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).getAllKeys());
+    return keys.map(String).filter(key => key.startsWith(PREVIOUS_PREFIX)).map(key => key.slice(PREVIOUS_PREFIX.length));
   } finally {
     db.close();
   }

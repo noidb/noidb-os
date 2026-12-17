@@ -36,7 +36,7 @@ import { normalizeCoupangImage } from "@/lib/image/normalize-coupang";
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { loadPreparedDetail, loadPreparedPhotos, recordedPhotoPaths, type PreparedDetail } from "@/lib/image-search/browser-folder";
 import { brushToSourceFrac, canvasToSource, cropQuality, defaultFitAdjust, extendToSquareCanvas, fitToWhiteCanvas, drawSquareCrop, makePreviewSource, maxZoomForQuality, removeBlemishes, renderSquareCrop, sharpenAmount, sourceToCanvas, type BlemishStroke, type FitAdjust, type SquareCrop } from "@/lib/thumbnail/fit";
-import { deleteProductDraft, deleteQuoteSnapshots, getQuoteSnapshot, listProductDrafts, saveProductDraft, saveQuoteSnapshot, type ProductDraftRecord } from "@/lib/drafts/idb";
+import { archiveQuotePrevious, deleteProductDraft, deleteQuoteSnapshots, getQuotePrevious, getQuoteSnapshot, listProductDrafts, listQuotePreviousModels, saveProductDraft, saveQuoteSnapshot, type ProductDraftRecord } from "@/lib/drafts/idb";
 import { mergeProductDrafts, readDraftResponse, type ListedProductDraft } from "@/lib/drafts/records";
 import { ensureNoidbActionSession } from "@/lib/wms/noidb-action-session-client";
 import { submitReview } from "@/lib/review/client";
@@ -470,6 +470,26 @@ function draftPreview(record: ProductDraftRecord): { image: string; title: strin
   return { image, title: typeof data.title === "string" ? data.title.trim() : "" };
 }
 
+/** 2026-12-17 대기목록(저장 당시)의 값과 지금 값을 비교해 달라진 항목을 '이름: 전 → 후' 줄로 돌려준다. 사진은 대기목록에 없어 비교하지 않는다. */
+const QUOTE_DIFF_PRODUCT_FIELDS: [string, string][] = [
+  ["거래처", "supplier"], ["성별", "gender"], ["카테고리", "category"], ["소재", "material"], ["색상", "colors"], ["사이즈", "sizes"],
+  ["키워드", "keyword"], ["검색태그(상품)", "searchTags"], ["치수", "dimension"], ["원가", "cost"], ["판매가", "price"],
+  ["도매꾹 도매가", "wholesalePrice"], ["도매매가", "domemaePrice"],
+];
+function diffQuotePayload(saved: any, current: { title?: unknown; tags?: unknown; product?: any }): string[] {
+  const norm = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
+  const cut = (value: string) => (value.length > 50 ? `${value.slice(0, 50)}…` : value || "(비어 있음)");
+  const lines: string[] = [];
+  const check = (label: string, before: unknown, after: unknown) => {
+    const a = norm(before), b = norm(after);
+    if (a !== b) lines.push(`${label}: "${cut(a)}" → "${cut(b)}"`);
+  };
+  check("상품명", saved?.title, current.title);
+  check("검색태그", saved?.tags, current.tags);
+  for (const [label, key] of QUOTE_DIFF_PRODUCT_FIELDS) check(label, saved?.product?.[key], current.product?.[key]);
+  return lines;
+}
+
 async function postGoogleSheet(body: unknown, signal?: AbortSignal): Promise<Response> {
   if (!await ensureNoidbActionSession()) throw new Error("관리자 잠금 해제를 취소했습니다.");
   return fetch("/api/google-sheet", {
@@ -753,6 +773,7 @@ export default function Home() {
   /** 2026-12-11 묶음 견적서 칩에 보일 대표 사진(모델명 소문자 → 제품DB 이미지 URL). 마지막 값을 기억해 바로 보여 준다. */
   const [quoteThumbs, setQuoteThumbs] = useState<Record<string, string>>({});
   const [quoteExpanded, setQuoteExpanded] = useState<Record<string, boolean>>({});
+  const [quotePrevModels, setQuotePrevModels] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<ListedProductDraft[]>([]);
   const [showDrafts, setShowDrafts] = useState(false);
   const [draftStatus, setDraftStatus] = useState("");
@@ -2109,6 +2130,7 @@ export default function Home() {
   // 페이지를 다시 열어도 마지막 대기목록을 자동으로 표시한다. 버튼은 수동 새로고침용으로 남긴다.
   useEffect(() => {
     try { setQuoteThumbs(JSON.parse(localStorage.getItem("noidb-quote-thumbs") || "{}")); } catch { /* 없으면 새로 찾는다 */ }
+    void listQuotePreviousModels().then(setQuotePrevModels).catch(() => undefined);
     void loadQuoteQueue();
   // 최초 화면 진입 시 한 번만 불러온다.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2249,26 +2271,37 @@ export default function Home() {
     }
   };
 
-  /** 2026-12-17 묶음 견적서 칩의 상품명을 누르면 그 모델을 '전체 파일 저장'하던 순간의 화면을 다시 연다. 보관본이 없으면 임시저장을 연다. */
-  const openQuoteSnapshot = async (modelName: string) => {
+  /** 2026-12-17 묶음 견적서 칩의 상품명을 누르면 그 모델을 '전체 파일 저장'하던 순간의 화면을 다시 연다. 보관본이 없으면 임시저장을 열고 대기목록과 달라진 항목을 알려 준다. previous=true면 덮어쓰기 직전의 이전 보관본을 연다. */
+  const openQuoteSnapshot = async (modelName: string, previous = false) => {
+    const show = (text: string) => { setExportArea("quote"); setExportMessage(text); };
+    if (batchBusy) { show("전체 파일 저장이 진행 중이에요. 저장이 끝난 뒤에 눌러 주세요. (저장 도중에 화면을 바꾸면 다른 모델 정보가 섞일 수 있어요.)"); return; }
     try {
-      const snapshot = await getQuoteSnapshot(modelName);
-      const fallback = snapshot ? null : (await listProductDrafts().catch(() => [])).find(row => row.model.trim().toLowerCase() === modelName.trim().toLowerCase()) || null;
+      const snapshot = previous ? await getQuotePrevious(modelName) : await getQuoteSnapshot(modelName);
+      const fallback = snapshot || previous ? null : (await listProductDrafts().catch(() => [])).find(row => row.model.trim().toLowerCase() === modelName.trim().toLowerCase()) || null;
       const target = snapshot || fallback;
       if (!target) {
-        setDraftStatus(`${modelName}: 저장 당시 화면도 임시저장도 이 컴퓨터에서 찾지 못했습니다. 다른 컴퓨터에서 저장한 상품이면 그 컴퓨터에서 열어주세요.`);
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        show(`${modelName}: ${previous ? "이전 보관본" : "저장 당시 화면도 임시저장도"} 이 컴퓨터에서 찾지 못해 화면을 바꾸지 않았어요. 다른 컴퓨터에서 저장한 상품이면 그 컴퓨터에서 눌러 주세요.`);
         return;
       }
       // 지금 작업하던 화면이 있으면 사라지지 않게 먼저 이 기기 임시저장에 넣어 둔다.
       if (model) { try { await saveProductDraft(buildDraftRecord()); void refreshDrafts(); } catch { /* 저장이 안 돼도 불러오기는 계속 */ } }
       loadDraft(target);
+      let note = "";
+      if (!snapshot) {
+        // 보관본이 없는 옛 저장: 임시저장 값을 대기목록(저장 당시 내용)과 비교해 알려 준다.
+        const saved = quoteQueue.find(item => String(item.model || "").trim().toLowerCase() === modelName.trim().toLowerCase())?.payload;
+        const data = target.data as any;
+        const diffs = saved ? diffQuotePayload(saved, { title: data?.title, tags: data?.tags, product: data?.product }) : [];
+        note = !saved ? " (대기목록에서 비교할 내용을 찾지 못했어요.)"
+          : diffs.length ? `\n대기목록(저장 당시)과 달라진 항목 ${diffs.length}개:\n- ${diffs.join("\n- ")}\n(사진은 비교하지 않았어요.)`
+          : " 대기목록 내용과 같아요(사진은 비교하지 않았어요).";
+      }
       setDraftStatus(snapshot
-        ? `${modelName} 전체 파일 저장 당시 화면을 불러왔습니다. (지금까지 작업하던 화면은 임시저장 목록에 넣어 두었습니다.)`
-        : `${modelName}: 저장 당시 보관본이 아직 없어(이전에 저장한 상품) 임시저장을 열었습니다. 이 임시저장은 저장 뒤에 고쳤을 수 있습니다.`);
+        ? `${modelName} ${previous ? "덮어쓰기 직전(이전)" : "전체 파일 저장 당시"} 화면을 불러왔습니다. (지금까지 작업하던 화면은 임시저장 목록에 넣어 두었습니다.)`
+        : `${modelName}: 저장 당시 보관본이 아직 없어(이전에 저장한 상품) 임시저장을 열었습니다.${note}`);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (error) {
-      setDraftStatus(`저장 당시 화면 불러오기 실패: ${error instanceof Error ? error.message : "다시 시도해주세요."}`);
+      show(`저장 당시 화면 불러오기 실패: ${error instanceof Error ? error.message : "다시 시도해주세요."}`);
     }
   };
 
@@ -3690,6 +3723,40 @@ export default function Home() {
       }
     }
 
+    // 2026-12-17 이미 대기목록에 있는 모델을 다시 '전체 파일 저장'하면, 바뀌는 항목을 먼저 보여 주고 덮어쓸지 묻는다(새 모델·새 컬러만 추가는 묻지 않음).
+    if (isActual && !colorAddExisting) {
+      try {
+        let records: QuoteQueueRecord[] = quoteQueue;
+        try {
+          const fresh = await fetch(`/api/google-sheet?action=quoteQueueList&t=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+          const freshData = await fresh.json();
+          if (fresh.ok && Array.isArray(freshData.records)) records = freshData.records;
+        } catch { /* 조회가 안 되면 화면에 있는 목록으로 비교한다 */ }
+        const existing = records.find(item => String(item.model || "").trim().toLowerCase() === model.trim().toLowerCase());
+        if (existing?.payload) {
+          const diffs = diffQuotePayload(existing.payload, { title, tags, product });
+          if (diffs.length) {
+            const shown = diffs.slice(0, 12).join("\n- ");
+            const more = diffs.length > 12 ? `\n- 그 밖에 ${diffs.length - 12}개` : "";
+            if (!window.confirm(`${model}은(는) 이미 저장되어 묶음 견적서 대기목록에 있어요.\n지금 저장하면 아래 ${diffs.length}개 항목이 바뀝니다:\n- ${shown}${more}\n\n(사진은 비교하지 않아요)\n확인 = 덮어쓰기 / 취소 = 저장하지 않음`)) {
+              setBatchStatus("덮어쓰기를 취소했습니다. 상품 폴더와 Google 제품DB는 변경하지 않았습니다.");
+              return;
+            }
+            // 덮어쓰기 직전 이전 값 기록(이 컴퓨터) + 이전 보관본 남기기
+            try {
+              const log = JSON.parse(localStorage.getItem("noidb-quote-overwrite-log") || "[]");
+              log.unshift({ at: Date.now(), model, changes: diffs });
+              localStorage.setItem("noidb-quote-overwrite-log", JSON.stringify(log.slice(0, 40)));
+            } catch { /* 기록 실패는 저장에 영향 없음 */ }
+            try {
+              await Promise.race([archiveQuotePrevious(model), new Promise<void>(resolve => setTimeout(resolve, 5000))]);
+              void listQuotePreviousModels().then(setQuotePrevModels).catch(() => undefined);
+            } catch { /* 이전 보관본이 없어도 저장은 계속 */ }
+          }
+        }
+      } catch { /* 비교 오류가 저장을 막지 않게 한다 */ }
+    }
+
     setBatchBusy(true);
     setBatchStatus("등록파일을 생성·저장하고 있습니다...");
     try {
@@ -3773,7 +3840,7 @@ export default function Home() {
       if (isActual) {
         setRegistrationUploadReady({ model, files: files.map(file => file.path) });
         // 2026-12-17 묶음 견적서 목록에서 '저장 당시 화면'을 다시 열 수 있게, 전체 파일 저장 순간의 화면을 임시저장과 따로 보관한다.
-        try { await saveQuoteSnapshot(buildDraftRecord()); } catch { /* 보관 실패는 저장 결과에 영향 없음 */ }
+        try { await Promise.race([saveQuoteSnapshot(buildDraftRecord()), new Promise<void>(resolve => setTimeout(resolve, 5000))]); } catch { /* 보관 실패는 저장 결과에 영향 없음 */ }
         await saveDraft(false);
         await loadQuoteQueue();
       }
@@ -5197,6 +5264,11 @@ export default function Home() {
                           onClick={() => void openQuoteSnapshot(modelName)}>
                           <b>{modelName}</b>{title && <em>{title}</em>}
                         </button>
+                        <span className="quoteChipSide">
+                        {quotePrevModels.includes(modelName.trim().toLowerCase()) && (
+                          <button type="button" className="quoteChipPrev" title="덮어쓰기 직전(이전) 저장 화면 열기" aria-label={`${modelName} 이전 저장 화면 열기`}
+                            onClick={() => void openQuoteSnapshot(modelName, true)}>이전</button>
+                        )}
                         <button
                           type="button"
                           className="quoteChipDelete"
@@ -5205,6 +5277,7 @@ export default function Home() {
                           disabled={Boolean(quoteQueueBusy)}
                           onClick={() => void deleteQuoteModel(modelName)}
                         >×</button>
+                        </span>
                       </span>
                       );
                     })}

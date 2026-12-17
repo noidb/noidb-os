@@ -1005,7 +1005,7 @@ html,body{overflow-x:clip}
 
 /* 2026-12-17 묶음 견적서 칩: 모두 같은 크기(상품명은 두 줄까지, 넘치면 …). 사진=확대, 글자=저장 당시 화면 불러오기 */
 .quoteModelChips{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
-.quoteGroupItem .quoteModelChip{display:grid;grid-template-columns:44px minmax(0,1fr) 18px;align-items:center;gap:8px;height:58px;padding:6px 8px 6px 6px;border-radius:10px;box-sizing:border-box;overflow:hidden}
+.quoteGroupItem .quoteModelChip{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:8px;height:58px;padding:6px 8px 6px 6px;border-radius:10px;box-sizing:border-box;overflow:hidden}
 .quoteModelChip .quoteChipThumbButton{width:44px;height:44px;min-width:44px;padding:0;border:0;background:none;box-shadow:none;cursor:zoom-in;border-radius:6px;overflow:hidden}
 .quoteModelChip .quoteModelThumb{width:44px;height:44px;flex:none;border-radius:6px;object-fit:cover;display:block}
 .quoteModelChip .quoteModelThumbEmpty{display:flex;align-items:center;justify-content:center;background:#f4f1ec;color:#9a938a;font-size:10px;text-align:center;line-height:1.2}
@@ -1029,3 +1029,5 @@ html,body{overflow-x:clip}
 .quoteGroupItem .quoteModelHead{display:flex;align-items:center;gap:10px}
 .quoteGroupItem .quoteChipsToggle{min-height:0;padding:3px 10px;border:1px solid #d6cec3;border-radius:8px;background:#f4f1ec;color:#4b4744;font-size:12px;font-weight:700;box-shadow:none;cursor:pointer}
 .quoteGroupItem .quoteModelChipsLimited{max-height:190px;overflow-y:auto;padding-right:4px}
+.quoteModelChip .quoteChipSide{display:flex;flex-direction:column;align-items:center;gap:3px}
+.quoteModelChip .quoteChipPrev{min-height:0;padding:1px 6px;border:1px solid #d6cec3;border-radius:6px;background:#f4f1ec;color:#4b4744;font-size:10px;font-weight:700;box-shadow:none;cursor:pointer}
