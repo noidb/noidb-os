@@ -286,8 +286,12 @@ async function regRunInner(request, requesterTabId) {
     await say("working", "쿠팡 '검증 진행상태' 목록에서 접수됐는지 확인하는 중(최대 40초)...");
     const check = await regAsk(tabId, { type: "NOIDB_REG_VERIFY", quoteName: regBase(c.quote[0]), since }, 3);
     log.push(...(check?.lines || []));
-    if (check?.found) await say("done", `검증 접수 확인됨: ${check.row}. 검증이 끝나면 자동으로 등록됩니다. 결과는 쿠팡 '검증 진행상태'에서 확인하세요.`);
-    else await say("done", "'파일 검증하기'를 눌렀습니다. 쿠팡 '검증 진행상태' 목록에서 이번 견적서를 자동으로 찾지는 못했으니(실제로는 접수됐을 수 있음) 쿠팡 화면의 '검증 진행상태'에서 한 번 확인해 주세요. 검증 버튼 누름 완료.");
+    const submitted = check?.found
+      ? `검증 접수 확인됨: ${check.row}. 검증이 끝나면 자동으로 등록됩니다. 결과는 쿠팡 '검증 진행상태'에서 확인하세요.`
+      : "'파일 검증하기'를 눌렀습니다. 쿠팡 '검증 진행상태' 목록에서 이번 견적서를 자동으로 찾지는 못했으니(실제로는 접수됐을 수 있음) 쿠팡 화면의 '검증 진행상태'에서 한 번 확인해 주세요. 검증 버튼 누름 완료.";
+    // 1.5.2: 이어서 쿠팡 WIMS(상품 등록 상태 확인) 화면을 열어 'WIMS 전체를 NOID-B로 전송'까지 자동으로 한다(공용 함수 wimsSendAll).
+    const w = await wimsSendAll({ tabId, settleMs: 20000, say: text => say("working", `${submitted} 이어서 WIMS 전송: ${text}`) });
+    await say("done", `${submitted} ${w.ok ? `WIMS ${w.count}건을 NOID-B로 전송했습니다(5번 등록 진행상황에 반영).` : `WIMS 전송은 못 했습니다(${w.error}). 나중에 5번에서 'WIMS 전체를 NOID-B로 전송'을 눌러 주세요.`}`);
   } catch (error) {
     if (tabId != null) await guide("").catch(() => undefined);
     await say("error", `자동 입력 중 오류: ${error?.message || error}`);
@@ -306,3 +310,41 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   void regRun(message, sender.tab.id);
   return false;
 });
+
+// 1.5.2 공용 함수: 쿠팡 'WIMS(상품 등록 상태 확인)' 화면을 열고 'WIMS 전체를 NOID-B로 전송'을 자동으로 실행한다.
+// 묶음/단일 자동 입력의 마무리와 일일 업데이트 자동화(WIMS 상태 확인)가 같이 쓴다.
+// tabId: 쿠팡 탭(없으면 새 탭), settleMs: 화면 연 뒤 쿠팡이 목록을 채울 때까지 기다리는 시간, say(text): 진행 문구.
+// 반환: { ok, count?, error? }
+const WIMS_URL = "https://supplier.coupang.com/qvt/wims";
+const WIMS_NOIDB_URL = "https://noidb-os.vercel.app/?source=wims-extension#product-registration-status";
+async function wimsSendAll({ tabId = null, settleMs = 20000, say = async () => undefined } = {}) {
+  try {
+    if (tabId == null || !(await chrome.tabs.get(tabId).catch(() => null))) tabId = (await chrome.tabs.create({ url: WIMS_URL, active: true })).id;
+    else await chrome.tabs.update(tabId, { url: WIMS_URL, active: true });
+    await regWaitTab(tabId);
+    await say(`쿠팡 WIMS 화면에서 목록이 채워지기를 기다리는 중... (${Math.round(settleMs / 1000)}초)`);
+    await regSleep(settleMs);
+    // 목록(표)이 읽힐 때까지: 시작 요청이 받아들여질 때까지 재시도(화면 스크립트가 늦게 뜰 수 있음)
+    const transferId = `wims_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const url = new URL(WIMS_NOIDB_URL); url.searchParams.set("transferId", transferId);
+    let started = null;
+    for (let i = 0; i < 20 && !started?.started; i++) {
+      started = await chrome.tabs.sendMessage(tabId, { type: "NOIDB_WIMS_AUTORUN_START", transferId }).catch(() => null);
+      if (!started?.started) await regSleep(1500);
+    }
+    if (!started?.started) return { ok: false, error: "쿠팡 WIMS 화면이 전송 시작에 응답하지 않았습니다(로그인이 풀렸거나 화면이 아직 안 열림)." };
+    // NOID-B 탭은 백그라운드에서 연다. 쿠팡 탭은 앞에 둔다(수집이 끝날 때까지 쿠팡 창이 보이는 편이 안정적).
+    await chrome.tabs.create({ url: url.toString(), active: false });
+    for (const t0 = Date.now(); Date.now() - t0 < 30 * 60 * 1000;) {
+      await regSleep(2500);
+      const st = await chrome.tabs.sendMessage(tabId, { type: "NOIDB_WIMS_AUTORUN_STATUS" }).catch(() => null);
+      if (!st) continue;
+      if (st.done) return st.result || { ok: false, error: "결과를 읽지 못했습니다." };
+      await say(`WIMS 수집 중... ${st.text || ""}`);
+    }
+    return { ok: false, error: "30분 안에 WIMS 수집이 끝나지 않았습니다." };
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) };
+  }
+}
+globalThis.wimsSendAll = wimsSendAll;

@@ -358,14 +358,15 @@
     boxShadow: "0 8px 28px rgba(0,0,0,.25)"
   });
 
-  button.addEventListener("click", async () => {
+  // 전송 한 번(수집→검증→저장). 버튼과 자동 실행(NOIDB_WIMS_AUTORUN)이 같은 코드를 쓴다.
+  // openTab=false면 NOID-B 탭은 확장 백그라운드가 이미 열어 둔 것이다(스크립트가 연 창은 팝업 차단에 걸려서).
+  async function runTransfer(transferId, openTab) {
     const original = button.textContent;
-    const transferId = createTransferId();
     button.disabled = true;
     button.textContent = "NOID-B 열기 · 수집 준비 중...";
     try {
       readTotalCount();
-      openNoidbTab(transferId);
+      if (openTab) openNoidbTab(transferId);
       await chrome.storage.local.remove(STORAGE_KEY);
       const payload = await collectAllPages(progress => {
         button.textContent = progress;
@@ -378,14 +379,38 @@
         const firstPageAnchor = pageAnchor(1);
         if (firstPageAnchor && activePageNumber() !== 1) firstPageAnchor.click();
       }
+      return { ok: true, count: payload.collectedRowCount };
     } catch (error) {
       await chrome.storage.local.remove(STORAGE_KEY).catch(() => undefined);
-      showMessage(error instanceof Error ? error.message : "WIMS 전송에 실패했습니다.", true);
+      const message = error instanceof Error ? error.message : "WIMS 전송에 실패했습니다.";
+      showMessage(message, true);
       button.textContent = "수집 실패 · 다시 시도";
+      return { ok: false, error: message };
     } finally {
       button.disabled = false;
       window.setTimeout(() => { button.textContent = original; }, 5000);
     }
+  }
+
+  button.addEventListener("click", () => { void runTransfer(createTransferId(), true); });
+
+  // 확장 백그라운드(wimsSendAll)가 시작시키고 진행을 묻는다.
+  let autoRun = null;
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === "NOIDB_WIMS_AUTORUN_START") {
+      if (!autoRun || autoRun.done) {
+        autoRun = { done: false, result: null };
+        const run = autoRun;
+        runTransfer(String(message.transferId || createTransferId()), false).then(r => { run.done = true; run.result = r; });
+      }
+      sendResponse({ started: true });
+      return false;
+    }
+    if (message?.type === "NOIDB_WIMS_AUTORUN_STATUS") {
+      sendResponse({ done: !!autoRun?.done, result: autoRun?.result || null, text: button.textContent });
+      return false;
+    }
+    return false;
   });
 
   document.body.appendChild(button);
