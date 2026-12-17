@@ -171,6 +171,10 @@ function readPhotoSelectReturn(): string {
   } catch { return ""; }
 }
 const PRODUCT_DB_PATH_KEY = "noidb-product-db-path";
+// 2026-12-17 연결한 폴더 이름이 '상품등록자동저장'이면 경로를 직접 입력하지 않아도 이 기본 경로를 쓴다(틀리면 확장이 알려 주고 그때만 입력).
+const DEFAULT_PRODUCT_DB_PATH = "G:\\내 드라이브\\전체제품사진\\상품등록자동저장";
+// 2026-12-17 자동 임시저장: 마지막으로 작업하던 모델명(새로고침하면 이어서 연다. '전체 초기화'를 누르면 지움).
+const LAST_OPEN_MODEL_KEY = "noidb-last-open-model";
 const LAURA_DRAFT_STORAGE_KEY = "laura-product-draft";
 const LEGACY_DRAFT_STORAGE_KEY = ["noi", "db-product-draft"].join("");
 const DEFAULT_LABEL_YEAR_MONTH = (() => {
@@ -920,7 +924,7 @@ export default function Home() {
       const legacyKey = localStorage.getItem(LAURA_DRAFT_STORAGE_KEY) ? LAURA_DRAFT_STORAGE_KEY : LEGACY_DRAFT_STORAGE_KEY;
       const legacyRaw = localStorage.getItem(legacyKey);
       const raw = localStorage.getItem(DRAFT_STORAGE_KEY) || legacyRaw;
-      if (!raw) return;
+      if (!raw) { void restoreLastOpenDraft(); return; }
       if (legacyRaw) {
         localStorage.setItem(DRAFT_STORAGE_KEY, raw);
         localStorage.removeItem(legacyKey);
@@ -1930,10 +1934,17 @@ export default function Home() {
   // 웹페이지는 윈도우 탐색기를 직접 열 수 없어서, 모델 폴더의 전체 경로를 복사해 탐색기·업로드 창 주소칸에 붙여넣게 한다.
   // 브라우저는 선택한 상품등록자동저장 폴더의 전체 경로를 알려주지 않으므로 처음 한 번만 사용자가 입력한다.
   // 쿠팡 대량상품등록 자동 입력: 확장이 견적서·이미지·라벨을 올리고 체크한 뒤 '파일 검증하기'까지 누른다(최종 제출은 직접).
+  // 2026-12-17 저장해 둔 경로가 없으면 연결한 폴더가 '상품등록자동저장'일 때 기본 경로를 쓴다(경로 복사 버튼을 먼저 안 눌러도 됨).
+  const readProductDbBase = () => {
+    let base = "";
+    try { base = localStorage.getItem(PRODUCT_DB_PATH_KEY) || ""; } catch { /* 저장공간을 못 쓰면 기본 경로 */ }
+    if (!base && (dbHandle?.name || dbFolderName) === "상품등록자동저장") base = DEFAULT_PRODUCT_DB_PATH;
+    return base;
+  };
+
   const startAutoRegister = () => {
     if (!model || !product.category || !registrationUploadReady || registrationUploadReady.model !== model) return setAutoRegisterMessage("먼저 '전체 파일 저장'을 끝내 주세요.");
-    let base = "";
-    try { base = localStorage.getItem(PRODUCT_DB_PATH_KEY) || ""; } catch { /* 저장공간을 못 쓰면 아래에서 안내 */ }
+    const base = readProductDbBase();
     if (!base) return setAutoRegisterMessage("먼저 '폴더 경로 복사'를 한 번 눌러 상품등록자동저장 폴더 경로를 입력해 주세요(한 번만).");
     const requestId = `reg_${Date.now()}`;
     const names = registrationUploadReady.files.filter(path => !path.includes("/")).map(path => path.split("/").pop() || path);
@@ -2102,6 +2113,7 @@ export default function Home() {
 
   const resetAll = () => {
     if (!window.confirm("기본값을 제외한 입력값과 업로드 이미지를 모두 초기화할까요?")) return;
+    try { localStorage.removeItem(LAST_OPEN_MODEL_KEY); } catch { /* 무시 */ }
     setProduct({ ...DEFAULT_PRODUCT });
     setTitleBackup("");
     setTagsBackup("");
@@ -2235,8 +2247,7 @@ export default function Home() {
   const autoRegisterGroup = async (group: { key: string; gender: string; category: string; models: number; skuCount: number; records: QuoteQueueRecord[] }) => {
     setExportArea("quote");
     if (!dbHandle) return setExportMessage("먼저 상품등록자동저장 폴더를 선택해주세요.");
-    let base = "";
-    try { base = localStorage.getItem(PRODUCT_DB_PATH_KEY) || ""; } catch { /* 아래에서 안내 */ }
+    const base = readProductDbBase();
     if (!base) return setExportMessage("먼저 모델 화면의 '폴더 경로 복사'를 한 번 눌러 상품등록자동저장 폴더 경로(예: G:\\내 드라이브\\전체제품사진\\상품등록자동저장)를 입력해 주세요(한 번만).");
     if (!window.confirm(`${group.gender} ${group.category} 묶음(${group.models.toLocaleString()}모델 · ${group.skuCount.toLocaleString()} SKU행)을 쿠팡 대량등록에 자동으로 올립니다.\n마지막에 '파일 검증하기'까지 눌러, 검증이 끝나면 실제 등록이 진행됩니다.\n계속할까요?`)) return;
     setQuoteQueueBusy(group.key);
@@ -3109,6 +3120,61 @@ export default function Home() {
     return true;
   };
 
+  // 2026-12-17 새로고침·창을 닫았다 다시 열면 마지막으로 작업하던 상품을 자동으로 이어서 연다(임시저장 버튼을 안 눌러도 됨).
+  const restoreLastOpenDraft = async () => {
+    let last = "";
+    try { last = localStorage.getItem(LAST_OPEN_MODEL_KEY) || ""; } catch { return; }
+    if (!last) return;
+    const record = (await listProductDrafts().catch(() => [])).find(row => row.model === last);
+    if (!record) return;
+    loadDraft(record);
+    setDraftStatus(`${record.model} 마지막 작업을 이어서 열었습니다. (새 상품은 위의 '전체 초기화')`);
+  };
+
+  // 2026-12-17 자동 임시저장: 내용이 바뀌고 몇 초 지나면 이 기기에 저장(사진 포함), 다른 기기 동기화는 3분에 한 번만.
+  const lastCloudSyncRef = useRef(0);
+  const autoSaveDraft = async () => {
+    if (draftSavingRef.current || !model.trim()) return;
+    draftSavingRef.current = true;
+    try {
+      const record = buildDraftRecord();
+      await saveProductDraft(record);
+      try { localStorage.setItem(LAST_OPEN_MODEL_KEY, record.model); } catch { /* 무시 */ }
+      setDrafts(current => mergeProductDrafts(current, [record]));
+      setDraftStatus(`${record.model} 자동 임시저장됨 ${new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`);
+      if (Date.now() - lastCloudSyncRef.current > 180000) {
+        lastCloudSyncRef.current = Date.now();
+        void postGoogleSheet({
+          action: "cloudDraftSave",
+          record: {
+            model: record.model,
+            savedAt: record.savedAt,
+            data: { product, analysis, sourcingUrls, sourcingUrlInputs, title, tags, sourcingAnalysis,
+              labelManufactureYearMonth, labelManufacturerName, labelImporterName, reregisterModelName, rocketNewModel, cloudOnly: true },
+          },
+        }, AbortSignal.timeout(15000)).catch(() => undefined);
+      }
+    } catch { /* 자동 저장 실패는 조용히 넘기고 다음 변경 때 다시 시도 */ }
+    finally { draftSavingRef.current = false; }
+  };
+  const autoSaveDraftRef = useRef(autoSaveDraft);
+  autoSaveDraftRef.current = autoSaveDraft;
+  useEffect(() => {
+    if (!model.trim()) return;
+    const timer = window.setTimeout(() => { void autoSaveDraftRef.current(); }, 6000);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model, product, analysis, photos, mainWear, allOptions, optionThumbs, variantThumbs, detailCut, wear01, wear02, customSlots,
+    detailImages, detailHeader, detailFooter, detailPreview, sourcingUrls, sourcingUrlInputs, sourcingImages, uploadPool, title, tags,
+    sourcingAnalysis, labelManufactureYearMonth, labelManufacturerName, labelImporterName]);
+  // 창을 숨기거나 닫기 직전(새로고침 포함)에도 한 번 더 저장을 시도한다.
+  useEffect(() => {
+    const flush = () => { if (document.visibilityState === "hidden") void autoSaveDraftRef.current(); };
+    document.addEventListener("visibilitychange", flush);
+    window.addEventListener("pagehide", flush);
+    return () => { document.removeEventListener("visibilitychange", flush); window.removeEventListener("pagehide", flush); };
+  }, []);
+
   // 2026-11-11 검수 화면의 '이 컴퓨터에서 열기'가 임시저장 목록에 넣어 둔 상품을 바로 연다(주소 ?openDraft=모델명).
   useEffect(() => {
     const open = new URLSearchParams(window.location.search).get("openDraft")?.trim();
@@ -3702,7 +3768,9 @@ export default function Home() {
     if (!scan.items.length) return `전체제품사진에서 옮길 ${model.trim()} 사진을 찾지 못했습니다.` + (scan.review.length ? ` 확인 필요 ${scan.review.length}건은 아래 목록을 보세요.` : "");
     const count = (source: string) => scan.items.filter(item => item.source === source).length;
     const sizeMb = Math.round(scan.items.reduce((sum, item) => sum + item.size, 0) / 1048576);
-    if (!window.confirm(
+    // 2026-12-17 이름이 정확히 같은 01 모델 폴더의 사진만 있으면(02·옛 폴더 없음) 묻지 않고 바로 모은다. 복사 비교 후 지우는 안전장치는 그대로.
+    const onlyExact01 = scan.items.every(item => item.source === "01");
+    if (!onlyExact01 && !window.confirm(
       `${model.trim()} 기존 사진 ${scan.items.length}개(약 ${sizeMb}MB)를 상품등록자동저장\\${dbModel.rel} 안으로 모읍니다.\n` +
       `· 01 모델 폴더: ${count("01")}개 → 원본\n· 02 복합촬영 자료: ${count("02")}개 → 원본\n· 예전 제품이미지수정·도매꾹 상세이미지 폴더: ${count("legacy")}개 → 수정·도매꾹·원본\n` +
       `출처: ${scan.folders.join(" / ")}\n` +
@@ -3792,16 +3860,10 @@ export default function Home() {
     if (!allOptions || !detailCut || !wear01) recommended.push("전체옵션·디테일컷·착용컷 01");
     if (!detailImages.length && !detailPreview) recommended.push("상세페이지 이미지");
 
-    if (recommended.length) {
-      const ok = window.confirm(
-        `권장 항목이 부족합니다:\n- ${recommended.join("\n- ")}\n\n그래도 계속 저장할까요?`
-      );
-      if (!ok) {
-        setBatchStatus("저장을 취소했습니다.");
-        return;
-      }
-    }
+    // 2026-12-17 권장 항목 부족은 저장을 멈추지 않고(확인창 없음) 저장 결과 줄 끝에 참고로만 알린다.
+    const recommendedNote = recommended.length ? ` · 참고: ${recommended.join(", ")} 없이 저장했어요` : "";
 
+    let overwriteApproved = false;
     // 2026-12-17 이미 대기목록에 있는 모델을 다시 '전체 파일 저장'하면, 바뀌는 항목을 먼저 보여 주고 덮어쓸지 묻는다(새 모델·새 컬러만 추가는 묻지 않음).
     if (isActual && !colorAddExisting) {
       try {
@@ -3821,6 +3883,7 @@ export default function Home() {
               setBatchStatus("덮어쓰기를 취소했습니다. 상품 폴더와 Google 제품DB는 변경하지 않았습니다.");
               return;
             }
+            overwriteApproved = true; // 같은 이름 파일 덮어쓰기 확인창을 한 번 더 띄우지 않는다.
             // 덮어쓰기 직전 이전 값 기록(이 컴퓨터) + 이전 보관본 남기기
             try {
               const log = JSON.parse(localStorage.getItem("noidb-quote-overwrite-log") || "[]");
@@ -3881,7 +3944,7 @@ export default function Home() {
           } catch (conflict) {
             const text = conflict instanceof Error ? conflict.message : "";
             if (!text.startsWith("기존 파일")) throw conflict;
-            if (!window.confirm(`${text}\n\n같은 이름의 파일을 새 내용으로 덮어쓸까요?\n(취소하면 아무것도 저장하지 않습니다.)`)) {
+            if (!overwriteApproved && !window.confirm(`${text}\n\n같은 이름의 파일을 새 내용으로 덮어쓸까요?\n(취소하면 아무것도 저장하지 않습니다.)`)) {
               setBatchStatus("덮어쓰기를 취소했습니다. 상품 폴더와 Google 제품DB는 변경하지 않았습니다.");
               return;
             }
@@ -3916,6 +3979,7 @@ export default function Home() {
         if (!sync.ok) throw new Error(`${sync.message} · ZIP은 다운로드됐지만 Google 제품DB는 변경되지 않았습니다. 같은 모델로 다시 실행할 수 있습니다.`);
         setBatchStatus(`상품 생성 완료 · ZIP 다운로드 (${files.length}개 파일) · ${sync.message}`);
       }
+      if (recommendedNote) setBatchStatus(prev => prev.startsWith("오류") ? prev : prev + recommendedNote);
       if (isActual) {
         setRegistrationUploadReady({ model, files: files.map(file => file.path) });
         // 2026-12-17 묶음 견적서 목록에서 '저장 당시 화면'을 다시 열 수 있게, 전체 파일 저장 순간의 화면을 임시저장과 따로 보관한다.
@@ -5092,9 +5156,7 @@ export default function Home() {
           <button className="finalSaveDraft" type="button" disabled={draftSaving} onClick={() => void saveDraft()}>
             {draftSaving ? "임시저장 중..." : "임시저장"}
           </button>
-          <button className="finalSaveDraft" type="button" disabled={reviewBusy || draftSaving} onClick={() => void requestReview()}>
-            {reviewBusy ? "검수 요청 중..." : "검수 요청"}
-          </button>
+          {/* 2026-12-17 '검수 요청' 버튼은 안 써서 숨김(코드·검수 화면은 그대로) */}
         </div>
         {reviewMessage && <p className="detailMessage">{reviewMessage}</p>}
         {dbFolderName &&<p className="detailMessage">연결: {dbFolderName}</p>}
@@ -5193,12 +5255,25 @@ export default function Home() {
             <div>
               <strong>실제 등록파일 준비 완료</strong>
               <span>{model} · {registrationUploadReady.files.length.toLocaleString()}개 파일 · Google 제품DB 반영 완료</span>
-              <span>다음은 Supplier Hub에서 등록파일과 견적서를 올린 뒤 최종 제출하는 단계입니다.</span>
+              <span>다음은 쿠팡 대량등록에 올리는 단계입니다. 같은 카테고리 모델이 더 있으면 모아서 한 번에 올려도 됩니다.</span>
             </div>
             <div className="registrationNextActions">
-              <button type="button" className="secondaryButton" onClick={() => void copyModelFolderPath()}>폴더 경로 복사</button>
-              <button type="button" className="secondaryButton" onClick={startAutoRegister}>쿠팡에 자동 입력(검증까지)</button>
-              <a href="https://supplier.coupang.com/qvt/registration" target="_blank" rel="noreferrer">Supplier Hub 대량상품등록 열기</a>
+              {(() => {
+                // 2026-12-17 저장한 모델이 든 묶음이 있으면 아래 '묶음 견적서'와 같은 방식(묶음 전체 자동 입력) 버튼 하나만 보인다. 묶음을 못 찾을 때만 옛 방식.
+                const bundle = quoteGroups.find(group => group.modelNames.some(name => name.trim().toLowerCase() === model.trim().toLowerCase()));
+                return bundle ? (
+                  <button type="button" className="softPinkButton" disabled={Boolean(quoteQueueBusy)} onClick={() => void autoRegisterGroup(bundle)}
+                    title="이 모델이 든 묶음 견적서·이미지·라벨을 쿠팡 대량등록에 자동으로 올리고 '파일 검증하기'까지 누릅니다.">
+                    {bundle.gender} {bundle.category} 묶음({bundle.models.toLocaleString()}모델) 쿠팡에 자동 입력
+                  </button>
+                ) : (
+                  <>
+                    <button type="button" className="secondaryButton" onClick={() => void copyModelFolderPath()}>폴더 경로 복사</button>
+                    <button type="button" className="secondaryButton" onClick={startAutoRegister}>쿠팡에 자동 입력(검증까지)</button>
+                    <a href="https://supplier.coupang.com/qvt/registration" target="_blank" rel="noreferrer">Supplier Hub 대량상품등록 열기</a>
+                  </>
+                );
+              })()}
             </div>
             {autoRegisterMessage && <span className="registrationPathMessage">{autoRegisterMessage}</span>}
             {folderPathMessage && <span className="registrationPathMessage">{folderPathMessage}</span>}

@@ -330,8 +330,15 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   async function handleConfirmAndGenerateInvoice() {
     if (confirming || generatingInvoice || !preview?.canGenerate) return;
     if (confirmedCount === purchaseOrderNumbers.length) { await handleGenerateInvoice(); return; }
-    setInvoiceAfterConfirm(true);
-    await handleConfirmAll();
+    // 2026-12-17 버튼 이름이 '발주확정 기록 + 송장파일 생성'이라 확인 칸을 한 번 더 띄우지 않고 바로 기록 후 이어서 만든다(기록만 하는 단계라 되돌릴 수 있음).
+    if (confirming) return;
+    setInvoiceChainRunning(true);
+    try {
+      const ok = await executeConfirmAll();
+      if (ok) await handleGenerateInvoice(true);
+    } finally {
+      setInvoiceChainRunning(false);
+    }
   }
 
   async function handleConfirmPanelOk() {
