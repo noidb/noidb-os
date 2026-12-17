@@ -406,6 +406,9 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const [outfitNote, setOutfitNote] = useState("");
   const [modelNote, setModelNote] = useState("");
   const [poseVary, setPoseVary] = useState(false);
+  // 2026-12-17 절약 모드(결과 1024px, 1장 비용 약 30%↓). 한 번 켜면 이 컴퓨터에서 계속 기억한다.
+  const [saveMode, setSaveMode] = useState(false);
+  useEffect(() => { try { setSaveMode(localStorage.getItem("noidb-ai-edit-save-mode") === "1"); } catch { /* 저장소 사용 불가 */ } }, []);
   const [originalSections, setOriginalSections] = useState<QuickDetailSection[]>([]);
   const [editedSections, setEditedSections] = useState<QuickDetailSection[]>([]);
   /** 2026-12-14 '다시 편집'으로 지운 이전 AI 결과(사진 id별). 실수로 눌러도 '이전 결과'로 되돌릴 수 있다. */
@@ -854,6 +857,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   }
 
   const editWarningsRef = useRef<string[]>([]);
+  // 2026-12-17 이번 AI 편집에 든 대략의 비용(원)과 편집 횟수(추가 편집 포함).
+  const editCostRef = useRef({ krw: 0, edits: 0, photos: 0 });
   // 모델 요청 글 하나당 얼굴 참고 사진 한 장을 만들어 두고, 같은 세트의 다른 착용컷이 같은 얼굴을 쓴다(글이 바뀌면 새로 만든다).
   const modelFaceRef = useRef<{ note: string; promise: Promise<string | null> } | null>(null);
   function getModelFace(note: string, signal?: AbortSignal): Promise<string | null> {
@@ -861,7 +866,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     const promise = (async () => {
       try {
         const res = await fetch("/api/image-generator/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "model-face", modelNote: note, productGender }), signal });
-        const json = await res.json() as { imageDataUrl?: string };
+        const json = await res.json() as { imageDataUrl?: string; costKrw?: number };
+        if (res.ok && typeof json.costKrw === "number") { editCostRef.current.krw += json.costKrw; editCostRef.current.edits += 1; }
         return res.ok && json.imageDataUrl ? await shrinkForUpload(json.imageDataUrl) : null;
       } catch { return null; }
     })();
@@ -890,12 +896,12 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     const response = await fetch("/api/image-generator/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, category, productGender, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && matchProductColor && (!color || color === "original"), references }),
+      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode, category, productGender, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && matchProductColor && (!color || color === "original"), references }),
       signal,
     });
     // 서버가 JSON이 아닌 글자(용량 초과·시간 초과 등)를 돌려줘도 알아보기 쉬운 안내가 나오게 한다.
     const raw = await response.text();
-    let data: { imageDataUrl?: string; error?: string; warnings?: string[] } = {};
+    let data: { imageDataUrl?: string; error?: string; warnings?: string[]; costKrw?: number; editCount?: number } = {};
     try { data = JSON.parse(raw) as typeof data; } catch { /* JSON이 아닌 응답 */ }
     if (!response.ok || !data.imageDataUrl) {
       if (data.error) throw new Error(data.error);
@@ -903,6 +909,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       if (response.status === 504 || response.status === 408 || /timeout|timed out/i.test(raw)) throw new Error("AI 편집 시간이 오래 걸려 서버가 중단했습니다. 잠시 후 다시 눌러주세요.");
       throw new Error(`서버 응답이 올바르지 않습니다(${response.status}). 잠시 후 다시 눌러주세요.`);
     }
+    if (typeof data.costKrw === "number") { editCostRef.current.krw += data.costKrw; editCostRef.current.edits += data.editCount || 1; editCostRef.current.photos += 1; }
     if (data.warnings?.length) editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: ${data.warnings.join(", ")}`);
     // '밝은 주얼리 화이트'일 때만 결과 사진을 살짝 밝게·색 쏠림 없이 보정한다(고급 아이보리·모던 그레이는 그대로).
     return { ...section, dataUrl: style === "clean" ? await brightenWhiteBalance(data.imageDataUrl) : data.imageDataUrl };
@@ -917,6 +924,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     stopRef.current = false;
     setStopping(false);
     editWarningsRef.current = [];
+    editCostRef.current = { krw: 0, edits: 0, photos: 0 };
     const controller = new AbortController();
     abortRef.current = controller;
     setResult(null);
@@ -1008,6 +1016,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           ? `AI 편집이 끝났습니다. 편집한 사진을 해당 칸에 넣었습니다(원래 사진은 사진 목록으로 되돌렸습니다). 제품 모양을 꼭 확인해주세요.`
           : `AI 편집 사진 ${newlyEdited.length}장을 5번 쿠팡 등록이미지 목록에 넣었습니다. 제품 모양을 꼭 확인한 뒤 썸네일·추가이미지 칸으로 끌어 넣어주세요.`
         : "새로 넣을 AI 편집 사진이 없습니다. 이미 5번 목록에 넣었습니다.");
+      const cost = editCostRef.current;
+      if (cost.photos) setMessage(current => `${current} (이번 편집 비용 약 ${cost.krw.toLocaleString("ko-KR")}원 · 사진 ${cost.photos}장, AI 그리기 ${cost.edits}번${saveMode ? " · 절약 모드" : ""})`);
       if (editWarningsRef.current.length) setMessage(current => `${current} ⚠ 확인 필요: ${editWarningsRef.current.join(" / ")}. 위 비교 보기로 꼭 확인하고, 이상하면 그 사진만 다시 만들어 주세요.`);
     } catch (error) {
       if (stopRef.current) {
@@ -1297,6 +1307,9 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
             style={{ marginTop: 6, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
           <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 고개 각도·시선·손 위치를 사진마다 조금씩 다르게 합니다. 기준을 누른 사진이나 모델 요청에 포즈를 적은 사진에는 적용되지 않습니다.">
             <input type="checkbox" checked={poseVary} disabled={busy} onChange={event => { setPoseVary(event.target.checked); invalidateResult(); }} />포즈 약간 바꾸기 (고개·시선·손, 상품은 그대로)
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 1536px 대신 1024px로 만듭니다. 1장 비용이 약 30% 줄고 사진이 조금 작아집니다. 이 컴퓨터에서 계속 기억합니다.">
+            <input type="checkbox" checked={saveMode} disabled={busy} onChange={event => { const on = event.target.checked; setSaveMode(on); try { localStorage.setItem("noidb-ai-edit-save-mode", on ? "1" : "0"); } catch { /* 저장소 사용 불가 */ } }} />절약 모드 (사진 1024px, 1장 비용 약 30% 절약)
           </label>
           {(productAnchorId || unsortedAnchorId) && (
             <label style={{ display: "flex", alignItems: "flex-start", gap: 6, marginTop: 6, fontSize: 12 }} title="제품컷 '기준'으로 고른 사진이 같은 상품일 때만 켜세요. 켜면 기준 사진의 상품 색감(채도·밝기·금속 광택)에 맞춰 상품 색을 보정합니다. 모양·각도·확대·개수는 편집 사진 그대로입니다. 끄면 상품 색은 각 사진 그대로 고정합니다. 제품 컬러를 '원본 유지'로 둘 때만 적용됩니다.">

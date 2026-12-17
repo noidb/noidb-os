@@ -7,6 +7,26 @@ export const maxDuration = 300;
 
 type Reference = { dataUrl?: string; role?: string };
 
+/**
+ * 2026-12-17 비용 줄이기: 이미지 편집(gpt-image-2) 비용을 사진마다 대략 계산해 화면에 보여 준다.
+ * OpenAI 공식 표가 없어 공개 계산식 기준(출력 $30/1M, 입력 사진 $8/1M, 입력 글 $5/1M) 추정값. 점검(gpt-4.1-mini)은 1원 미만이라 뺀다.
+ */
+const KRW_PER_USD = 1450;
+type ImageUsage = { input_tokens?: number; output_tokens?: number; input_tokens_details?: { text_tokens?: number; image_tokens?: number } };
+type Spend = { usd: number; edits: number };
+function addImageCost(spend: Spend, usage: ImageUsage | undefined, size: string, inputImages: number) {
+  spend.edits += 1;
+  if (usage && typeof usage.output_tokens === "number") {
+    const image = usage.input_tokens_details?.image_tokens ?? 0;
+    const text = usage.input_tokens_details?.text_tokens ?? Math.max((usage.input_tokens ?? 0) - image, 0);
+    spend.usd += usage.output_tokens * 30e-6 + image * 8e-6 + text * 5e-6;
+    return;
+  }
+  spend.usd += (size === "1536x1536" ? 0.075 : 0.053) + inputImages * 0.012 + 0.01;
+}
+/** 2026-12-17 점검에서 문제가 보여도 사진 1장당 자동 추가 편집은 이 횟수까지만(상품·구도 재편집 > 얼굴 다시 그리기 > 워터마크 순). */
+const MAX_EXTRA_EDITS = 1;
+
 function parseDataUrl(dataUrl: string) {
   const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
   if (!match) throw new Error("올바른 이미지 파일이 아닙니다.");
@@ -159,19 +179,20 @@ async function faceStillSame(originalUrl: string, editedUrl: string, apiKey: str
 }
 
 /** 2026-12-17 얼굴 전용 2차 편집: 1차 결과에서 얼굴 이목구비·옆모습 윤곽만 새로 그린다(귀·귀걸이·머리·옷·배경·구도는 그대로). */
-async function redrawFaceOnly(editedDataUrl: string, faceText: string, apiKey: string): Promise<string | null> {
+async function redrawFaceOnly(editedDataUrl: string, faceText: string, apiKey: string, size: string, spend: Spend): Promise<string | null> {
   try {
     const parsed = parseDataUrl(editedDataUrl);
     const form = new FormData();
     form.append("model", "gpt-image-2");
-    form.append("size", "1536x1536");
+    form.append("size", size);
     form.append("quality", "medium");
     form.append("output_format", "jpeg");
     form.append("prompt", `Redraw ONLY the face of the person in this photo as a clearly DIFFERENT person. New face: ${faceText}. Change the eye shape and size, eyebrows, nose, lips and mouth (the lips must not stick out more than the new face describes), chin, jawline, cheeks and the face outline; when the face is seen from the side, redraw the side profile outline (forehead, nose, lips, chin) as well, so that someone who knew the old face would not recognize it. The face must be a natural, attractive adult with realistic skin and pores. KEEP EXACTLY THE SAME, pixel for pixel where possible: the head position, angle and tilt, the gaze direction, the crop and zoom, the ear, every earring, necklace, hat or other product (shape, size, position, color), the hair color and shape, the neck, hands, clothing, background and lighting. Do not touch anything outside the face. Never add any accessory.`);
     form.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), "reference-1.jpg");
     const res = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form, signal: AbortSignal.timeout(130000) });
     if (!res.ok) return null;
-    const json = await res.json() as { data?: Array<{ b64_json?: string }> };
+    const json = await res.json() as { data?: Array<{ b64_json?: string }>; usage?: ImageUsage };
+    addImageCost(spend, json.usage, size, 1);
     const b64 = json.data?.[0]?.b64_json;
     return b64 ? `data:image/jpeg;base64,${b64}` : null;
   } catch { return null; }
@@ -197,7 +218,7 @@ const WATERMARK_CLEANUP_PROMPT = `This photo is already finished. Change NOTHING
 
 Keep everything else pixel-identical: the product's exact shape, silhouette, brim and edge lines, size, position, color, lightness, texture and folds; the model, pose, face, background, props, lighting, crop and composition. Do not add anything. Letters, logos or engravings physically printed, sewn or engraved on the product stay as they are.`;
 
-async function cleanupWatermark(editedDataUrl: string, size: string, apiKey: string): Promise<string | null> {
+async function cleanupWatermark(editedDataUrl: string, size: string, apiKey: string, spend: Spend): Promise<string | null> {
   try {
     const parsed = parseDataUrl(editedDataUrl);
     const form = new FormData();
@@ -209,7 +230,8 @@ async function cleanupWatermark(editedDataUrl: string, size: string, apiKey: str
     form.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), "edited.jpg");
     const response = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form, signal: AbortSignal.timeout(130000) });
     if (!response.ok) return null;
-    const data = await response.json() as { data?: Array<{ b64_json?: string }> };
+    const data = await response.json() as { data?: Array<{ b64_json?: string }>; usage?: ImageUsage };
+    addImageCost(spend, data.usage, size, 1);
     const encoded = data.data?.[0]?.b64_json;
     return encoded ? `data:image/jpeg;base64,${encoded}` : null;
   } catch {
@@ -440,7 +462,9 @@ export async function POST(request: NextRequest) {
       const faceData = await faceResponse.json() as { data?: Array<{ b64_json?: string }> };
       const faceEncoded = faceData.data?.[0]?.b64_json;
       if (!faceEncoded) return NextResponse.json({ error: "모델 얼굴 참고 사진이 비어 있습니다." }, { status: 502 });
-      return NextResponse.json({ imageDataUrl: `data:image/jpeg;base64,${faceEncoded}` });
+      const faceSpend: Spend = { usd: 0, edits: 0 };
+      addImageCost(faceSpend, (faceData as { usage?: ImageUsage }).usage, "1024x1024", 0);
+      return NextResponse.json({ imageDataUrl: `data:image/jpeg;base64,${faceEncoded}`, costKrw: Math.round(faceSpend.usd * KRW_PER_USD) });
     }
     const allReferences = (body.references || []).filter(item => item.dataUrl?.startsWith("data:image/")).slice(0, 8);
     // 2026-12-14 기준컬러 사진(색 견본)은 따로 빼서 맨 마지막 입력 사진으로 보낸다.
@@ -459,6 +483,10 @@ export async function POST(request: NextRequest) {
     if (allReferences.some(item => (item.dataUrl?.length || 0) > 8_000_000)) return NextResponse.json({ error: "참고 사진 용량이 너무 큽니다." }, { status: 413 });
     let response: Response;
     let redoEdit: (() => Promise<string | null>) | null = null;
+    // 2026-12-17 절약 모드: 결과를 1024px로 만들어 1장 비용을 약 30% 줄인다(추가 편집도 같은 크기).
+    const editSize = kind === "quick-detail" && body.saveMode !== true ? "1536x1536" : "1024x1024";
+    const spend: Spend = { usd: 0, edits: 0 };
+    let mainInputs = 0;
     if (kind === "model-template") {
       response = await fetch("https://api.openai.com/v1/images/generations", {
         method: "POST",
@@ -469,7 +497,7 @@ export async function POST(request: NextRequest) {
       const form = new FormData();
       form.append("model", "gpt-image-2");
       // 2026-11-30 AI 편집 결과를 1024 → 1536px(정사각형)으로. 상세페이지 AI 편집(quick-detail)만 키운다.
-      form.append("size", kind === "quick-detail" ? "1536x1536" : "1024x1024");
+      form.append("size", editSize);
       form.append("quality", "medium");
       form.append("output_format", "jpeg");
       let sendRefs = references;
@@ -505,6 +533,7 @@ export async function POST(request: NextRequest) {
       }
       form.append("prompt", promptFor(body));
       if (colorRef) sendRefs = [...sendRefs, colorRef];
+      mainInputs = sendRefs.length;
       sendRefs.forEach((item, index) => {
         const parsed = parseDataUrl(item.dataUrl!);
         form.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), `reference-${index + 1}.jpg`);
@@ -515,7 +544,7 @@ export async function POST(request: NextRequest) {
         const retryBody = { ...body, hasLookReference: false, hasStyleReference: body.matchProductColor === true };
         const retry = new FormData();
         retry.append("model", "gpt-image-2");
-        retry.append("size", "1536x1536");
+        retry.append("size", editSize);
         retry.append("quality", "medium");
         retry.append("output_format", "jpeg");
         retry.append("prompt", promptFor(retryBody));
@@ -536,13 +565,16 @@ export async function POST(request: NextRequest) {
         try {
           const res = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: retry, signal: AbortSignal.timeout(130000) });
           if (!res.ok) return null;
-          const json = await res.json() as { data?: Array<{ b64_json?: string }> };
+          const json = await res.json() as { data?: Array<{ b64_json?: string }>; usage?: ImageUsage };
+          addImageCost(spend, json.usage, editSize, retry.getAll("image[]").length);
           const b64 = json.data?.[0]?.b64_json;
           return b64 ? `data:image/jpeg;base64,${b64}` : null;
         } catch { return null; }
       };
     }
-    const data = await response.json() as { data?: Array<{ b64_json?: string }>; error?: { message?: string }; usage?: unknown };
+    const data = await response.json() as { data?: Array<{ b64_json?: string }>; error?: { message?: string }; usage?: ImageUsage };
+    if (response.ok) addImageCost(spend, data.usage, kind === "model-template" ? "1024x1024" : editSize, mainInputs);
+    let extraLeft = MAX_EXTRA_EDITS;
     if (!response.ok) return NextResponse.json({ error: "이미지를 만들지 못했습니다. 완성된 다른 이미지는 그대로 보관됩니다." }, { status: response.status });
     const encoded = data.data?.[0]?.b64_json;
     if (!encoded) throw new Error("생성된 이미지가 없습니다.");
@@ -560,7 +592,8 @@ export async function POST(request: NextRequest) {
       // 2026-12-14 상품 색·모양이 바뀌었으면 1회 다시 편집하고, 다시 한 것이 괜찮을 때만 바꿔 쓴다(바뀐 사진만 편집 1번 추가 비용).
       // 착용컷은 구도(정면·측면·시선·자르는 위치·거리)가 바뀐 경우도 같은 방식으로 1회 다시 편집한다(참고 사진 없이).
       // 2026-12-17 성별 바뀜·문신 남음도 같은 1회 재편집에 합친다(횟수는 늘리지 않음).
-      if ((check.changed || check.pose || check.gender || check.tattoo) && redoEdit && Date.now() - startedAt < 150000) {
+      if ((check.changed || check.pose || check.gender || check.tattoo) && redoEdit && extraLeft > 0 && Date.now() - startedAt < 150000) {
+        extraLeft -= 1;
         const redone = await (redoEdit as () => Promise<string | null>)();
         if (redone) {
           const recheck = await checkEditedResult(references[0].dataUrl, redone, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || matchRef?.dataUrl || "");
@@ -571,13 +604,14 @@ export async function POST(request: NextRequest) {
       // 2026-12-17 착용컷 얼굴이 원본과 같은 사람으로 남았으면(옆모습·클로즈업은 구도 고정 때문에 자주 그렇다) 얼굴만 다시 그리는 2차 편집 1회.
       // 상품(귀걸이)·구도가 바뀌거나 얼굴이 그래도 같으면 1차 결과를 그대로 쓰고 안내 문구를 띄운다. 사진 1장당 점검 2회+편집 1회가 추가될 수 있다.
       const faceExtraWarnings: string[] = [];
-      if (isWearEdit && body.faceVisibleRead !== false && !poseAsked && Date.now() - startedAt < 150000) {
+      if (isWearEdit && body.faceVisibleRead !== false && !poseAsked && extraLeft > 0 && Date.now() - startedAt < 150000) {
         const same = await faceStillSame(references[0].dataUrl, imageDataUrl, apiKey);
         if (same === true) {
           const lookFace = ((body.look || {}) as { face?: string }).face || "";
           const manFace = body.modelGender === "male";
           const faceText = (manFace ? "an adult MAN with a clearly masculine face (never a woman): " : "") + (modelNoteOf(body) || (lookFace ? `the same woman or man as the model of this set: ${lookFace}` : "a soft, youthful, friendly face with large round eyes with clear double eyelids, softly curved eyebrows, a small straight nose, small closed lips that do not protrude, a gentle flat side profile and a rounded small chin"));
-          const faceRedone = await redrawFaceOnly(imageDataUrl, faceText, apiKey);
+          extraLeft -= 1;
+          const faceRedone = await redrawFaceOnly(imageDataUrl, faceText, apiKey, editSize, spend);
           if (faceRedone) {
             const faceCheck = await checkEditedResult(references[0].dataUrl, faceRedone, apiKey, true, expectedColor, checkTarget, "");
             const nowSame = await faceStillSame(references[0].dataUrl, faceRedone, apiKey);
@@ -587,8 +621,9 @@ export async function POST(request: NextRequest) {
         }
       }
       // 2026-12-14 워터마크가 남았고 상품 모양은 그대로일 때만 1회 다시 다듬는다(남은 사진만 편집 1번 추가 비용).
-      if (check.watermark && !check.changed && Date.now() - startedAt < 150000) {
-        const cleaned = await cleanupWatermark(imageDataUrl, "1536x1536", apiKey);
+      if (check.watermark && !check.changed && extraLeft > 0 && Date.now() - startedAt < 150000) {
+        extraLeft -= 1;
+        const cleaned = await cleanupWatermark(imageDataUrl, editSize, apiKey, spend);
         if (cleaned) {
           const recheck = await checkEditedResult(references[0].dataUrl, cleaned, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || matchRef?.dataUrl || "");
           // 다시 다듬다가 상품 모양이 바뀌었다고 나오면 첫 결과를 그대로 쓴다.
@@ -598,7 +633,7 @@ export async function POST(request: NextRequest) {
       }
       warnings = [...checkWarnings(check), ...faceExtraWarnings];
     }
-    return NextResponse.json({ imageDataUrl, usage: data.usage || null, warnings });
+    return NextResponse.json({ imageDataUrl, usage: data.usage || null, warnings, costKrw: Math.round(spend.usd * KRW_PER_USD), editCount: spend.edits });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "이미지 생성 중 문제가 생겼습니다." }, { status: 500 });
   }
