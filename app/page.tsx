@@ -26,7 +26,7 @@ import { buildSkuRows, costWithVat, missingColorCodeMessage, missingColorCodes, 
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
-import { runBundleRegistration } from "@/lib/supplier/bundle-register";
+import { runBundleRegistration, readRegisteredModels, clearRegisteredModel } from "@/lib/supplier/bundle-register";
 import { backupModelFiles, diffModelFiles, DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, recordedOutsideFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
 import { buildProductDbZip } from "@/lib/product-db/zip";
@@ -1328,6 +1328,10 @@ export default function Home() {
     const missing = variants.filter(variant => !activeVariantThumbs[variant.key]?.dataUrl);
     if (missing.length) throw new Error(`옵션 사진을 모두 올려주세요: ${missing.map(variant => variant.label).join(", ")}`);
   };
+  // 2026-12-17 쿠팡에 이미 올린 모델(칩을 회색 '등록됨'으로 표시, 다음 묶음 자동 입력에서 제외)
+  const [registeredModels, setRegisteredModels] = useState<Record<string, string>>({});
+  useEffect(() => { setRegisteredModels(readRegisteredModels()); }, []);
+
   const quoteGroups = useMemo(() => {
     const groups = new Map<string, { key: string; gender: string; category: string; models: number; modelNames: string[]; skuCount: number; records: QuoteQueueRecord[] }>();
     quoteQueue.forEach(record => {
@@ -2260,9 +2264,14 @@ export default function Home() {
       if (!queueResponse.ok || queueData.error) throw new Error(queueData.error || "최신 견적서 대기목록 조회 실패");
       const latest: QuoteQueueRecord[] = (Array.isArray(queueData.records) ? queueData.records : []).filter((record: QuoteQueueRecord) => record.gender === group.gender && record.category === group.category);
       if (!latest.length) throw new Error("이 카테고리의 견적서 대기목록이 비어 있습니다.");
+      // 2026-12-17 이미 쿠팡에 올린 모델은 빼고 새 모델만 올린다(중복 등록 방지).
+      const alreadyRegistered = readRegisteredModels();
+      const todo = latest.filter(record => !(record.model.trim().toLowerCase() in alreadyRegistered));
+      if (!todo.length) throw new Error("이 묶음은 모두 쿠팡에 올린 모델이에요(회색 '등록됨'). 다시 올리려면 그 모델을 저장 당시 화면에서 다시 저장해 주세요.");
+      if (todo.length < latest.length) setExportMessage(`이미 올린 ${latest.length - todo.length}모델은 빼고 새 ${todo.length}모델만 올립니다...`);
       const result = await runBundleRegistration({
         gender: group.gender, category: group.category, base, root,
-        records: latest.map(record => ({ model: record.model, skuCount: Number(record.skuCount || 0), payload: record.payload })),
+        records: todo.map(record => ({ model: record.model, skuCount: Number(record.skuCount || 0), payload: record.payload })),
         makeQuote: payloads => requestQuote({ payloads, saveToDrive: true }),
         progress: message => setExportMessage(message),
         sendToExtension: request => new Promise(resolve => {
@@ -2272,6 +2281,7 @@ export default function Home() {
           window.postMessage({ type: "NOIDB_REGISTER_REQUEST", requestId, ...request }, window.location.origin);
         }),
       });
+      setRegisteredModels(readRegisteredModels());
       setExportMessage(`${result.ok ? "" : "오류: "}${result.message}`);
     } catch (error) {
       setExportMessage(`오류: ${error instanceof Error ? error.message : "묶음 자동 입력 실패"}`);
@@ -3979,6 +3989,7 @@ export default function Home() {
         if (!sync.ok) throw new Error(`${sync.message} · ZIP은 다운로드됐지만 Google 제품DB는 변경되지 않았습니다. 같은 모델로 다시 실행할 수 있습니다.`);
         setBatchStatus(`상품 생성 완료 · ZIP 다운로드 (${files.length}개 파일) · ${sync.message}`);
       }
+      if (isActual) { clearRegisteredModel(model); setRegisteredModels(readRegisteredModels()); }
       if (recommendedNote) setBatchStatus(prev => prev.startsWith("오류") ? prev : prev + recommendedNote);
       if (isActual) {
         setRegistrationUploadReady({ model, files: files.map(file => file.path) });
@@ -5295,6 +5306,8 @@ export default function Home() {
           </div>
           <span>{dbHandle ? "라벨만 실행하면 연결된 상품등록자동저장/라벨 폴더에 JPG로 저장됩니다." : "저장 폴더가 연결되지 않은 환경에서는 JPG로 다운로드됩니다."}</span>
         </div>
+        <details>
+        <summary className="saveExplain" style={{ cursor: "pointer", margin: "8px 0" }}>견적서·라벨 개별 파일 받기 (전체 파일 저장이 이미 만들어 두는 파일이라 필요할 때만)</summary>
         <div className="individualDownloadGrid">
           <button className="secondaryButton" type="button" disabled={Boolean(exportLoading)} onClick={() => { setExportArea("etc"); void downloadQuote(); }}>
             {exportLoading === "quote" ? "견적서 생성 중..." : "견적서만 다운로드"}
@@ -5303,6 +5316,7 @@ export default function Home() {
             {exportLoading === "label" ? "라벨 생성 중..." : dbHandle ? "라벨만 저장" : "라벨만 다운로드"}
           </button>
         </div>
+        </details>
         {exportArea === "etc" && exportMessage && <p className={exportMessage.startsWith("오류") ? "error" : "detailMessage"}>{exportMessage}</p>}
         <div className="labelQuickPanel" ref={thumbOnlyPanelRef}>
           <strong>썸네일·라벨 저장</strong>
@@ -5407,7 +5421,7 @@ export default function Home() {
                       const title = String(record?.payload?.title || "").trim();
                       const thumb = getWmsDisplayImageUrl(quoteThumbs[modelName.trim().toLowerCase()] || "");
                       return (
-                      <span className="quoteModelChip" key={modelName}>
+                      <span className={"quoteModelChip" + (modelName.trim().toLowerCase() in registeredModels ? " quoteModelChipDone" : "")} key={modelName} title={modelName.trim().toLowerCase() in registeredModels ? "쿠팡에 올린 모델(등록됨)" : undefined}>
                         {thumb
                           ? <button type="button" className="quoteChipThumbButton" title="누르면 사진을 크게 봅니다" aria-label={`${modelName} 사진 크게 보기`}
                               onClick={() => { setLightboxList([]); setLightboxInfo(""); setLightboxCaption(`${modelName}${title ? ` · ${title}` : ""}`); setLightbox(thumb); }}>
@@ -5416,7 +5430,7 @@ export default function Home() {
                           : <span className="quoteModelThumb quoteModelThumbEmpty" aria-hidden="true">사진 없음</span>}
                         <button type="button" className="quoteChipTextButton" title={`${modelName}${title ? ` · ${title}` : ""}\n누르면 전체 파일 저장 당시 화면을 불러옵니다.`}
                           onClick={() => void openQuoteSnapshot(modelName)}>
-                          <b>{modelName}</b>{title && <em>{title}</em>}
+                          <b>{modelName}{modelName.trim().toLowerCase() in registeredModels ? " ✓등록됨" : ""}</b>{title && <em>{title}</em>}
                         </button>
                         <span className="quoteChipSide">
                         {quotePrevModels.includes(modelName.trim().toLowerCase()) && (

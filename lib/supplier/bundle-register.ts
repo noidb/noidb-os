@@ -14,8 +14,28 @@ const MAX_ROWS = 1000;
 function readSent(): Record<string, string> {
   try { return JSON.parse(localStorage.getItem(SENT_KEY) || "{}") || {}; } catch { return {}; }
 }
-function markSent(sig: string) {
+function markSent(sig: string, models: string[] = []) {
   try { const all = readSent(); all[sig] = new Date().toISOString(); localStorage.setItem(SENT_KEY, JSON.stringify(all)); } catch { /* 기록을 못 남겨도 진행 결과에는 영향 없음 */ }
+  try {
+    const byModel = readRegisteredModels();
+    for (const model of models) byModel[model.trim().toLowerCase()] = new Date().toISOString();
+    localStorage.setItem(MODELS_KEY, JSON.stringify(byModel));
+  } catch { /* 무시 */ }
+}
+
+// 2026-12-17 쿠팡 대량등록에 올린(검증 버튼까지 누른) 모델 기록. 목록 칩을 회색 '등록됨'으로 보이고 다음 묶음에서 자동 제외한다.
+const MODELS_KEY = "noidb-bundle-registered-models";
+export function readRegisteredModels(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(MODELS_KEY) || "{}") || {}; } catch { return {}; }
+}
+/** 같은 모델을 다시 저장(수정)하면 다시 올릴 수 있게 기록을 지운다. */
+export function clearRegisteredModel(model: string) {
+  try {
+    const byModel = readRegisteredModels();
+    if (!(model.trim().toLowerCase() in byModel)) return;
+    delete byModel[model.trim().toLowerCase()];
+    localStorage.setItem(MODELS_KEY, JSON.stringify(byModel));
+  } catch { /* 무시 */ }
 }
 
 /** 묶음 모델을 SKU행 1,000개 이하로 나눈다(서버 견적서 분할과 같은 규칙). */
@@ -112,7 +132,7 @@ export async function runBundleRegistration(o: {
     o.progress(`${label}쿠팡에 자동 입력 시작 · 모델 ${chunk.length}개 · 이미지 ${images.length.toLocaleString()}장 · 라벨 ${labels.length}장`);
     const result = await o.sendToExtension({ folder: o.base.replace(/[\\/]+$/, ""), model: `${o.category}_묶음`, files, bundle: true });
     if (result.status === "done" && /검증 접수 확인됨|검증 버튼 누름 완료/.test(result.message)) {
-      markSent(sigOf(chunk));
+      markSent(sigOf(chunk), chunk.map(record => record.model));
       done.push(`${label || ""}${result.message}`);
       continue;
     }
