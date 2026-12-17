@@ -35,7 +35,7 @@ import { splitDetailPage, type QuickDetailSection } from "@/lib/image-generator/
 import QuickDetailRemake, { ensureMinWidth, prependHeader } from "./QuickDetailRemake";
 import { normalizeCoupangImage } from "@/lib/image/normalize-coupang";
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
-import { loadPreparedDetail, loadPreparedPhotos, recordedPhotoPaths, type PreparedDetail } from "@/lib/image-search/browser-folder";
+import { assertFolderExists, loadPreparedDetail, loadPreparedPhotos, recordedPhotoPaths, type PreparedDetail } from "@/lib/image-search/browser-folder";
 import { brushToSourceFrac, canvasToSource, cropQuality, defaultFitAdjust, extendToSquareCanvas, fitToWhiteCanvas, drawSquareCrop, makePreviewSource, maxZoomForQuality, removeBlemishes, renderSquareCrop, sharpenAmount, sourceToCanvas, type BlemishStroke, type FitAdjust, type SquareCrop } from "@/lib/thumbnail/fit";
 import { archiveQuotePrevious, deleteProductDraft, deleteQuoteSnapshots, getQuotePrevious, getQuoteSnapshot, listProductDrafts, listQuotePreviousModels, saveProductDraft, saveQuoteSnapshot, type ProductDraftRecord } from "@/lib/drafts/idb";
 import { mergeProductDrafts, readDraftResponse, type ListedProductDraft } from "@/lib/drafts/records";
@@ -901,7 +901,9 @@ export default function Home() {
         const handle = await resolveProductDbRoot(saved);
         setDbHandle(handle);
         setDbFolderName(handle.name);
-        setDbStatus(`저장폴더 연결 완료: ${handle.name}`);
+        // 2026-12-17: 폴더 이름이 바뀌어 기억한 폴더가 죽었으면 '연결 완료' 대신 다시 연결하라고 알린다.
+        const missing = await assertFolderExists(handle, "상품DB 저장 폴더", "저장 폴더 바꾸기").then(() => "", error => error instanceof Error ? error.message : "");
+        setDbStatus(missing ? `오류: ${missing}` : `저장폴더 연결 완료: ${handle.name}`);
       } catch {
         setDbStatus("저장된 폴더 연결을 복원하지 못했습니다.");
       }

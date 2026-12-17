@@ -61,7 +61,23 @@ async function connectedRoot() {
   if (await root.queryPermission({ mode: "read" }) !== "granted" && await root.requestPermission({ mode: "read" }) !== "granted") {
     throw new Error("사진 폴더 읽기 권한이 필요합니다. 사진 원본 폴더를 다시 연결해주세요.");
   }
+  await assertFolderExists(root, "사진 원본 폴더", "사진 원본 폴더 연결");
   return root;
+}
+
+/**
+ * 2026-12-17: 연결한 폴더 이름을 바꾸거나 옮기면(★전체제품사진→전체제품사진) 기억해 둔 폴더가 죽어도
+ * 권한은 'granted'로 나와, 검색이 조용히 '후보 0개'를 냈다. 첫 항목을 실제로 읽어 보고 폴더가 없으면 알린다.
+ * 폴더가 없을 때(NotFoundError)만 멈추고, 다른 읽기 문제는 예전처럼 그대로 진행한다.
+ */
+export async function assertFolderExists(handle: FileSystemDirectoryHandle, label: string, button: string) {
+  try {
+    await (handle as any).values().next();
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "NotFoundError") {
+      throw new Error(`연결된 ${label}(${handle.name})를 찾을 수 없습니다. 폴더 이름이 바뀌었거나 다른 곳으로 옮겨졌습니다. ‘${button}’을 눌러 폴더를 다시 선택해주세요.`);
+    }
+  }
 }
 
 const LEGACY_MODEL_PARENT = "_제품별";
