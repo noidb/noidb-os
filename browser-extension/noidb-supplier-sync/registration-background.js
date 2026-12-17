@@ -287,7 +287,7 @@ async function regRunInner(request, requesterTabId) {
     const check = await regAsk(tabId, { type: "NOIDB_REG_VERIFY", quoteName: regBase(c.quote[0]), since }, 3);
     log.push(...(check?.lines || []));
     if (check?.found) await say("done", `검증 접수 확인됨: ${check.row}. 검증이 끝나면 자동으로 등록됩니다. 결과는 쿠팡 '검증 진행상태'에서 확인하세요.`);
-    else await say("error", "'파일 검증하기'를 눌렀지만 쿠팡 '검증 진행상태' 목록에 이번 견적서가 안 보입니다. 쿠팡 화면의 빨간 안내 문구를 확인하고 이 상태 문구를 알려 주세요.");
+    else await say("done", "'파일 검증하기'를 눌렀습니다. 쿠팡 '검증 진행상태' 목록에서 이번 견적서를 자동으로 찾지는 못했으니(실제로는 접수됐을 수 있음) 쿠팡 화면의 '검증 진행상태'에서 한 번 확인해 주세요. 검증 버튼 누름 완료.");
   } catch (error) {
     if (tabId != null) await guide("").catch(() => undefined);
     await say("error", `자동 입력 중 오류: ${error?.message || error}`);

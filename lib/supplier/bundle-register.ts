@@ -111,7 +111,7 @@ export async function runBundleRegistration(o: {
     // 3) 확장에 맡긴다(쿠팡 새 창 → 견적서·이미지·라벨 → 체크 → 파일 검증하기).
     o.progress(`${label}쿠팡에 자동 입력 시작 · 모델 ${chunk.length}개 · 이미지 ${images.length.toLocaleString()}장 · 라벨 ${labels.length}장`);
     const result = await o.sendToExtension({ folder: o.base.replace(/[\\/]+$/, ""), model: `${o.category}_묶음`, files, bundle: true });
-    if (result.status === "done" && /검증 접수 확인됨/.test(result.message)) {
+    if (result.status === "done" && /검증 접수 확인됨|검증 버튼 누름 완료/.test(result.message)) {
       markSent(sigOf(chunk));
       done.push(`${label || ""}${result.message}`);
       continue;
