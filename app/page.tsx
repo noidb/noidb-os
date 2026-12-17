@@ -752,6 +752,7 @@ export default function Home() {
   const [quoteQueueBusy, setQuoteQueueBusy] = useState("");
   /** 2026-12-11 묶음 견적서 칩에 보일 대표 사진(모델명 소문자 → 제품DB 이미지 URL). 마지막 값을 기억해 바로 보여 준다. */
   const [quoteThumbs, setQuoteThumbs] = useState<Record<string, string>>({});
+  const [quoteExpanded, setQuoteExpanded] = useState<Record<string, boolean>>({});
   const [drafts, setDrafts] = useState<ListedProductDraft[]>([]);
   const [showDrafts, setShowDrafts] = useState(false);
   const [draftStatus, setDraftStatus] = useState("");
@@ -5171,8 +5172,15 @@ export default function Home() {
                 <div>
                   <strong>{group.gender} · {group.category}</strong>
                   <span>{group.models.toLocaleString()}모델 · {group.skuCount.toLocaleString()} SKU행</span>
-                  <span className="quoteModelNames">포함 모델:</span>
-                  <span className="quoteModelChips">
+                  <span className="quoteModelNames quoteModelHead">
+                    포함 모델 {group.modelNames.length.toLocaleString()}개
+                    {group.modelNames.length > 6 && (
+                      <button type="button" className="quoteChipsToggle" onClick={() => setQuoteExpanded(current => ({ ...current, [group.key]: !current[group.key] }))}>
+                        {quoteExpanded[group.key] ? "접기" : "전체 펼치기"}
+                      </button>
+                    )}
+                  </span>
+                  <span className={`quoteModelChips${quoteExpanded[group.key] ? "" : " quoteModelChipsLimited"}`}>
                     {group.modelNames.map(modelName => {
                       const record = group.records.find(item => item.model === modelName);
                       const title = String(record?.payload?.title || "").trim();

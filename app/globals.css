@@ -1021,3 +1021,11 @@ html,body{overflow-x:clip}
 .draftItem .draftThumbEmpty{width:52px;height:52px;margin:0;display:flex;align-items:center;justify-content:center;border-radius:8px;background:#f4f1ec;color:#9a938a;font-size:10px;text-align:center}
 .draftItem .draftTitleLine{color:#4b4744;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 @media(max-width:760px){.draftItem{grid-template-columns:auto 52px 1fr auto auto}.quoteModelChips{grid-template-columns:1fr}}
+
+/* 2026-12-17 묶음 견적서: 버튼은 카드 우측 상단에 고정, 칩은 3줄까지만 보이고 넘치면 칩 영역 안에서 스크롤(전체 펼치기로 모두 보기) */
+.quoteGroupItem{align-items:flex-start}
+.quoteGroupItem>div:first-child{flex:1 1 auto;min-width:0}
+.quoteGroupItem .quoteGroupActions{align-self:flex-start;flex:0 0 auto}
+.quoteGroupItem .quoteModelHead{display:flex;align-items:center;gap:10px}
+.quoteGroupItem .quoteChipsToggle{min-height:0;padding:3px 10px;border:1px solid #d6cec3;border-radius:8px;background:#f4f1ec;color:#4b4744;font-size:12px;font-weight:700;box-shadow:none;cursor:pointer}
+.quoteGroupItem .quoteModelChipsLimited{max-height:190px;overflow-y:auto;padding-right:4px}
