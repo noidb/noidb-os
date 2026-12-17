@@ -45,6 +45,7 @@ import type { ReviewListItem } from "@/lib/review/types";
 import { CategoryExtraFields, CategoryManager, ColorCodeFields, ColorFamilyFields, ManageLink, OptionListManager, OptionSelect, useProductOptions, useTemplateInfo } from "./ProductOptionsPanel";
 import { BUILTIN_CATEGORIES, DEFAULT_GENDERS, DEFAULT_MATERIALS, DEFAULT_SUPPLIER, canonicalSupplierName, categoryLetter, categoryNames } from "@/lib/product-options/defaults";
 import { PRODUCT_INFO_STORAGE_KEY, parseProductInfo, parseProductTitle } from "@/lib/product-info";
+import { lowercaseUnits } from "@/lib/unit-case";
 import { extractDimensionFromOcrText, findSizeLineIndex, orderStripsForOcr, parseDimensionLine, pickBestDimension, planOcrStrips, textLikeScore, withApproxPrefix, type DimensionParse } from "@/lib/dimension-ocr";
 import type { ImageReplaceCandidate as SheetImageCandidate } from "@/lib/wms/sheet-image-replace";
 import type { OptionListKey, ProductOptionsConfig } from "@/lib/product-options/types";
@@ -1403,7 +1404,8 @@ export default function Home() {
     }
   }, [mainWear, allOptions, activeVariantThumbs, variants, detailCut, wear01, wear02, customSlots, draftRestoreRevision, detailRestoreRevision, reregisterModelName]);
 
-  const update = (key: keyof Product, value: string) => {
+  const update = (key: keyof Product, rawValue: string) => {
+    const value = key === "dimension" || key === "sizes" ? lowercaseUnits(rawValue) : rawValue;
     setProduct(prev => {
       const next = { ...prev, [key]: value };
       if (key === "gender" || key === "category") {
@@ -1443,7 +1445,28 @@ export default function Home() {
 
   const updateSizes = (value: string) => {
     sizesUserEditedRef.current = true;
-    setProduct(prev => ({ ...prev, sizes: value }));
+    setProduct(prev => ({ ...prev, sizes: lowercaseUnits(value) }));
+  };
+
+  // 2026-12-17 임시저장 불러오기·제품DB·자동입력 등 어디서 들어온 값이든 치수·사이즈의 CM/MM은 소문자로 맞춘다.
+  useEffect(() => {
+    const dimension = lowercaseUnits(product.dimension || "");
+    const sizes = lowercaseUnits(product.sizes || "");
+    if (dimension !== (product.dimension || "") || sizes !== (product.sizes || "")) {
+      setProduct(prev => ({ ...prev, dimension: lowercaseUnits(prev.dimension || ""), sizes: lowercaseUnits(prev.sizes || "") }));
+    }
+  }, [product.dimension, product.sizes]);
+
+  // 입력 중 대문자 단위를 소문자로 바꿀 때 글자 수가 같으므로 커서 위치를 그대로 유지한다.
+  const keepCaretLowercaseUnits = (input: HTMLInputElement) => {
+    const next = lowercaseUnits(input.value);
+    if (next !== input.value) {
+      const start = input.selectionStart;
+      const end = input.selectionEnd;
+      input.value = next;
+      if (start !== null && end !== null) input.setSelectionRange(start, end);
+    }
+    return next;
   };
 
   const fillDimensionFromExistingDetail = async () => {
@@ -4456,7 +4479,7 @@ export default function Home() {
             <input value={product.colors} onChange={e => update("colors", e.target.value)} />
           </Field>
           <Field label={<>사이즈{sizeRequired && <span className="requiredMark">(필수입력)</span>}</>}>
-            <input value={product.sizes} onChange={e => updateSizes(e.target.value)} />
+            <input value={product.sizes} onChange={e => updateSizes(keepCaretLowercaseUnits(e.target))} />
             {sizeRequired && !product.sizes.trim() && (
               <small style={{ color: "#d92d20", fontWeight: 700 }}>
                 {product.category}은(는) 사이즈가 비어 있으면 쿠팡에서 반려됩니다.
@@ -4464,7 +4487,7 @@ export default function Home() {
             )}
           </Field>
           <Field label={<>치수<span className="requiredMark">(필수입력)</span></>}>
-            <input value={product.dimension} onChange={e => update("dimension", e.target.value.startsWith("\"") || e.target.value.startsWith("“") ? stripWrappingQuotes(e.target.value) : e.target.value)}
+            <input value={product.dimension} onChange={e => { const typed = keepCaretLowercaseUnits(e.target); update("dimension", typed.startsWith("\"") || typed.startsWith("“") ? stripWrappingQuotes(typed) : typed); }}
               placeholder="예: 폭 8mm, 길이 42cm" />
             <button type="button" className="existingDetailUseButton compactFieldButton dimensionAutoButton" disabled={dimensionOcrBusy || (!detailPreview && !preparedDetail)}
               onClick={() => void fillDimensionFromExistingDetail()}
