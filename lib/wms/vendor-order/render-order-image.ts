@@ -101,60 +101,13 @@ function loadImageSafe(url: string, skuId: string): Promise<HTMLImageElement | n
   return pending;
 }
 
-/** 이 크기(가로 px)보다 작은 사진은 984px 칸에 늘려 그리면 흐려지므로 고화질을 먼저 찾아 쓴다. */
-const SHARP_MIN_WIDTH = 600;
-
 /**
- * 2026-11-25 거래처 발주서 사진 선명도: 제품DB 이미지 칸의 사진은 등록 때 240px로 줄어 올라간 경우가 있어
- * 카드(984px 칸)에서 흐렸다. 같은 모델SKU 이름(모델SKU.jpg)의 1000px 사진이 상품DB 사진 폴더에 있으면
- * 그것을 먼저 쓰고, 없거나 작으면 기존 이미지 주소로 되돌아간다. 모델SKU는 옵션명의 `모델SKU | 색상` 형태에서
- * 뽑는다(modelName에는 모델명과 모델SKU가 섞여 있어 쓰지 않는다 — 모델명 사진은 다른 사진일 수 있다).
- */
-function modelSkusOf(line: VendorOrderDraftLine): string[] {
-  const found: string[] = [];
-  for (const text of [line.optionLabel, line.productName]) {
-    for (const match of String(text || "").matchAll(/([A-Za-z]{1,3}\d[A-Za-z0-9_-]{4,38})\s*\|/g)) {
-      if (!found.includes(match[1])) found.push(match[1]);
-    }
-  }
-  return found.slice(0, 2);
-}
-
-const sharpImages = new Map<string, Promise<HTMLImageElement | null>>();
-
-function loadSharpImage(modelSku: string): Promise<HTMLImageElement | null> {
-  const cached = sharpImages.get(modelSku);
-  if (cached) return cached;
-  const pending = new Promise<HTMLImageElement | null>(resolve => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    const finish = (result: HTMLImageElement | null) => { clearTimeout(timer); resolve(result); };
-    const timer = setTimeout(() => finish(null), 8000);
-    img.onload = () => finish(img.naturalWidth >= SHARP_MIN_WIDTH ? img : null);
-    img.onerror = () => finish(null);
-    img.src = `/api/wms/product-image/from-drive?model=${encodeURIComponent(modelSku)}&exact=1`;
-  }).then(image => {
-    if (!image) sharpImages.delete(modelSku); // 못 찾은 결과는 기억하지 않는다(브라우저가 404를 10분 캐시한다)
-    return image;
-  });
-  sharpImages.set(modelSku, pending);
-  if (sharpImages.size > 80) sharpImages.delete(sharpImages.keys().next().value!);
-  return pending;
-}
-
-/**
- * 2026-12-04: '사진 수정'으로 고른 사진이 카드에 반영되지 않던 문제 수정. 상품에 저장된 사진(line.imageUrl)을
- * 먼저 쓰고, 그 사진이 작아서(가로 600px 미만) 흐릴 때만 모델SKU 고화질 사진으로 바꾼다.
- * Ctrl+V로 붙여넣은 사진은 사용자가 직접 고른 것이므로 크기와 상관없이 항상 그대로 쓴다.
+ * 2026-12-17 사용자 확정: 사진은 구글시트(제품DB 이미지 칸) 하나만 쓴다. 예전에는 시트 사진이 작으면(600px 미만)
+ * 드라이브의 같은 이름 고화질 사진으로 바꿔 그렸지만, 시트와 다른 사진이 나올 수 있어 없앴다.
+ * '사진 수정'은 제품DB 이미지 칸과 이 발주 줄(line.imageUrl)을 함께 바꾼다.
  */
 async function loadLineImage(line: VendorOrderDraftLine): Promise<HTMLImageElement | null> {
-  const own = await loadImageSafe(line.imageUrl, line.skuId);
-  if (own && (own.naturalWidth >= SHARP_MIN_WIDTH || line.imageUrl.startsWith("/api/wms/weekly-work/image?"))) return own;
-  for (const modelSku of modelSkusOf(line)) {
-    const sharp = await loadSharpImage(modelSku);
-    if (sharp) return sharp;
-  }
-  return own;
+  return loadImageSafe(line.imageUrl, line.skuId);
 }
 
 /** 한글은 공백 없이 길게 이어지는 경우가 많아 단어 단위 대신 글자 단위로 줄바꿈한다. */

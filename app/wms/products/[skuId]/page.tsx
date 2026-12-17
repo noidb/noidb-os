@@ -75,6 +75,8 @@ export default function WmsProductInfoPage() {
           <div style={{ minWidth: 0, flex: 1 }}>
             {values.productLink ? <a href={values.productLink} target="_blank" rel="noopener noreferrer" title="제품링크 열기" style={{ fontSize: "14px", lineHeight: 1.4, fontWeight: 700, color: wmsColors.ink, textDecoration: "underline", textUnderlineOffset: 3 }}>{item.productName}</a> : <strong style={{ fontSize: "14px", lineHeight: 1.4 }}>{item.productName}</strong>}
             <div style={{ marginTop: "4px", fontSize: "12px", color: wmsColors.muted }}>거래처 {values.vendorName || "거래처 미등록"}</div>
+            <div style={{ marginTop: "2px", fontSize: "11px", color: wmsColors.muted }}>발주가능 {item.orderableStatus || "-"} · 누적입고 {item.cumulativeInbound || "-"} · 쿠팡 판매가 {item.salePrice || "-"}</div>
+            {!item.imageUrl && <div style={{ marginTop: "4px", fontSize: "11px", fontWeight: 700, color: "#a33b2e" }}>구글시트에 사진이 없습니다. 아래에서 등록해 주세요.</div>}
             <button type="button" onClick={() => setImageEditOpen(true)} style={{ ...wmsSecondaryButton, minHeight: "36px", marginTop: "8px", fontSize: "12px" }}>{values.imageUrl ? "이미지 변경" : "이미지 등록"}</button>
           </div>
         </div>

@@ -399,6 +399,11 @@ export default function WmsWorkCenterPage() {
           <p>입고결과를 가져온 뒤 미납분 재발주요청과 쿠폰·광고를 처리합니다.</p>
           <Link className={styles.taskButtonBeige} href="/wms/vendor-orders?tab=results">입고결과 처리{counts?.results ? <span className={styles.countBadge}>{counts.results}건</span> : null}</Link>
         </section>
+        <section className={`${styles.task} ${styles.taskSage}`}>
+          <h2>제품 검색·수정</h2>
+          <p>SKU·상품명·모델명으로 찾고, 사진 등 정보를 바로 고쳐 구글시트에 저장합니다.</p>
+          <Link className={styles.taskButtonGrayWhite} href="/wms/products">제품 검색·수정</Link>
+        </section>
         <section className={`${styles.task} ${styles.taskGray}`}>
           <h2>입고결과 누적</h2>
           <p>SKU별 누적 입고 수량을 월별로 조회합니다.</p>

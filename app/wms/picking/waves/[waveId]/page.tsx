@@ -1216,11 +1216,8 @@ const detailArrowStyle: CSSProperties = {
   cursor: "pointer",
 };
 
-function catalogImageFallback(modelName?: string, modelSku?: string, _productLink?: string): string {
-  // 옵션별로 고유한 모델SKU를 먼저 사용해 같은 모델의 다른 색상/사이즈 이미지를 잘못
-  // 표시하지 않는다. 모델SKU가 실제 데이터에 없을 때만 모델명으로 후퇴한다.
-  const model = (modelSku || modelName || "").trim();
-  if (model) return `/api/wms/product-image/from-drive?model=${encodeURIComponent(model)}`;
+function catalogImageFallback(_modelName?: string, _modelSku?: string, _productLink?: string): string {
+  // 2026-12-17 사용자 확정: 시트(제품DB) 사진이 없으면 드라이브에서 추정한 사진을 띄우지 않는다('이미지 없음'으로 둔다).
   return "";
 }
 

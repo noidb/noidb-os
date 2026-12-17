@@ -462,8 +462,7 @@ export default function VendorOrderReceivingPage() {
             const live = liveCatalog.get(line.skuId);
             const delaySummary = delaySummaries.get(line.skuId);
             const delayActive = delaySummary ? delaySummary.active : Boolean(line.receivingDelayedAt && !line.receivingDelayReleasedAt);
-            const driveFallbackUrl = `/api/wms/product-image/from-drive?model=${encodeURIComponent(live?.modelSku || live?.modelName || line.modelName || line.skuId)}`;
-            const imageUrl = getWmsDisplayImageUrl(live?.imageUrl || line.imageUrl) || driveFallbackUrl;
+            const imageUrl = getWmsDisplayImageUrl(live?.imageUrl || line.imageUrl);
             return (
               <div key={line.id} style={{ border: `1px solid ${wmsColors.border}`, borderRadius: "12px", padding: "10px", background: "#ffffff" }}>
                 <div style={{ display: "flex", gap: "10px" }}>
@@ -479,16 +478,14 @@ export default function VendorOrderReceivingPage() {
                     style={{ width: "22px", height: "22px", alignSelf: "center", flexShrink: 0 }}
                   />
                   <a href={`/wms/products/${encodeURIComponent(line.skuId)}`} title="상품정보입력 열기" style={{ lineHeight: 0, flexShrink: 0 }}>
-                    <img
+                    {!imageUrl ? <span style={{ width: "56px", height: "56px", borderRadius: "8px", background: wmsColors.surfaceBeige, color: wmsColors.muted, fontSize: "10px", lineHeight: 1.3, display: "grid", placeItems: "center", textAlign: "center" }}>이미지 없음</span> : <img
                       src={imageUrl}
                       alt={`${name} 상품정보입력 열기`}
                       width={56}
                       height={56}
-                      onError={event => {
-                        if (!event.currentTarget.src.includes("/api/wms/product-image/from-drive")) event.currentTarget.src = driveFallbackUrl;
-                      }}
+                      onError={event => { event.currentTarget.style.visibility = "hidden"; }}
                       style={{ width: "56px", height: "56px", borderRadius: "8px", objectFit: "cover", background: wmsColors.surfaceBeige }}
-                    />
+                    />}
                   </a>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: "13px", fontWeight: 700, whiteSpace: "normal", wordBreak: "keep-all", lineHeight: 1.3 }}>{name}</div>
