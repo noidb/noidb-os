@@ -7,7 +7,7 @@
     const m = event.data;
     if (m?.type !== "NOIDB_REGISTER_REQUEST") return;
     try {
-      const res = await chrome.runtime.sendMessage({ type: "NOIDB_REGISTER_REQUEST", requestId: m.requestId, folder: m.folder, model: m.model, files: m.files });
+      const res = await chrome.runtime.sendMessage({ type: "NOIDB_REGISTER_REQUEST", requestId: m.requestId, folder: m.folder, model: m.model, files: m.files, bundle: m.bundle === true });
       if (res?.accepted !== true) post({ type: "NOIDB_REGISTER_STATUS", requestId: m.requestId, status: "error", message: res?.error || "확장이 요청을 받지 않았습니다." });
     } catch {
       post({ type: "NOIDB_REGISTER_STATUS", requestId: m.requestId, status: "error", message: "확장 연결이 없습니다. 확장을 새로고침한 뒤 이 페이지를 F5로 새로고침해 주세요." });

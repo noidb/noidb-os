@@ -1,6 +1,21 @@
 "use strict";
 importScripts("weekly-core.js", "registration-background.js");
 const weeklyCore = globalThis.NOIDBWeeklyCore;
+// 1.5.0 자동 새로고침: 확장 폴더의 manifest.json 버전이 지금 실행 중인 버전과 다르면(새 파일로 교체됨) 스스로 다시 불러온다.
+// 쿠팡 자동 입력이 진행 중일 때는 끝난 뒤에 한다. 1분마다·크롬 시작 때·사이트에서 요청할 때 확인한다.
+async function selfReloadCheck() {
+  try {
+    if (typeof regActive === "number" && regActive > 0) return false;
+    const res = await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" });
+    const disk = await res.json();
+    if (disk?.version && disk.version !== chrome.runtime.getManifest().version) { chrome.runtime.reload(); return true; }
+  } catch { /* 파일을 쓰는 중이면 다음 확인 때 */ }
+  return false;
+}
+chrome.alarms?.create("noidb-self-reload", { periodInMinutes: 1 });
+chrome.alarms?.onAlarm.addListener(a => { if (a.name === "noidb-self-reload") void selfReloadCheck(); });
+chrome.runtime.onStartup?.addListener(() => void selfReloadCheck());
+void selfReloadCheck();
 const SESSION_PREFIX = "noidbWeeklySession:";
 const TRANSFER_PREFIX = "noidbWeeklyTransfer:";
 const sessionKey = id => SESSION_PREFIX + id;

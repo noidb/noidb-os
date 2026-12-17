@@ -1,0 +1,122 @@
+// 2026-12-17 묶음 견적서로 쿠팡 대량등록 자동 입력.
+// 묶음 안 모델 폴더의 이미지·라벨을 모두 모아 확장(noidb-supplier-sync 1.5.0~)에 한 번에 맡긴다. 1,000 SKU행이 넘으면 묶음을 나눠 차례로 진행한다.
+import { findDbModelDir } from "@/lib/product-db/domeggook-folder";
+
+export type BundleRecord = { model: string; skuCount?: number; payload: unknown };
+export type BundleResult = { ok: boolean; message: string };
+type ExtStatus = { status: string; message: string };
+
+const SENT_KEY = "noidb-bundle-registered";
+const IMAGE_RE = /\.(jpe?g|png)$/i;
+const LABEL_RE = /^라벨_.+\.(jpe?g|png)$/i;
+const MAX_ROWS = 1000;
+
+function readSent(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(SENT_KEY) || "{}") || {}; } catch { return {}; }
+}
+function markSent(sig: string) {
+  try { const all = readSent(); all[sig] = new Date().toISOString(); localStorage.setItem(SENT_KEY, JSON.stringify(all)); } catch { /* 기록을 못 남겨도 진행 결과에는 영향 없음 */ }
+}
+
+/** 묶음 모델을 SKU행 1,000개 이하로 나눈다(서버 견적서 분할과 같은 규칙). */
+export function splitBundle(records: BundleRecord[]): BundleRecord[][] {
+  const chunks: BundleRecord[][] = [];
+  let current: BundleRecord[] = [], rows = 0;
+  for (const record of records) {
+    const count = Number(record.skuCount || 0);
+    if (current.length && rows + count > MAX_ROWS) { chunks.push(current); current = []; rows = 0; }
+    current.push(record); rows += count;
+  }
+  if (current.length) chunks.push(current);
+  return chunks;
+}
+
+/** 모델 폴더 바로 아래의 이미지·라벨 파일(예: 귀걸이\wg00123\파일.jpg 형태의 상대 경로). */
+async function modelFiles(root: FileSystemDirectoryHandle, model: string) {
+  const found = await findDbModelDir(root, model.trim());
+  if (!found) return { error: `${model}: 상품등록자동저장 안에 모델 폴더가 없습니다`, images: [] as string[], labels: [] as string[] };
+  const images: string[] = [], labels: string[] = [];
+  for await (const [name, entry] of (found.dir as any).entries()) {
+    if (entry.kind !== "file") continue;
+    if (LABEL_RE.test(name)) labels.push(`${found.rel}\\${name}`);
+    else if (IMAGE_RE.test(name)) images.push(`${found.rel}\\${name}`);
+  }
+  images.sort(); labels.sort();
+  if (!images.length) return { error: `${model}: 이미지 파일이 없습니다`, images, labels };
+  if (!labels.length) return { error: `${model}: 라벨_${model}.jpg 파일이 없습니다`, images, labels };
+  return { error: "", images, labels };
+}
+
+/** 서버가 드라이브에 저장한 견적서가 G: 폴더에 내려올 때까지 기다린다(최대 90초). */
+async function waitForQuoteFile(root: FileSystemDirectoryHandle, category: string, fileName: string, progress: (m: string) => void) {
+  for (let i = 0; i < 45; i++) {
+    try {
+      const dir = await root.getDirectoryHandle(category);
+      const file = await (await dir.getFileHandle(fileName)).getFile();
+      if (file.size > 0) return true;
+    } catch { /* 아직 안 내려옴 */ }
+    if (i % 5 === 0) progress(`묶음 견적서가 G: 드라이브에 내려오기를 기다리는 중... (${i * 2}초)`);
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  return false;
+}
+
+export async function runBundleRegistration(o: {
+  gender: string;
+  category: string;
+  records: BundleRecord[];
+  base: string;
+  root: FileSystemDirectoryHandle;
+  makeQuote: (payloads: unknown[]) => Promise<Response>;
+  sendToExtension: (request: { folder: string; model: string; files: string[]; bundle: true }) => Promise<ExtStatus>;
+  progress: (message: string) => void;
+}): Promise<BundleResult> {
+  const chunks = splitBundle(o.records);
+  const sigOf = (chunk: BundleRecord[]) => `${o.gender}|${o.category}|${chunk.map(r => r.model.trim().toLowerCase()).sort().join(",")}`;
+  const sentBefore = chunks.map(sigOf).map(sig => readSent()[sig]).filter(Boolean);
+  if (sentBefore.length && !window.confirm(`이 묶음은 이미 쿠팡에 제출한 기록이 있어요(${new Date(sentBefore[0]).toLocaleString("ko-KR")}).\n또 올리면 같은 상품이 중복 등록될 수 있어요.\n그래도 다시 올릴까요?`)) {
+    return { ok: false, message: "이미 제출한 묶음이라 취소했습니다." };
+  }
+  const done: string[] = [];
+  for (let index = 0; index < chunks.length; index++) {
+    const chunk = chunks[index];
+    const label = chunks.length > 1 ? `${index + 1}/${chunks.length}번째 묶음 · ` : "";
+    // 1) 이 묶음의 이미지·라벨 목록을 먼저 모은다. 하나라도 빠지면 쿠팡에 아무것도 올리기 전에 멈춘다.
+    o.progress(`${label}모델 ${chunk.length}개의 이미지·라벨 폴더를 읽는 중...`);
+    const images: string[] = [], labels: string[] = [], problems: string[] = [];
+    for (const record of chunk) {
+      const found = await modelFiles(o.root, record.model);
+      if (found.error) problems.push(found.error);
+      images.push(...found.images); labels.push(...found.labels);
+    }
+    if (problems.length) return { ok: false, message: `${label}쿠팡에 올리기 전에 멈췄습니다. ${problems.slice(0, 8).join(" / ")}${problems.length > 8 ? ` 외 ${problems.length - 8}건` : ""}` };
+    // 2) 최신 묶음 견적서를 만들어 드라이브(상품등록자동저장\카테고리)에 저장한다.
+    o.progress(`${label}최신 묶음 견적서를 만드는 중...`);
+    const response = await o.makeQuote(chunk.map(r => r.payload));
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      return { ok: false, message: `${label}견적서 생성 실패: ${data.error || response.status}` };
+    }
+    const saved = response.headers.get("X-NOIDB-Drive-Saved") === "true";
+    const fileName = decodeURIComponent(response.headers.get("X-NOIDB-Drive-File-Name") || "");
+    if (!saved || !/\.xlsx$/i.test(fileName)) {
+      const warn = response.headers.get("X-NOIDB-Drive-Save-Warning");
+      return { ok: false, message: `${label}견적서를 드라이브에 엑셀 1개로 저장하지 못했습니다.${warn ? ` ${decodeURIComponent(warn)}` : ""}` };
+    }
+    if (!(await waitForQuoteFile(o.root, o.category, fileName, o.progress))) {
+      return { ok: false, message: `${label}견적서(${fileName})가 90초 안에 G: 드라이브에 내려오지 않았습니다. 잠시 뒤 다시 눌러 주세요.` };
+    }
+    const files = [`${o.category}\\${fileName}`, ...labels, ...images];
+    if (files.length > 5000) return { ok: false, message: `${label}파일이 ${files.length}개라 한 번에 올리기엔 너무 많습니다(5,000개 한도).` };
+    // 3) 확장에 맡긴다(쿠팡 새 창 → 견적서·이미지·라벨 → 체크 → 파일 검증하기).
+    o.progress(`${label}쿠팡에 자동 입력 시작 · 모델 ${chunk.length}개 · 이미지 ${images.length.toLocaleString()}장 · 라벨 ${labels.length}장`);
+    const result = await o.sendToExtension({ folder: o.base.replace(/[\\/]+$/, ""), model: `${o.category}_묶음`, files, bundle: true });
+    if (result.status === "done" && /검증 접수 확인됨/.test(result.message)) {
+      markSent(sigOf(chunk));
+      done.push(`${label || ""}${result.message}`);
+      continue;
+    }
+    return { ok: false, message: `${label}${result.message}${done.length ? ` (앞선 ${done.length}개 묶음은 제출 완료)` : ""}` };
+  }
+  return { ok: true, message: `${o.gender} ${o.category} 묶음 ${chunks.length}개를 쿠팡에 제출했습니다. ${done[done.length - 1] || ""}` };
+}

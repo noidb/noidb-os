@@ -315,7 +315,7 @@
     target.files = dt.files;
     target.dispatchEvent(new Event("input", { bubbles: true }));
     target.dispatchEvent(new Event("change", { bubbles: true }));
-    return { ok: true, count: dt.files.length, kb: Math.round(bytes / 1024) };
+    return { ok: true, count: dt.files.length, kb: Math.round(bytes / 1024), multiple: target.multiple, accepted: target.files.length };
   }
   // 1.4.17: 칸을 비운 뒤 같은 메모리 복사본을 칸에 다시 넣는다(쿠팡이 첫 견적서를 무시해도 지우고 다시 넣으면 받아들였음).
   function putCopy(index) {

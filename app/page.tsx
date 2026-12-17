@@ -26,6 +26,7 @@ import { buildSkuRows, costWithVat, missingColorCodeMessage, missingColorCodes, 
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
+import { runBundleRegistration } from "@/lib/supplier/bundle-register";
 import { backupModelFiles, diffModelFiles, DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, recordedOutsideFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
 import { buildProductDbZip } from "@/lib/product-db/zip";
@@ -840,6 +841,8 @@ export default function Home() {
   const [dbFolderName, setDbFolderName] = useState("");
   const [folderPathMessage, setFolderPathMessage] = useState("");
   const [autoRegisterMessage, setAutoRegisterMessage] = useState("");
+  /** 2026-12-17 묶음 자동 입력이 확장의 마지막 상태(done/error)를 기다리는 중이면 그 요청 번호와 결과 전달 함수 */
+  const bundleWaitRef = useRef<{ requestId: string; resolve: (r: { status: string; message: string }) => void } | null>(null);
   const [dbStatus, setDbStatus] = useState("");
   const [dbSavedFiles, setDbSavedFiles] = useState<string[]>([]);
   const [registrationUploadReady, setRegistrationUploadReadyState] = useState<{ model: string; files: string[] } | null>(null);
@@ -856,6 +859,18 @@ export default function Home() {
     const onRegisterStatus = (event: MessageEvent) => {
       if (event.source !== window || event.origin !== window.location.origin || event.data?.type !== "NOIDB_REGISTER_STATUS") return;
       const lines = Array.isArray(event.data.lines) ? ` · ${event.data.lines.join(" / ")}` : "";
+      const waiter = bundleWaitRef.current;
+      if (waiter && event.data.requestId === waiter.requestId) {
+        let text = `${event.data.status === "error" ? "오류: " : ""}${String(event.data.message || "")}`;
+        if (event.data.status === "error" && /could not be found|NotFoundError/i.test(lines)) {
+          try { localStorage.removeItem(PRODUCT_DB_PATH_KEY); } catch { /* 무시 */ }
+          text += " (PC에서 파일을 찾지 못해 저장된 상품등록자동저장 경로를 지웠습니다. 모델 칸의 '폴더 경로 복사'로 다시 입력해 주세요.)";
+        }
+        setExportArea("quote");
+        setExportMessage(event.data.status === "error" ? text : text + lines);
+        if (event.data.status === "done" || event.data.status === "error") { bundleWaitRef.current = null; waiter.resolve({ status: event.data.status, message: text + (event.data.status === "error" ? lines : "") }); }
+        return;
+      }
       setAutoRegisterMessage(`${event.data.status === "error" ? "오류: " : ""}${String(event.data.message || "")}${lines}`);
       // 확장이 PC에서 파일을 못 찾았으면 저장된 상품등록자동저장 폴더 경로가 틀린 것이므로 지워서, 다음 '폴더 경로 복사' 때 다시 입력받는다.
       if (/could not be found|NotFoundError/i.test(lines)) {
@@ -2187,6 +2202,45 @@ export default function Home() {
     } catch (error) {
       setExportMessage(`오류: ${error instanceof Error ? error.message : "묶음 견적서 생성 실패"}`);
     } finally {
+      setQuoteQueueBusy("");
+    }
+  };
+
+  /** 2026-12-17 묶음 견적서로 쿠팡 대량등록 자동 입력: 묶음에 든 모든 모델의 이미지·라벨을 올리고 '파일 검증하기'까지 확장이 진행한다. */
+  const autoRegisterGroup = async (group: { key: string; gender: string; category: string; models: number; skuCount: number; records: QuoteQueueRecord[] }) => {
+    setExportArea("quote");
+    if (!dbHandle) return setExportMessage("먼저 상품등록자동저장 폴더를 선택해주세요.");
+    let base = "";
+    try { base = localStorage.getItem(PRODUCT_DB_PATH_KEY) || ""; } catch { /* 아래에서 안내 */ }
+    if (!base) return setExportMessage("먼저 모델 화면의 '폴더 경로 복사'를 한 번 눌러 상품등록자동저장 폴더 경로(예: G:\\내 드라이브\\전체제품사진\\상품등록자동저장)를 입력해 주세요(한 번만).");
+    if (!window.confirm(`${group.gender} ${group.category} 묶음(${group.models.toLocaleString()}모델 · ${group.skuCount.toLocaleString()} SKU행)을 쿠팡 대량등록에 자동으로 올립니다.\n마지막에 '파일 검증하기'까지 눌러, 검증이 끝나면 실제 등록이 진행됩니다.\n계속할까요?`)) return;
+    setQuoteQueueBusy(group.key);
+    try {
+      if (!(await ensureReadWritePermission(dbHandle))) throw new Error("상품등록자동저장 폴더 권한이 필요합니다.");
+      const root = await resolveProductDbRoot(dbHandle);
+      setExportMessage(`${group.gender} ${group.category} 최신 대기목록을 확인하고 있습니다...`);
+      const queueResponse = await fetch(`/api/google-sheet?action=quoteQueueList&t=${Date.now()}`, { cache: "no-store" });
+      const queueData = await queueResponse.json();
+      if (!queueResponse.ok || queueData.error) throw new Error(queueData.error || "최신 견적서 대기목록 조회 실패");
+      const latest: QuoteQueueRecord[] = (Array.isArray(queueData.records) ? queueData.records : []).filter((record: QuoteQueueRecord) => record.gender === group.gender && record.category === group.category);
+      if (!latest.length) throw new Error("이 카테고리의 견적서 대기목록이 비어 있습니다.");
+      const result = await runBundleRegistration({
+        gender: group.gender, category: group.category, base, root,
+        records: latest.map(record => ({ model: record.model, skuCount: Number(record.skuCount || 0), payload: record.payload })),
+        makeQuote: payloads => requestQuote({ payloads, saveToDrive: true }),
+        progress: message => setExportMessage(message),
+        sendToExtension: request => new Promise(resolve => {
+          const requestId = `reg_${Date.now()}`;
+          const timer = window.setTimeout(() => { if (bundleWaitRef.current?.requestId === requestId) { bundleWaitRef.current = null; resolve({ status: "error", message: "40분 안에 끝나지 않아 기다리기를 멈췄습니다. 쿠팡 창 상태를 확인해 주세요." }); } }, 40 * 60 * 1000);
+          bundleWaitRef.current = { requestId, resolve: r => { window.clearTimeout(timer); resolve(r); } };
+          window.postMessage({ type: "NOIDB_REGISTER_REQUEST", requestId, ...request }, window.location.origin);
+        }),
+      });
+      setExportMessage(`${result.ok ? "" : "오류: "}${result.message}`);
+    } catch (error) {
+      setExportMessage(`오류: ${error instanceof Error ? error.message : "묶음 자동 입력 실패"}`);
+    } finally {
+      bundleWaitRef.current = null;
       setQuoteQueueBusy("");
     }
   };
@@ -5285,6 +5339,7 @@ export default function Home() {
                 </div>
                 <div className="quoteGroupActions">
                   <button type="button" disabled={Boolean(quoteQueueBusy)} onClick={() => void downloadQuoteGroup(group)}>묶음 견적서 다운로드</button>
+                  <button type="button" className="secondaryButton" disabled={Boolean(quoteQueueBusy)} title="쿠팡 대량등록에 견적서·이미지·라벨을 자동으로 올리고 '파일 검증하기'까지 누릅니다." onClick={() => void autoRegisterGroup(group)}>쿠팡에 자동 입력</button>
                   <button type="button" className="secondaryButton" onClick={() => void openQuoteCategoryFolder(group)}>폴더 바로가기</button>
                   <button type="button" className="dangerTextButton" disabled={Boolean(quoteQueueBusy)} onClick={() => void clearQuoteGroup(group)}>목록 비우기</button>
                 </div>

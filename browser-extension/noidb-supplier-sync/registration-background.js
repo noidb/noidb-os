@@ -4,20 +4,30 @@ const REG_URL = "https://supplier.coupang.com/qvt/registration";
 const REG_ALLOWED_ORIGINS = ["https://noidb-os.vercel.app", "http://localhost:3000"];
 const regSleep = ms => new Promise(r => setTimeout(r, ms));
 
+// 1.5.0: 묶음(bundle) 요청은 files가 folder 기준 상대 경로(예: 귀걸이\\견적서_….xlsx, 귀걸이\\wg00123\\x.jpg)다. 분류는 파일 이름(마지막 부분)으로 한다.
+const regBase = f => String(f).split("\\").pop();
 function regClassify(files) {
-  const quote = files.filter(f => /^견적서_.+\.xlsx$/i.test(f));
-  const label = files.filter(f => /^라벨_.+\.(jpe?g|png)$/i.test(f));
-  const images = files.filter(f => /\.(jpe?g|png)$/i.test(f) && !/^라벨_/.test(f));
+  const quote = files.filter(f => /^견적서_.+\.xlsx$/i.test(regBase(f)));
+  const label = files.filter(f => /^라벨_.+\.(jpe?g|png)$/i.test(regBase(f)));
+  const images = files.filter(f => /\.(jpe?g|png)$/i.test(regBase(f)) && !/^라벨_/.test(regBase(f)));
   return { quote, label, images };
+}
+// 이름이 수백 개일 때는 처음·가운데·끝 몇 개만 화면에 보이는지 확인한다.
+function regSampleNames(list) {
+  const names = list.map(regBase);
+  if (names.length <= 12) return names;
+  const pick = [0, 1, 2, Math.floor(names.length / 2), names.length - 3, names.length - 2, names.length - 1];
+  return [...new Set(pick.map(i => names[i]))];
 }
 function regValidate(m) {
   if (!m || typeof m.requestId !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(m.requestId)) return "요청 번호가 올바르지 않습니다.";
   if (typeof m.folder !== "string" || !/^[A-Za-z]:\\/.test(m.folder) || m.folder.includes("..")) return "상품 폴더 경로가 올바르지 않습니다.";
-  if (!Array.isArray(m.files) || m.files.length < 3 || m.files.length > 300) return "파일 목록이 올바르지 않습니다.";
-  if (m.files.some(f => typeof f !== "string" || /[\\/]|\.\./.test(f))) return "파일 이름이 올바르지 않습니다.";
+  const bundle = m.bundle === true;
+  if (!Array.isArray(m.files) || m.files.length < 3 || m.files.length > (bundle ? 5000 : 300)) return "파일 목록이 올바르지 않습니다.";
+  if (m.files.some(f => typeof f !== "string" || f.length > 300 || /[\/:]|\.\./.test(f) || (!bundle && f.includes("\\")) || f.split("\\").length > 3)) return "파일 이름이 올바르지 않습니다.";
   const c = regClassify(m.files);
   if (c.quote.length !== 1) return `견적서 엑셀이 정확히 1개여야 합니다(현재 ${c.quote.length}개).`;
-  if (c.label.length !== 1) return `라벨 파일이 정확히 1개여야 합니다(현재 ${c.label.length}개).`;
+  if (bundle ? c.label.length < 1 : c.label.length !== 1) return `라벨 파일이 ${bundle ? "1개 이상" : "정확히 1개"}여야 합니다(현재 ${c.label.length}개).`;
   if (c.images.length < 1) return "올릴 이미지가 없습니다.";
   return "";
 }
@@ -122,13 +132,19 @@ function regDialogWatcher(tabId, log) {
 // 1.4.12 (2026-12-09 사용자 결정): 쿠팡은 확장이 놓은 첫 견적서와 확장이 누른 '파일 검증하기'를 받아들이지 않았다.
 // 그래서 견적서 끌어놓기와 '파일 검증하기'(검증이 끝나면 실제 등록까지 진행됨)는 사용자가 직접 하고,
 // 확장은 그 사이의 이미지·라벨 업로드와 해당없음·예·동의 체크를 모두 채운다.
+let regActive = 0; // 진행 중인 자동 입력 수(자동 새로고침이 작업 중에 끼어들지 않게)
 async function regRun(request, requesterTabId) {
+  regActive += 1;
+  try { await regRunInner(request, requesterTabId); } finally { regActive -= 1; }
+}
+async function regRunInner(request, requesterTabId) {
   const { requestId } = request;
   const log = [];
   const say = (status, message, lines = log) => regStatus(requesterTabId, requestId, status, message, lines);
   const c = regClassify(request.files);
   const folder = request.folder.replace(/[\\/]+$/, "");
   const join = name => `${folder}\\${name}`;
+  const bundle = request.bundle === true;
   let tabId = null, attached = false;
   const guide = text => regAsk(tabId, { type: "NOIDB_REG_GUIDE", text }, 3);
   try {
@@ -168,7 +184,7 @@ async function regRun(request, requesterTabId) {
           }
           // 1.4.17: 그래도 안 되면 칸을 비우고(⊗) 2초 쉰 뒤 같은 복사본을 다시 넣는다. 최대 2번, 매번 20초 기다림.
           for (let round = 1; !already && round <= 2; round++) {
-            const cl = await regAsk(tabId, { type: "NOIDB_REG_CLEAR_QUOTE_SLOT", index: qIndex, name: c.quote[0] }, 3);
+            const cl = await regAsk(tabId, { type: "NOIDB_REG_CLEAR_QUOTE_SLOT", index: qIndex, name: regBase(c.quote[0]) }, 3);
             await regSleep(2000);
             await regFocus(tabId);
             const fresh = await regAsk(tabId, { type: "NOIDB_REG_MAP" }, 3);
@@ -179,7 +195,7 @@ async function regRun(request, requesterTabId) {
           }
           if (already) log.push("견적서 자동 성공(카테고리별 공문·서류 항목 생김)");
           else {
-            const cl = await regAsk(tabId, { type: "NOIDB_REG_CLEAR_QUOTE_SLOT", index: qIndex, name: c.quote[0] }, 3);
+            const cl = await regAsk(tabId, { type: "NOIDB_REG_CLEAR_QUOTE_SLOT", index: qIndex, name: regBase(c.quote[0]) }, 3);
             log.push(`견적서 자동 실패 → 칸 비우기: ${cl?.how || regNoAnswer()}`);
             await regSleep(1000);
           }
@@ -187,7 +203,7 @@ async function regRun(request, requesterTabId) {
       }
     }
     if (!already) {
-      const ask = `쿠팡 새 창의 01 견적서 칸에 '${c.quote[0]}' 파일을 직접 끌어다 놓아 주세요. 파일 위치: ${folder}`;
+      const ask = `쿠팡 새 창의 01 견적서 칸에 '${regBase(c.quote[0])}' 파일을 직접 끌어다 놓아 주세요. 파일 위치: ${folder}${bundle ? "\\" + c.quote[0].split("\\").slice(0, -1).join("\\") : ""}`;
       await regFocus(tabId);
       await guide(`① ${ask}\n올리면 나머지(이미지·라벨·체크)는 자동으로 채웁니다.`);
       const shown = (await regWaitChunks(tabId, { type: "NOIDB_REG_QUOTE_ITEMS" }, 600000, sec => say("working", `${ask} (기다린 시간 ${sec}초 / 최대 10분)`)))?.shown;
@@ -196,7 +212,7 @@ async function regRun(request, requesterTabId) {
     }
     await guide("자동 입력 중입니다. 끝날 때까지 화면을 건드리지 말아 주세요.");
     // 2) 이미지·라벨
-    for (const [key, name, list] of [["image", "상품 이미지", c.images], ["label", "라벨", [c.label[0]]]]) {
+    for (const [key, name, list] of [["image", "상품 이미지", c.images], ["label", "라벨", bundle ? c.label : [c.label[0]]]]) {
       await say("working", `${name} ${list.length}개 올리는 중...`);
       const fresh = await regAsk(tabId, { type: "NOIDB_REG_MAP" }, 3);
       const index = fresh?.ok ? fresh.indexes[key] : map.indexes[key];
@@ -206,15 +222,16 @@ async function regRun(request, requesterTabId) {
       if (!scratch?.ok) throw new Error("임시 업로드 칸을 만들지 못했습니다.");
       await regSetFiles(tabId, -1, list.map(join));
       const copied = await regAsk(tabId, { type: "NOIDB_REG_COPY_FILES", index }, 3);
+      if (copied?.ok && list.length > 1 && copied.multiple === false) { await guide(""); await say("error", `쿠팡 '${name}' 칸은 한 번에 1개만 받는 칸으로 보입니다(${list.length}개를 넣었더니 ${copied.accepted}개만 들어감). 이 상태 문구를 알려 주세요.`, [...log, `${name}: 칸 multiple=false`]); return; }
       log.push(`${name}: ${copied?.ok ? `메모리 복사본 ${copied.count}개(${copied.kb}KB)로 넣음${copied.how ? `, ${copied.how}` : ""}` : `복사 실패(${copied?.error || "응답 없음"})`}`);
       if (!copied?.ok) { await guide(""); await say("error", `${name}를 자동으로 넣지 못했습니다. 쿠팡 창에서 ${name}를 직접 올린 뒤 '쿠팡에 자동 입력'을 다시 눌러 주세요.`); return; }
       await regSleep(1500);
-      let idle = await regWaitChunks(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: list, strict: true }, 15000);
+      let idle = await regWaitChunks(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: regSampleNames(list), strict: !bundle }, bundle ? 60000 : 15000);
       if (!idle?.ok) {
         // 칸에 넣는 방식이 안 먹으면 같은 복사본을 끌어놓기로 한 번 더 넣는다.
         const dropped = await regAsk(tabId, { type: "NOIDB_REG_DROP_COPY", index }, 3);
         log.push(`${name}: 화면에 안 보여 끌어놓기로 다시 넣음(${dropped?.ok ? "됨" : dropped?.error || "응답 없음"})`);
-        idle = await regWaitChunks(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: list, strict: true }, 105000, sec => say("working", `${name} 쿠팡 처리 기다리는 중... ${sec}초`));
+        idle = await regWaitChunks(tabId, { type: "NOIDB_REG_WAIT_IDLE", names: regSampleNames(list), strict: !bundle }, bundle ? 240000 : 105000, sec => say("working", `${name} 쿠팡 처리 기다리는 중... ${sec}초`));
       }
       if (!idle?.ok) {
         log.push(`${name}: 2분 기다려도 처리 안 끝남${idle?.missing?.length ? ` / 화면에 안 보이는 파일: ${idle.missing.slice(0, 5).join(", ")}` : ""}`);
@@ -267,7 +284,7 @@ async function regRun(request, requesterTabId) {
     attached = false;
     await guide("");
     await say("working", "쿠팡 '검증 진행상태' 목록에서 접수됐는지 확인하는 중(최대 40초)...");
-    const check = await regAsk(tabId, { type: "NOIDB_REG_VERIFY", quoteName: c.quote[0], since }, 3);
+    const check = await regAsk(tabId, { type: "NOIDB_REG_VERIFY", quoteName: regBase(c.quote[0]), since }, 3);
     log.push(...(check?.lines || []));
     if (check?.found) await say("done", `검증 접수 확인됨: ${check.row}. 검증이 끝나면 자동으로 등록됩니다. 결과는 쿠팡 '검증 진행상태'에서 확인하세요.`);
     else await say("error", "'파일 검증하기'를 눌렀지만 쿠팡 '검증 진행상태' 목록에 이번 견적서가 안 보입니다. 쿠팡 화면의 빨간 안내 문구를 확인하고 이 상태 문구를 알려 주세요.");
