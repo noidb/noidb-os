@@ -1,5 +1,5 @@
 "use strict";
-importScripts("weekly-core.js", "registration-background.js", "daily-auto-background.js");
+importScripts("weekly-core.js", "registration-background.js", "daily-auto-background.js", "opportunity-background.js");
 const weeklyCore = globalThis.NOIDBWeeklyCore;
 // 1.5.0 자동 새로고침: 확장 폴더의 manifest.json 버전이 지금 실행 중인 버전과 다르면(새 파일로 교체됨) 스스로 다시 불러온다.
 // 쿠팡 자동 입력이 진행 중일 때는 끝난 뒤에 한다. 1분마다·크롬 시작 때·사이트에서 요청할 때 확인한다.

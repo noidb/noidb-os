@@ -399,6 +399,11 @@ export default function WmsWorkCenterPage() {
           <p>입고결과를 가져온 뒤 미납분 재발주요청과 쿠폰·광고를 처리합니다.</p>
           <Link className={styles.taskButtonBeige} href="/wms/vendor-orders?tab=results">입고결과 처리{counts?.results ? <span className={styles.countBadge}>{counts.results}건</span> : null}</Link>
         </section>
+        <section className={`${styles.task} ${styles.taskClay}`}>
+          <h2>쿠폰 자동 분류</h2>
+          <p>쿠팡 상품 기회 탐색을 읽어 잘 팔리는 상품과 재고 많고 안 나가는 상품을 나누고 쿠폰 파일을 만듭니다.</p>
+          <Link className={styles.taskButtonBeige} href="/wms/marketing/opportunity">쿠폰 자동 분류</Link>
+        </section>
         <section className={`${styles.task} ${styles.taskSage}`}>
           <h2>제품 검색·수정</h2>
           <p>SKU·상품명·모델명으로 찾고, 사진 등 정보를 바로 고쳐 구글시트에 저장합니다.</p>
