@@ -98,7 +98,7 @@ export default function OutboundWorkCenter() {
     </div>
     <details className={styles.section}><summary>예정 작업 · 입고예정 물량</summary><UpcomingInboundSummary /></details>
     <details className={styles.section}><summary>완료·보관 {overview ? `(${filed.length})` : ""}</summary><p className={styles.muted}>출고완료한 작업과 보관한 작업입니다. 필요할 때 재출력하거나 작업 중으로 복원할 수 있습니다.</p><div className={styles.workGrid}>{filed.map(renderWork)}</div></details>
-    <footer className={styles.footer}><a href="/wms/output-history">생성파일 이력</a><a href="/wms/settings/folder-connections">파일폴더 연결 상태</a><a href="/wms/work-center?view=classic">기존 화면 보기</a></footer>
+    <footer className={styles.footer}><a href="/wms/output-history">생성파일 이력</a><a href="/wms/problem-reports">신고함</a><a href="/wms/settings/folder-connections">파일폴더 연결 상태</a><a href="/wms/work-center?view=classic">기존 화면 보기</a></footer>
     {change && <div className={styles.overlay}><section role="dialog" aria-modal="true" aria-labelledby="work-state-title" className={styles.dialog}>
       <h2 id="work-state-title">{statusLabel(change.status)} 확인</h2><p>{change.work.title}</p><p>발주 {change.work.purchaseOrderCount}건 · SKU {change.work.skuCount}개</p><p>변경: {change.work.state?.status === "archived" ? "보관" : change.work.completedAt ? "출고완료" : "작업 중"} → {statusLabel(change.status)}</p>{change.status === "completed" ? <p>이 작업의 모든 택배를 실제로 인계했다면 출고완료해 주세요. 오늘 할 일에서 사라지고 완료·보관에서 다시 볼 수 있습니다.</p> : <p>작업 목록의 표시 상태를 변경합니다.</p>}<p className={styles.muted}>기존 서류·수량·운송장과 작업 이력은 보존됩니다.</p>
       {change.status === "archived" && <p className={styles.warning}>미처리 작업도 보관 목록으로 이동합니다. 작업 데이터는 삭제하지 않습니다.</p>}

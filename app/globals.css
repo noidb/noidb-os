@@ -1042,3 +1042,27 @@ html,body{overflow-x:clip}
 .analysisPhotoFrame.active{cursor:grab;outline-color:#60766a}
 .photoCard .analysisPhotoFrame img{border-radius:0;transform-origin:center;user-select:none}
 .analysisPhotoHint{position:absolute;right:6px;bottom:6px;background:rgba(37,37,37,.72);color:#fff;font-size:11px;font-weight:700;padding:3px 7px;border-radius:999px;pointer-events:none}
+/* 2026-12-18 전 화면 공통 '문제 신고' 버튼(왼쪽 아래)·신고 창 — app/ProblemReportButton.tsx */
+.problemReportButton{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));z-index:94;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid #e5c9c0;background:#fff7f4;color:#9a3d2b;font-size:12px;font-weight:800;box-shadow:0 3px 12px rgba(37,37,37,.14);cursor:pointer;opacity:.85}
+.problemReportButton:hover{opacity:1}
+.problemReportButton:disabled{opacity:.6;cursor:wait}
+.problemReportOverlay{position:fixed;inset:0;z-index:2000;background:rgba(37,37,37,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.problemReportDialog{width:min(560px,100%);max-height:calc(100vh - 32px);overflow:auto;background:#fff;border-radius:14px;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:10px}
+.problemReportDialog h2{margin:0;font-size:17px}
+.problemReportMeta{margin:0;font-size:12px;color:#7a7068;word-break:break-all}
+.problemReportShot{width:100%;max-height:300px;object-fit:contain;border:1px solid #e5dace;border-radius:8px;background:#f7f3ee}
+.problemReportWarn{margin:0;padding:8px 10px;border-radius:8px;background:#fff4e5;color:#8a5a00;font-size:12px}
+.problemReportErrors{font-size:12px;color:#4a4440}
+.problemReportErrors summary{cursor:pointer;font-weight:700}
+.problemReportErrors ul{margin:6px 0 0;padding-left:16px;max-height:160px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+.problemReportErrors li{margin-bottom:6px}
+.problemReportNote{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700}
+.problemReportNote input{min-height:38px;padding:0 10px;border:1px solid #d9cfc4;border-radius:8px;font-size:14px}
+.problemReportActions{display:flex;align-items:center;gap:8px}
+.problemReportActions span{flex:1}
+.problemReportActions a{font-size:12px;color:#6b5e52}
+.problemReportActions button{min-height:38px;padding:0 16px;border-radius:8px;font-weight:800;cursor:pointer}
+.problemReportCancel{border:1px solid #d9cfc4;background:#fff}
+.problemReportSend{border:0;background:#9a3d2b;color:#fff}
+.problemReportToast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);z-index:2001;max-width:min(520px,92vw);padding:10px 16px;border-radius:10px;background:#252525;color:#fff;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.25)}
+@media(max-width:600px){.problemReportButton{min-height:30px;padding:0 10px;font-size:11px}}

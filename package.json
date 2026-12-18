@@ -19,6 +19,7 @@
     "@vercel/blob": "^2.8.0",
     "bwip-js": "^4.5.1",
     "exceljs": "^4.4.0",
+    "html-to-image": "^1.11.13",
     "jszip": "^3.10.1",
     "next": "14.2.31",
     "pdf-lib": "^1.17.1",
