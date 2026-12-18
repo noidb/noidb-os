@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NOID-B 서플라이허브 연결",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "쿠팡 Supplier Hub의 주간 입고와 WIMS 전체 결과를 검증해 NOID-B로 전달합니다.",
   "permissions": ["storage", "debugger", "alarms"],
   "host_permissions": ["https://supplier.coupang.com/*", "https://advertising.coupang.com/*"],
@@ -14,7 +14,7 @@
     },
     {
       "matches": ["https://supplier.coupang.com/*"],
-      "js": ["weekly-core.js", "supplier-weekly-receipts.js", "daily-shipment-click.js", "daily-supply-status.js"],
+      "js": ["weekly-core.js", "supplier-weekly-receipts.js", "daily-shipment-click.js", "daily-supply-status.js", "daily-orders.js"],
       "run_at": "document_idle"
     },
     {
