@@ -8,7 +8,7 @@ import { wmsColors, wmsGhostButton, wmsPrimaryButton, wmsSecondaryButton } from 
 const UNDO_SECONDS = 5;
 type Phase = "idle" | "undo" | "saving" | "done" | "error";
 
-type PartialInput = { receivedQuantity: number; remainder: "reorder" | "wait" };
+type PartialInput = { receivedQuantity: number; remainder: "close" | "wait" };
 async function sendComplete(line: VendorOrderDraftLine, stock: boolean, partial?: PartialInput): Promise<VendorOrderDraftLine> {
   const r = await fetch("/api/wms/simple-receiving", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "complete", lineId: line.id, isStockReplenishment: stock, expectedUpdatedAt: line.updatedAt, expectedQuantity: line.shortageQuantity, confirmed: true, ...(partial ? { partial } : {}) }) });
   const d = await r.json().catch(() => ({}));
@@ -23,7 +23,8 @@ export default function CompleteReceivingButton({ line, onSaved, stockOnly = fal
   const queued = useRef<VendorOrderDraftLine | null>(null);
   const onSavedRef = useRef(onSaved); onSavedRef.current = onSaved;
   const pendingRef = useRef(onPendingChange); pendingRef.current = onPendingChange;
-  // 2026-12-18 '수량 수정': 주문보다 적게 온 수량을 입력하고 남은 수량 처리(재발주 대기로 / 카드 남기기)를 그때그때 고른다.
+  // 2026-12-18 '수량 수정': 이번에 받은 수량을 입력하고 남은 수량 처리를 그때그때 고른다.
+  // 카드 남기기 = 받은 만큼 빼고 남은 수량으로 카드 유지(거래처가 나머지 보내줄 때), 카드 삭제 = 그게 다(더 안 옴, 재발주 대기에도 안 넣음).
   const [editing, setEditing] = useState(false), [qtyText, setQtyText] = useState(""), [partialBusy, setPartialBusy] = useState(false), [partialError, setPartialError] = useState(""), [partialNote, setPartialNote] = useState("");
   const pending = phase === "undo" || phase === "saving" || partialBusy;
   // The dialog opens instantly from the line already on screen; the server re-checks it on save.
@@ -69,19 +70,21 @@ export default function CompleteReceivingButton({ line, onSaved, stockOnly = fal
 
   function openEditor() {
     if (pending) return;
-    setPartialError(""); setPartialNote(""); setQtyText(beforeQuantity > 0 ? String(beforeQuantity) : ""); setEditing(true);
+    setPartialError(""); setPartialNote(""); setQtyText(""); setEditing(true);
   }
+  // 입력칸은 '이번에 받은 수량'. 서버에는 지금까지 받은 수량(누적)으로 보낸다.
+  const remainingBefore = Math.max(0, quantity - beforeQuantity);
   const typedQuantity = qtyText.trim() === "" ? NaN : Number(qtyText);
   const typedValid = Number.isSafeInteger(typedQuantity) && typedQuantity >= 0;
-  const leftQuantity = typedValid ? Math.max(0, quantity - typedQuantity) : 0;
+  const leftQuantity = typedValid ? Math.max(0, remainingBefore - typedQuantity) : 0;
   async function savePartial(remainder: PartialInput["remainder"]) {
     if (partialBusy || !typedValid) return;
-    if (typedQuantity > quantity) { setPartialError(`주문수량 ${quantity}개보다 많이 입력했습니다. 더 많이 왔다면 '입고완료'를 눌러 주세요.`); return; }
+    if (typedQuantity > remainingBefore) { setPartialError(`남은 수량 ${remainingBefore}개보다 많이 입력했습니다. 다 왔다면 '입고완료'를 눌러 주세요.`); return; }
     setPartialBusy(true); setPartialError("");
     try {
-      const saved = await sendComplete(line, true, { receivedQuantity: typedQuantity, remainder });
+      const saved = await sendComplete(line, true, { receivedQuantity: beforeQuantity + typedQuantity, remainder });
       setEditing(false);
-      setPartialNote(remainder === "reorder" ? `받은 ${typedQuantity}개 저장 · 남은 ${quantity - typedQuantity}개는 '이전 발주 미입고 재발주 대기'로 넘겼습니다.` : `받은 ${typedQuantity}개 저장 · 남은 ${quantity - typedQuantity}개는 카드에 남겨 기다립니다.`);
+      setPartialNote(remainder === "close" ? `이번에 받은 ${typedQuantity}개를 저장하고 카드를 정리했습니다(남은 ${leftQuantity}개는 안 옴).` : `이번에 받은 ${typedQuantity}개를 저장했습니다. 카드는 남은 ${leftQuantity}개로 남겨 둡니다.`);
       onSavedRef.current(saved);
     } catch (e) { setPartialError(e instanceof Error ? e.message : "받은 수량 저장 실패"); }
     finally { setPartialBusy(false); }
@@ -103,22 +106,22 @@ export default function CompleteReceivingButton({ line, onSaved, stockOnly = fal
             <button type="button" onClick={startQuick} disabled={partialBusy} style={{ ...wmsPrimaryButton, ...base, flex: 1, height: "auto" }}>{phase === "error" ? "입고완료 다시 시도" : "입고완료"}</button>
             <button type="button" onClick={openEditor} disabled={partialBusy} style={{ ...wmsGhostButton, minHeight: 30, padding: "0 6px", fontSize: 12, width: "100%" }}>수량 수정</button>
           </div>}
-      {waitingQuantity > 0 && !editing && <p style={{ gridColumn: "1 / -1", margin: 0, fontSize: 12, fontWeight: 700, color: wmsColors.warn }}>받은 수량 {beforeQuantity}/{quantity}개 · 남은 {waitingQuantity}개 기다리는 중 (다 오면 &apos;입고완료&apos;, 또 일부만 오면 &apos;수량 수정&apos;)</p>}
+      {waitingQuantity > 0 && !editing && <p style={{ gridColumn: "1 / -1", margin: 0, fontSize: 14, fontWeight: 800, color: wmsColors.warn }}>남은 수량 {waitingQuantity}개 기다리는 중 <span style={{ fontSize: 12, fontWeight: 600, color: wmsColors.muted }}>(주문 {quantity}개 중 {beforeQuantity}개 받음 · 다 오면 &apos;입고완료&apos;, 또 일부만 오면 &apos;수량 수정&apos;)</span></p>}
       {partialNote && !editing && <p role="status" style={{ gridColumn: "1 / -1", margin: 0, fontSize: 12, color: wmsColors.muted }}>{partialNote}</p>}
       {editing && <div style={{ gridColumn: "1 / -1", border: `1px solid ${wmsColors.borderStrong}`, borderRadius: 10, padding: 10, display: "grid", gap: 8, background: "#fbf8f4" }}>
         <label style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, fontSize: 13, fontWeight: 700 }}>
-          주문 {quantity}개 중 지금까지 받은 수량
-          <input className="wms-input" type="number" inputMode="numeric" min={0} max={quantity} value={qtyText} disabled={partialBusy} autoFocus onChange={e => { setQtyText(e.target.value); setPartialError(""); }} style={{ width: 70, minHeight: 40, textAlign: "center", fontSize: 16, fontWeight: 800 }} />개
+          {beforeQuantity > 0 ? `남은 ${remainingBefore}개 중 이번에 받은 수량` : `주문 ${quantity}개 중 이번에 받은 수량`}
+          <input className="wms-input" type="number" inputMode="numeric" min={0} max={remainingBefore} value={qtyText} disabled={partialBusy} autoFocus onChange={e => { setQtyText(e.target.value); setPartialError(""); }} style={{ width: 70, minHeight: 40, textAlign: "center", fontSize: 16, fontWeight: 800 }} />개
         </label>
-        {typedValid && typedQuantity < quantity && <>
+        {typedValid && typedQuantity < remainingBefore && <>
           <p style={{ margin: 0, fontSize: 12, color: wmsColors.muted }}>남은 {leftQuantity}개는 어떻게 할까요?</p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
-            <button type="button" disabled={partialBusy} onClick={() => void savePartial("reorder")} style={{ ...wmsPrimaryButton, minHeight: 44, fontSize: 12 }}>{partialBusy ? "저장 중…" : `남은 ${leftQuantity}개 재발주 대기로`}</button>
-            <button type="button" disabled={partialBusy || typedQuantity <= 0} onClick={() => void savePartial("wait")} style={{ ...wmsSecondaryButton, minHeight: 44, fontSize: 12 }}>{partialBusy ? "저장 중…" : "카드 남기고 기다리기"}</button>
+            <button type="button" disabled={partialBusy || typedQuantity <= 0} onClick={() => void savePartial("wait")} style={{ ...wmsPrimaryButton, minHeight: 44, fontSize: 12 }}>{partialBusy ? "저장 중…" : `카드 남기기 (남은 ${leftQuantity}개)`}</button>
+            <button type="button" disabled={partialBusy} onClick={() => void savePartial("close")} style={{ ...wmsSecondaryButton, minHeight: 44, fontSize: 12 }}>{partialBusy ? "저장 중…" : "카드 삭제 (더 안 옴)"}</button>
           </div>
-          <p style={{ margin: 0, fontSize: 11, color: wmsColors.muted, lineHeight: 1.5 }}>재발주 대기로: 이 카드는 정리되고, 다음 발주서 작성 때 &apos;이전 발주 미입고 재발주 대기&apos;에서 &apos;초안에 추가&apos;로 다시 주문합니다. 기다리기: 받은 수량만 저장하고 카드는 남깁니다.</p>
+          <p style={{ margin: 0, fontSize: 11, color: wmsColors.muted, lineHeight: 1.5 }}>카드 남기기: 거래처가 나머지를 나중에 보내 줄 때. 카드에 남은 {leftQuantity}개가 표시되고, 오면 &apos;입고완료&apos;를 누르면 됩니다. 카드 삭제: 재고가 없어 그게 다일 때. 받은 수량만 기록하고 카드를 정리합니다.</p>
         </>}
-        {typedValid && typedQuantity >= quantity && <p style={{ margin: 0, fontSize: 12, color: wmsColors.muted }}>주문수량만큼 다 왔으면 위의 &apos;입고완료&apos;를 눌러 주세요.</p>}
+        {typedValid && typedQuantity >= remainingBefore && <p style={{ margin: 0, fontSize: 12, color: wmsColors.muted }}>남은 수량이 다 왔으면 위의 &apos;입고완료&apos;를 눌러 주세요.</p>}
         {partialError && <p role="alert" style={{ margin: 0, fontSize: 12, fontWeight: 700, color: wmsColors.warn }}>{partialError}</p>}
         <button type="button" disabled={partialBusy} onClick={() => setEditing(false)} style={{ ...wmsGhostButton, minHeight: 36, fontSize: 12 }}>닫기</button>
       </div>}

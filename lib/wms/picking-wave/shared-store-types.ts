@@ -93,7 +93,7 @@ export type PickingWaveStoreMutation =
   | { action: "saveSimpleReceiving"; before: VendorOrderDraftLine; input: { quantity: number; unitPrice: number; usedImmediately: boolean }; now: string }
   | { action: "completeVendorReceiving"; before: VendorOrderDraftLine; isStockReplenishment: boolean; now: string }
   // 빠른 입고완료(2026-10-21): 화면에 보이던 줄의 updatedAt·수량만 보내고, 저장소를 한 번만 읽어 그 안에서 확인한다.
-  | { action: "completeVendorReceivingById"; lineId: string; expectedUpdatedAt: string; expectedQuantity: number; isStockReplenishment: boolean; now: string; partial?: { receivedQuantity: number; remainder: "reorder" | "wait" } }
+  | { action: "completeVendorReceivingById"; lineId: string; expectedUpdatedAt: string; expectedQuantity: number; isStockReplenishment: boolean; now: string; partial?: { receivedQuantity: number; remainder: "close" | "wait" } }
   | { action: "transferSentVendorLine"; lineId: string; vendorName: string; operationId: string; expectedUpdatedAt: string; expectedQueueId: string; expectedTargetVersion: string; now: string }
   | { action: "resolveSentVendorLine"; lineId: string; expectedUpdatedAt: string; kind: "reorder" | "discontinue"; destinationId: string; now: string }
   | { action: "setSentVendorDelay"; lineId: string; expectedUpdatedAt: string; delayed: boolean; memo: string; now: string }
@@ -135,7 +135,7 @@ export type PickingWaveStoreMutation =
 
 
 // 2026-12-18 발주 카드 '수량 수정'(적게 온 수량). simple-vendor-receiving.ts의 같은 검사(서버 전용 모듈이라 여기 따로 둔다).
-const isPartialInput = (value: unknown) => { const v = value as { receivedQuantity?: unknown; remainder?: unknown } | null; return Boolean(v && Number.isSafeInteger(v.receivedQuantity) && Number(v.receivedQuantity) >= 0 && (v.remainder === "reorder" || v.remainder === "wait")); };
+const isPartialInput = (value: unknown) => { const v = value as { receivedQuantity?: unknown; remainder?: unknown } | null; return Boolean(v && Number.isSafeInteger(v.receivedQuantity) && Number(v.receivedQuantity) >= 0 && (v.remainder === "close" || v.remainder === "wait")); };
 export function emptyPickingWaveStoreSnapshot(): PickingWaveStoreSnapshot {
   return {
     schemaVersion: 1,

@@ -20,11 +20,11 @@ export function saveSimpleReceivingLine(current:VendorOrderDraftLine,before:Vend
 }
 
 /** 2026-12-18: 발주 카드 '수량 수정' — 주문보다 적게 온 경우 받은 수량(누적)과 남은 수량 처리 방법.
- *  reorder = 남은 수량을 '이전 발주 미입고 재발주 대기'로 넘기고 카드 정리, wait = 받은 수량만 저장하고 카드 남김. */
-export interface PartialReceivingInput {receivedQuantity:number;remainder:'reorder'|'wait'}
+ *  close = 남은 수량은 더 안 옴(카드 정리, 재발주 대기에도 안 넣음), wait = 받은 수량만 저장하고 카드 남김(남은 수량 기다림). */
+export interface PartialReceivingInput {receivedQuantity:number;remainder:'close'|'wait'}
 export function isPartialReceivingInput(value:unknown):value is PartialReceivingInput{
  const v=value as PartialReceivingInput|null;
- return Boolean(v&&Number.isSafeInteger(v.receivedQuantity)&&v.receivedQuantity>=0&&(v.remainder==='reorder'||v.remainder==='wait'));
+ return Boolean(v&&Number.isSafeInteger(v.receivedQuantity)&&v.receivedQuantity>=0&&(v.remainder==='close'||v.remainder==='wait'));
 }
 function partialFor(line:VendorOrderDraftLine,partial?:PartialReceivingInput){
  if(!partial||partial.receivedQuantity>=line.shortageQuantity)return undefined;
@@ -55,6 +55,6 @@ export function completeReceivingLine(current:VendorOrderDraftLine,before:Vendor
  const history=[...(receivingHistory||[]),{savedAt:now,record:backup}];
  const p=partialFor(current,partial);
  if(p?.remainder==='wait')return {...current,isStockReplenishment,receivedQuantity:p.receivedQuantity,receivingCompletedAt:undefined,receivingCompletionToken:requested.token,receivingShortfallQuantity:undefined,reorderPendingQuantity:0,reorderRequestedAt:undefined,updatedAt:now,receivingHistory:history};
- if(p){const left=current.shortageQuantity-p.receivedQuantity;return {...current,isStockReplenishment,receivedQuantity:p.receivedQuantity,receivingCompletedAt:now,receivingCompletionToken:requested.token,receivingShortfallQuantity:left,reorderPendingQuantity:left,reorderRequestedAt:now,updatedAt:now,receivingHistory:history};}
+ if(p){const left=current.shortageQuantity-p.receivedQuantity;return {...current,isStockReplenishment,receivedQuantity:p.receivedQuantity,receivingCompletedAt:now,receivingCompletionToken:requested.token,receivingShortfallQuantity:left,reorderPendingQuantity:0,reorderRequestedAt:undefined,updatedAt:now,receivingHistory:history};}
  return {...current,isStockReplenishment,receivedQuantity:current.shortageQuantity,receivingCompletedAt:now,receivingCompletionToken:requested.token,receivingShortfallQuantity:undefined,reorderPendingQuantity:0,reorderRequestedAt:undefined,updatedAt:now,receivingHistory:history};
 }
