@@ -21,7 +21,7 @@ import { createShipmentsInState, deleteShipmentFromState, renameShipmentInState,
 import type { Shipment } from "../shipment/types";
 import { summarizeOutboundWork, kstWorkDate } from "../work-center";
 import { repairConfirmedFileLinks } from "../po-confirm-file-link";
-import { saveSimpleReceivingLine, completeReceivingLine, assertReceivingRecordPreserved } from "../simple-vendor-receiving";
+import { saveSimpleReceivingLine, completeReceivingLine, assertReceivingRecordPreserved, receivingAlreadySaved } from "../simple-vendor-receiving";
 import { mergeStoredSupplierHubPurchaseOrders } from "../supplier-hub-active-orders";
 
 const BLOB_PATH = "noidb-wms/picking-waves/v1/store.json";
@@ -283,11 +283,10 @@ export function applyPickingWaveStoreMutation(current: PickingWaveStoreSnapshot,
     let before = lineBefore;
     if (mutation.action === "completeVendorReceiving") before = mutation.before;
     else {
-      const done = Boolean(lineBefore.receivingCompletedAt && lineBefore.receivedQuantity === lineBefore.shortageQuantity && Boolean(lineBefore.isStockReplenishment) === mutation.isStockReplenishment);
-      if (done) return current;
+      if (receivingAlreadySaved(lineBefore, mutation.isStockReplenishment, mutation.partial)) return current;
       if (lineBefore.updatedAt !== mutation.expectedUpdatedAt || lineBefore.shortageQuantity !== mutation.expectedQuantity) throw new Error("확인 후 발주 품목이 변경되었습니다. 입고완료 내용을 다시 확인해 주세요.");
     }
-    const saved = completeReceivingLine(lineBefore, before, mutation.isStockReplenishment, mutation.now);
+    const saved = completeReceivingLine(lineBefore, before, mutation.isStockReplenishment, mutation.now, mutation.action === "completeVendorReceivingById" ? mutation.partial : undefined);
     if (saved === lineBefore) return current;
     next.vendorOrderLines = next.vendorOrderLines.map(line => line.id === saved.id ? saved : line);
   } else if (mutation.action === "saveSimpleReceiving") {

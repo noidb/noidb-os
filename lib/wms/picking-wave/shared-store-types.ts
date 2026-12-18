@@ -93,7 +93,7 @@ export type PickingWaveStoreMutation =
   | { action: "saveSimpleReceiving"; before: VendorOrderDraftLine; input: { quantity: number; unitPrice: number; usedImmediately: boolean }; now: string }
   | { action: "completeVendorReceiving"; before: VendorOrderDraftLine; isStockReplenishment: boolean; now: string }
   // 빠른 입고완료(2026-10-21): 화면에 보이던 줄의 updatedAt·수량만 보내고, 저장소를 한 번만 읽어 그 안에서 확인한다.
-  | { action: "completeVendorReceivingById"; lineId: string; expectedUpdatedAt: string; expectedQuantity: number; isStockReplenishment: boolean; now: string }
+  | { action: "completeVendorReceivingById"; lineId: string; expectedUpdatedAt: string; expectedQuantity: number; isStockReplenishment: boolean; now: string; partial?: { receivedQuantity: number; remainder: "reorder" | "wait" } }
   | { action: "transferSentVendorLine"; lineId: string; vendorName: string; operationId: string; expectedUpdatedAt: string; expectedQueueId: string; expectedTargetVersion: string; now: string }
   | { action: "resolveSentVendorLine"; lineId: string; expectedUpdatedAt: string; kind: "reorder" | "discontinue"; destinationId: string; now: string }
   | { action: "setSentVendorDelay"; lineId: string; expectedUpdatedAt: string; delayed: boolean; memo: string; now: string }
@@ -134,6 +134,8 @@ export type PickingWaveStoreMutation =
   | { action: "deleteShipment"; shipmentId: string; deletedAt: string };
 
 
+// 2026-12-18 발주 카드 '수량 수정'(적게 온 수량). simple-vendor-receiving.ts의 같은 검사(서버 전용 모듈이라 여기 따로 둔다).
+const isPartialInput = (value: unknown) => { const v = value as { receivedQuantity?: unknown; remainder?: unknown } | null; return Boolean(v && Number.isSafeInteger(v.receivedQuantity) && Number(v.receivedQuantity) >= 0 && (v.remainder === "reorder" || v.remainder === "wait")); };
 export function emptyPickingWaveStoreSnapshot(): PickingWaveStoreSnapshot {
   return {
     schemaVersion: 1,
@@ -210,7 +212,7 @@ export function isPickingWaveStoreMutation(value: unknown): value is PickingWave
         && Array.isArray(lineIds) && lineIds.length <= 5000 && lineIds.every(lineId => typeof lineId === "string" && lineId.trim()) && new Set(lineIds).size === lineIds.length;
     });
   }
-  if (value.action === "completeVendorReceivingById") return ["lineId", "expectedUpdatedAt", "now"].every(key => hasText(value, key)) && Number.isSafeInteger(value.expectedQuantity) && typeof value.isStockReplenishment === "boolean" && Number.isFinite(Date.parse(String(value.now)));
+  if (value.action === "completeVendorReceivingById") return ["lineId", "expectedUpdatedAt", "now"].every(key => hasText(value, key)) && Number.isSafeInteger(value.expectedQuantity) && typeof value.isStockReplenishment === "boolean" && Number.isFinite(Date.parse(String(value.now))) && (value.partial === undefined || isPartialInput(value.partial));
   if (value.action === "completeVendorReceiving") return hasText(value.before, "id") && hasText(value.before, "updatedAt") && typeof value.isStockReplenishment === "boolean" && hasText(value, "now") && Number.isFinite(Date.parse(String(value.now)));
   if (value.action === "transferSentVendorLine") return ["lineId", "vendorName", "operationId", "expectedUpdatedAt", "expectedQueueId", "expectedTargetVersion", "now"].every(key => hasText(value, key)) && Number.isFinite(Date.parse(String(value.now)));
   if (value.action === "resolveSentVendorLine") return ["lineId", "expectedUpdatedAt", "destinationId", "now"].every(key => hasText(value, key)) && ["reorder", "discontinue"].includes(String(value.kind)) && Number.isFinite(Date.parse(String(value.now)));

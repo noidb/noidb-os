@@ -1223,8 +1223,10 @@ export default function VendorOrdersPage({ params, sharedSnapshot, historyView =
                       orderDate={entry.draft?.createdAt || line.createdAt || wave.createdAt}
                       compact={params.waveId.startsWith(VENDOR_QUEUE_PREFIX)}
                       onReceivingSaved={saved => {
+                        // 2026-12-18: 적게 와서 남은 수량을 재발주 대기로 넘기면 새로고침 없이 '이전 발주 미입고 재발주 대기'에 바로 보이게 한다.
+                        setPendingReorderLines(previous => (saved.reorderPendingQuantity || 0) > 0 ? [...previous.filter(item => item.id !== saved.id), saved] : previous.filter(item => item.id !== saved.id));
                         if (processingSent) { handleSentLineSaved(saved); return; }
-                        const receipt = { resultMemo:saved.resultMemo, isStockReplenishment:saved.isStockReplenishment, receivingCompletedAt:saved.receivingCompletedAt, receivingCompletionToken:saved.receivingCompletionToken, receivedQuantity:saved.receivedQuantity, receivedUnitPrice:saved.receivedUnitPrice, receivedVat:saved.receivedVat, receivedCostVatIncluded:saved.receivedCostVatIncluded, receivedUsedImmediatelyAt:saved.receivedUsedImmediatelyAt, receivedCostAppliedAt:saved.receivedCostAppliedAt, receivingHistory:saved.receivingHistory, updatedAt:saved.updatedAt };
+                        const receipt = { resultMemo:saved.resultMemo, isStockReplenishment:saved.isStockReplenishment, receivingCompletedAt:saved.receivingCompletedAt, receivingCompletionToken:saved.receivingCompletionToken, receivedQuantity:saved.receivedQuantity, receivingShortfallQuantity:saved.receivingShortfallQuantity, reorderPendingQuantity:saved.reorderPendingQuantity, reorderRequestedAt:saved.reorderRequestedAt, receivedUnitPrice:saved.receivedUnitPrice, receivedVat:saved.receivedVat, receivedCostVatIncluded:saved.receivedCostVatIncluded, receivedUsedImmediatelyAt:saved.receivedUsedImmediatelyAt, receivedCostAppliedAt:saved.receivedCostAppliedAt, receivingHistory:saved.receivingHistory, updatedAt:saved.updatedAt };
                         setLines(previous => previous.map(item => item.id === saved.id ? {...item,...receipt} : item));
                         const baseline = lineBaselines.current.get(saved.id);
                         if(baseline) lineBaselines.current.set(saved.id,{...baseline,...receipt});

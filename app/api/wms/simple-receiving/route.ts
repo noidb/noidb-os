@@ -1,6 +1,6 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {readPickingWaveStore,mutatePickingWaveStore} from '@/lib/wms/picking-wave/server-store';
-import {simpleReceivingPlan,completeReceivingPlan} from '@/lib/wms/simple-vendor-receiving';
+import {simpleReceivingPlan,completeReceivingPlan,isPartialReceivingInput} from '@/lib/wms/simple-vendor-receiving';
 import {loadReceivingCostPlan,applyReceivingCostPlan} from '@/lib/wms/simple-receiving-cost';
 import {updateCostForSameModel} from '@/lib/wms/product-catalog-write';
 import {hasNoidbActionSession,isSameOriginActionRequest} from '@/lib/wms/noidb-action-auth';
@@ -19,8 +19,10 @@ export async function POST(request:NextRequest){
  try{
   // Fastest path (2026-10-21): the dialog sends the updatedAt/quantity it showed, so the store is read
   // only once (inside the save) instead of a separate read before it.
+  // 2026-12-18: 발주 카드 '수량 수정'은 partial(받은 수량·남은 수량 처리)을 함께 보낸다.
+  if(body.action==='complete'&&body.partial!==undefined&&!isPartialReceivingInput(body.partial))throw new Error('받은 수량을 확인해 주세요.');
   if(body.action==='complete'&&typeof body.expectedUpdatedAt==='string'&&Number.isSafeInteger(body.expectedQuantity)&&typeof body.isStockReplenishment==='boolean'){
-   const snapshot=await mutatePickingWaveStore({action:'completeVendorReceivingById',lineId:body.lineId,expectedUpdatedAt:body.expectedUpdatedAt,expectedQuantity:body.expectedQuantity,isStockReplenishment:body.isStockReplenishment,now:new Date().toISOString()});
+   const snapshot=await mutatePickingWaveStore({action:'completeVendorReceivingById',lineId:body.lineId,expectedUpdatedAt:body.expectedUpdatedAt,expectedQuantity:body.expectedQuantity,isStockReplenishment:body.isStockReplenishment,now:new Date().toISOString(),...(body.partial?{partial:{receivedQuantity:body.partial.receivedQuantity,remainder:body.partial.remainder}}:{})});
    const line=snapshot.vendorOrderLines.find(item=>item.id===body.lineId);if(!line)throw new Error('입고할 발주 품목을 다시 선택해 주세요.');
    return json({success:true,line});
   }

@@ -1,7 +1,8 @@
 import type { VendorOrderDraftLine } from "./types";
 
 export function isCompletedStockReplenishment(line: VendorOrderDraftLine): boolean {
-  return Boolean(line.isStockReplenishment && line.receivingCompletedAt && line.shortageQuantity > 0 && (line.receivedQuantity || 0) >= line.shortageQuantity);
+  // 2026-12-18: 적게 와서 남은 수량을 재발주 대기로 넘긴 경우(receivingShortfallQuantity)도 완료로 본다.
+  return Boolean(line.isStockReplenishment && line.receivingCompletedAt && line.shortageQuantity > 0 && (line.receivedQuantity || 0) + (line.receivingShortfallQuantity || 0) >= line.shortageQuantity);
 }
 
 export function isVendorLineResolved(line: VendorOrderDraftLine): boolean {

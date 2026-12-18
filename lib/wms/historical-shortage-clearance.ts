@@ -26,7 +26,7 @@ export function historicalShortageEvidence(workspace: WeeklyWorkspace, store: Pi
   for (const line of store.vendorOrderLines) {
     const purchaseOrders = [...new Set(line.relatedPurchaseOrderNumbers.map(value => value.trim()).filter(Boolean))];
     for (const purchaseOrderNumber of purchaseOrders) {
-      if (line.sentResolution?.kind === "reorder" || line.receivingCompletedAt && (line.receivedQuantity || 0) >= line.shortageQuantity) {
+      if (line.sentResolution?.kind === "reorder" || line.receivingCompletedAt && (line.receivedQuantity || 0) + (line.receivingShortfallQuantity || 0) >= line.shortageQuantity) {
         add(purchaseOrderNumber, line.skuId, "already_resolved", line.sentResolution?.kind === "reorder" ? "기존 재발주 이동 완료" : "기존 입고완료 기록");
       } else if (line.sentResolution?.kind === "discontinue") {
         add(purchaseOrderNumber, line.skuId, "discontinued", "기존 단종 분리 기록");

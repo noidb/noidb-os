@@ -120,6 +120,8 @@ export interface VendorOrderDraftLine {
   reorderPendingQuantity?: number;
   /** 미입고 재발주 대기열에 등록한 시각. */
   reorderRequestedAt?: string;
+  /** 2026-12-18: 입고완료 때 주문보다 적게 와서 남은 수량을 '미입고 재발주 대기'로 넘긴 수량. 받은수량+이 값=주문수량이면 완료로 본다. */
+  receivingShortfallQuantity?: number;
   receivingConfirmedAt?: string;
   createdAt: string;
   updatedAt: string;
