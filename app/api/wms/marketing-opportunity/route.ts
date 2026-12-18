@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isSameOriginActionRequest } from "@/lib/wms/noidb-action-auth";
 import { buildCouponWorkbook } from "@/lib/wms/inbound-output-files";
+import { mutateWeeklyWorkspace } from "@/lib/wms/weekly-work-store";
 import { buildOpportunityView, cleanOpportunityPayload, readOpportunitySnapshot, writeOpportunitySnapshot } from "@/lib/wms/marketing-opportunity";
 
 export const runtime = "nodejs";
@@ -24,11 +25,22 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   if (!isSameOriginActionRequest(request)) return fail("허용되지 않은 요청입니다.", 403);
   try {
-    const body = await request.json() as { action?: string; skuId?: unknown; ended?: unknown; payload?: unknown; rates?: Record<string, unknown>; skuIds?: unknown };
+    const body = await request.json() as { action?: string; skuId?: unknown; ended?: unknown; name?: unknown; payload?: unknown; rates?: Record<string, unknown>; skuIds?: unknown };
+    if (body.action === "supply-ended") {
+      const skuId = String(body.skuId ?? "");
+      if (!/^\d+$/.test(skuId)) throw new Error("SKU ID가 올바르지 않습니다.");
+      const name = typeof body.name === "string" ? body.name.slice(0, 200) : "";
+      await mutateWeeklyWorkspace(workspace => {
+        const next = (workspace.supplyEndedSkuIds || []).filter(item => item.skuId !== skuId);
+        if (body.ended === true) next.push({ skuId, productName: name, at: new Date().toISOString() });
+        workspace.supplyEndedSkuIds = next;
+      });
+      return NextResponse.json({ ok: true, view: await buildOpportunityView(await readOpportunitySnapshot()) }, { headers });
+    }
     const current = await readOpportunitySnapshot();
     if (body.action === "save") {
       const clean = cleanOpportunityPayload(body.payload);
-      await writeOpportunitySnapshot({ ...clean, capturedAt: new Date().toISOString(), rates: current?.rates || {}, supplyEnded: current?.supplyEnded || [] });
+      await writeOpportunitySnapshot({ ...clean, capturedAt: new Date().toISOString(), rates: current?.rates || {} });
       return NextResponse.json({ ok: true, view: await buildOpportunityView(await readOpportunitySnapshot()) }, { headers });
     }
     if (!current) throw new Error("먼저 '쿠팡에서 읽기'를 눌러 주세요.");
@@ -41,15 +53,6 @@ export async function POST(request: NextRequest) {
       }
       await writeOpportunitySnapshot({ ...current, rates });
       return NextResponse.json({ ok: true, view: await buildOpportunityView({ ...current, rates }) }, { headers });
-    }
-    if (body.action === "supply-ended") {
-      const skuId = String(body.skuId ?? "");
-      if (!/^\d+$/.test(skuId)) throw new Error("SKU ID가 올바르지 않습니다.");
-      const set = new Set(current.supplyEnded || []);
-      if (body.ended === true) set.add(skuId); else set.delete(skuId);
-      const next = { ...current, supplyEnded: [...set] };
-      await writeOpportunitySnapshot(next);
-      return NextResponse.json({ ok: true, view: await buildOpportunityView(next) }, { headers });
     }
     if (body.action === "coupon") {
       const wanted = new Set(Array.isArray(body.skuIds) ? body.skuIds.map(String) : []);

@@ -182,7 +182,7 @@ async function responseBoard() {
   const board = buildLogisticsReceiptBoard({
     targets: currentTargets,
     snapshot: workspace.logisticsReceipts,
-    baseline: { ...base, excludedMarketingSkuIds: [...new Set([...base.excludedMarketingSkuIds, ...exclusions.skuIds])] },
+    baseline: { ...base, excludedMarketingSkuIds: [...new Set([...base.excludedMarketingSkuIds, ...exclusions.skuIds, ...(workspace.supplyEndedSkuIds || []).map(item => item.skuId)])] },
     routes: workspace.logisticsReceiptRoutes,
     excludedMarketingLineKeys: [...activeMarketingExclusionKeys(workspace)],
     settledByPoSku: workspace.settlementInbound?.totals,
@@ -260,7 +260,7 @@ async function responseBoard() {
       reregisteredSkuIds: rereg.reregisteredSkuIds,
     }), statusSource.tabsBySku) : null,
     openVendorOrders: Object.fromEntries(board.lines.filter(line => line.kind === "shortage" && openOrders[line.skuId]).map(line => [line.skuId, openOrders[line.skuId]])),
-    marketingExclusion: { listedSkuCount: MARKETING_PERMANENT_EXCLUDED_SKU_IDS.length, models: exclusions.models, skuCount: exclusions.skuIds.size, userSkus: workspace.marketingExcludedSkuIds || [] } };
+    marketingExclusion: { listedSkuCount: MARKETING_PERMANENT_EXCLUDED_SKU_IDS.length, models: exclusions.models, skuCount: exclusions.skuIds.size, userSkus: workspace.marketingExcludedSkuIds || [], supplyEnded: workspace.supplyEndedSkuIds || [] } };
 }
 
 /** Read-only: listing current dispatched and preserved Aside targets does not create business records. */

@@ -95,6 +95,8 @@ export interface WeeklyWorkspace {
   /** 재발주요청 화면 '전체 미납 목록'에서 '검토 완료로 정리'로 숨긴 미납 줄(줄 키 → 시각, 2026-10-20). 처리기록은 그대로 두고 목록에서만 뺀다. */
   missedListReviewed?: { keys: Record<string, string>; lastBatch?: { at: string; keys: string[] } };
   /** 사용자가 화면에서 '마케팅 제외'로 누적한 SKU(2026-10-11). 같은 모델 전체가 쿠폰·광고 후보에서 자동으로 빠진다. */
+  /** 공급종료 표시 SKU(2026-12-18, 마케팅 탭에서 표시). 거래처 단종이지만 재고가 남은 상품. 입고결과 쿠폰·광고 후보와 쿠폰 자동 분류에서 그 SKU만(같은 모델 전체 아님) 자동 제외. */
+  supplyEndedSkuIds?: Array<{ skuId: string; productName: string; at: string }>;
   marketingExcludedSkuIds?: Array<{ skuId: string; productName: string; at: string }>;
   /** 정산 '입고상세내역' 엑셀 업로드 기록(2026-11-06). 쉽먼트 입고수량 0 가짜 미납을 발주번호+SKU 입고 합계로 걸러 내는 근거. */
   settlementInbound?: import("./settlement-inbound").SettlementInboundStore;

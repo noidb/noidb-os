@@ -80,9 +80,9 @@ export default function OpportunityPanel() {
     const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "rates", rates: { [skuId]: rate } }) }).then(r => r.json()).catch(() => null);
     if (res?.ok) apply(res.view); else setMessage(res?.error || "할인율을 저장하지 못했습니다.");
   };
-  const toggleEnded = async (skuId: string, ended: boolean) => {
-    const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "supply-ended", skuId, ended }) }).then(r => r.json()).catch(() => null);
-    if (res?.ok) { apply(res.view); setMessage(ended ? `SKU ${skuId}: 공급종료로 표시했습니다. 마케팅 목록과 쿠폰 대상에서 빠집니다(위 '공급종료' 목록에서 해제 가능).` : `SKU ${skuId}: 공급종료 표시를 해제했습니다.`); } else setMessage(res?.error || "공급종료 표시를 저장하지 못했습니다.");
+  const toggleEnded = async (skuId: string, ended: boolean, name = "") => {
+    const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "supply-ended", skuId, ended, name }) }).then(r => r.json()).catch(() => null);
+    if (res?.ok) { apply(res.view); setMessage(ended ? `SKU ${skuId}: 공급종료로 표시했습니다. 마케팅 목록·쿠폰 대상·입고결과 쿠폰에서 모두 빠집니다(위 '공급종료' 목록에서 해제 가능).` : `SKU ${skuId}: 공급종료 표시를 해제했습니다.`); } else setMessage(res?.error || "공급종료 표시를 저장하지 못했습니다.");
   };
   const makeCoupon = async () => {
     setBusy("coupon"); setMessage("");
@@ -148,7 +148,7 @@ export default function OpportunityPanel() {
                 <td style={cell}>{won(row.cart7)}</td>
                 <td style={cell}>{won(row.sales14)}</td>
                 <td style={cell}>{row.reviews}</td>
-                <td style={cell}><button style={{ ...wmsGhostButton, padding: "2px 8px", fontSize: 12 }} onClick={() => void toggleEnded(row.skuId, true)}>공급종료</button></td>
+                <td style={cell}><button style={{ ...wmsGhostButton, padding: "2px 8px", fontSize: 12 }} onClick={() => void toggleEnded(row.skuId, true, row.name)}>공급종료</button></td>
                 <td style={cell}>{row.note}</td>
               </tr>
             ))}

@@ -97,7 +97,7 @@ type ApiPayload = {
   /** 제품DB 이미지·제품링크 — SKU별 */
   productDbLooks?: Record<string, { imageUrl: string; productLink: string }>;
   /** 마케팅 무조건 제외(같은 모델 전체) 현황 */
-  marketingExclusion?: { listedSkuCount: number; models: string[]; skuCount: number; userSkus?: Array<{ skuId: string; productName: string; at: string }> };
+  marketingExclusion?: { listedSkuCount: number; models: string[]; skuCount: number; userSkus?: Array<{ skuId: string; productName: string; at: string }>; supplyEnded?: Array<{ skuId: string; productName: string; at: string }> };
   /** 제품DB 기준 단종 대상·단종해제 대상 목록 */
   statusLists?: { discontinue: StatusListRow[]; release: StatusListRow[]; discontinuePending?: (StatusListRow & { clearedAt: string })[]; reregisteredExcluded?: string[] } | null;
   /** 가장 최근에 한꺼번에 비운 목록(되살리기용) */
@@ -2535,6 +2535,7 @@ export default function ShipmentReceiptsPage() {
                   <p className={styles.meta}>
                     처음 1개 입고된 SKU입니다. 쿠폰 할인율은 기본 20%, 과재고·누적입고 100개 이상은 30%로 만들어집니다.
                     {payload?.marketingExclusion?.models.length ? ` 무조건 제외 모델 ${payload.marketingExclusion.models.join(", ")}는 목록에서 뺐습니다.` : ""}
+                    {payload?.marketingExclusion?.supplyEnded?.length ? ` 공급종료 ${payload.marketingExclusion.supplyEnded.length}개(${payload.marketingExclusion.supplyEnded.slice(0, 5).map(item => item.productName || item.skuId).join(", ")}${payload.marketingExclusion.supplyEnded.length > 5 ? " 외" : ""})는 공급종료 제외됨.` : ""}
                   </p>
                   {(payload?.marketingExclusion?.userSkus?.length || 0) > 0 && (
                     <details style={{ fontSize: "13px" }}>

@@ -24,8 +24,6 @@ export interface OpportunitySnapshot {
   capturedAt: string; dataBasis: { startDate?: string; endDate?: string } | null; totalCount: number; items: OpportunityItem[];
   /** 사용자가 화면에서 바꾼 SKU별 할인율(0 = 쿠폰 안 검). 새로 읽어도 유지된다. */
   rates?: Record<string, number>;
-  /** 거래처에서 단종돼 더 공급이 안 되지만 창고 재고가 남은 SKU(사용자가 표시). 새로 읽어도 유지. */
-  supplyEnded?: string[];
 }
 export type OpportunityGroup = "hot" | "slow" | "rest";
 export interface OpportunityRow extends OpportunityItem {
@@ -112,6 +110,7 @@ export async function buildOpportunityView(snapshot: OpportunitySnapshot | null)
   const [db, workspace] = await Promise.all([productDbByOptionId(), readWeeklyWorkspace().catch(() => null)]);
   const dbRows = [...new Map([...db.values()].map(row => [row.skuId, row])).values()];
   const excluded = expandMarketingExclusions(dbRows, marketingExcludedListed(workspace?.marketingExcludedSkuIds)).skuIds;
+  const endedSet = new Set((workspace?.supplyEndedSkuIds || []).map(item => item.skuId));
   let unlinked = 0, excludedCount = 0;
   const rows: OpportunityRow[] = [];
   const endedRows: { skuId: string; name: string }[] = [];
@@ -121,7 +120,7 @@ export async function buildOpportunityView(snapshot: OpportunitySnapshot | null)
     // 업무 규칙: 단종 분류·마케팅 제외(같은 모델 전부)는 쿠폰 대상에서 뺀다. 제품DB 줄만 본다(재등록·단종 탭 SKU는 여기 안 나옴).
     if (/단종/.test(row.status) || excluded.has(row.skuId)) { excludedCount++; continue; }
     // 공급종료 표시(2026-12-18): 거래처에서 단종됐지만 창고 재고가 남은 SKU. 잘 팔림·쿠폰(소진용 포함) 어디에도 안 나온다. 해제는 화면 위 '공급종료 N개'에서.
-    if (snapshot.supplyEnded?.includes(row.skuId)) { if (!endedRows.some(e => e.skuId === row.skuId)) endedRows.push({ skuId: row.skuId, name: item.name }); continue; }
+    if (endedSet.has(row.skuId)) { if (!endedRows.some(e => e.skuId === row.skuId)) endedRows.push({ skuId: row.skuId, name: item.name }); continue; }
     const { group, note } = classifyOpportunity(item);
     const saved = snapshot.rates?.[row.skuId];
     const rate = Number.isInteger(saved) ? saved! : group === "slow" ? DEFAULT_COUPON_RATE : 0;
