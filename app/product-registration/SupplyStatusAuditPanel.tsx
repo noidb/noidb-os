@@ -12,7 +12,11 @@ import { wmsColors } from "@/lib/wms/ui-tokens";
  * 화면을 열 때 자동으로 조회하지 않는다 — 버튼을 누를 때만 G드라이브 최신 엑셀로 확인한다.
  * (2026-10-08 확장 화면 수집은 Supplier Hub가 중간에 비워져 삭제 — 엑셀 다운로드만 쓴다.)
  */
-export default function SupplyStatusAuditPanel({ onApplied, onAudited, compact = false, headless = false, autoRun = false }: {
+export default function SupplyStatusAuditPanel({ onApplied, onAudited, compact = false, headless = false, autoRun = false, autoApply = false, onAutoResult }: {
+  /** 2026-12-18 매일 자동 업데이트: 확인 뒤 바뀔 항목을 확인창 없이 바로 반영한다. 평소와 다르게 많으면(상품명 30건·전체 300건 초과) 멈추고 목록만 보여 준다. */
+  autoApply?: boolean;
+  /** 자동 반영 결과(ok=false면 이유) */
+  onAutoResult?: (result: { ok: boolean; text: string }) => void;
   /** 반영이 끝난 뒤 부르는 함수(입고결과 화면: 단종·단종해제 목록 다시 계산) */
   onApplied?: () => void;
   /** 최신파일을 확인하면 SKU ID별 최신 발주가능상태를 넘긴다(입고결과 표의 '발주상태' 칸) */
@@ -49,6 +53,7 @@ export default function SupplyStatusAuditPanel({ onApplied, onAudited, compact =
       return true;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "상품공급상태 확인에 실패했습니다.");
+      if (autoApply && !autoApplied.current) { autoApplied.current = true; onAutoResult?.({ ok: false, text: caught instanceof Error ? caught.message : "상품공급상태 확인에 실패했습니다." }); }
       return false;
     } finally {
       setLoading(false);
@@ -63,19 +68,33 @@ export default function SupplyStatusAuditPanel({ onApplied, onAudited, compact =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRun]);
 
-  async function applyChanges() {
-    if (!audit || applying || audit.changeCount === 0) return;
-    const confirmed = window.confirm(
+  // 자동 반영: 확인이 끝난 첫 결과에 한 번만
+  const autoApplied = useRef(false);
+  useEffect(() => {
+    if (!autoApply || !audit || autoApplied.current) return;
+    autoApplied.current = true;
+    if (audit.changeCount === 0) { onAutoResult?.({ ok: true, text: "바꿀 항목 없음" }); return; }
+    if ((audit.nameChangeCount ?? 0) > 30 || audit.changeCount > 300) {
+      onAutoResult?.({ ok: false, text: `바뀔 항목이 평소보다 많아(전체 ${audit.changeCount}건·상품명 ${audit.nameChangeCount ?? 0}건) 자동 반영을 멈췄습니다. 목록을 보고 직접 반영해 주세요.` });
+      return;
+    }
+    void applyChanges(true).then(text => onAutoResult?.(text ? { ok: true, text } : { ok: false, text: "자동 반영에 실패했습니다. 칸의 오류를 확인해 주세요." }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoApply, audit]);
+
+  async function applyChanges(skipConfirm = false): Promise<string> {
+    if (!audit || applying || audit.changeCount === 0) return "";
+    const confirmed = skipConfirm || window.confirm(
       `제품DB ${audit.changeCount.toLocaleString()}건을 쿠팡 최신값으로 바꿉니다.\n\n` +
       `SKU ID가 같은 행의 상품명·발주가능상태·바코드만 바뀝니다(비관리SKU 탭은 발주가능상태만).\n` +
       `반영 전에 바뀌는 탭 전체를 백업하며, 새 행은 만들지 않습니다.`
     );
-    if (!confirmed) return;
+    if (!confirmed) return "";
     setApplying(true);
     setError("");
     setMessage("");
     try {
-      if (!await ensureNoidbActionSession()) return;
+      if (!await ensureNoidbActionSession()) return "";
       const response = await fetch("/api/wms/supply-status/audit/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -83,11 +102,14 @@ export default function SupplyStatusAuditPanel({ onApplied, onAudited, compact =
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "반영에 실패했습니다.");
-      setMessage(data.applied ? `${Number(data.writtenRowCount || 0).toLocaleString()}건 반영 완료 · 백업 ${data.backupSheetName || "완료"}` : "바꿀 항목이 없습니다.");
+      const done = data.applied ? `${Number(data.writtenRowCount || 0).toLocaleString()}건 반영 완료 · 백업 ${data.backupSheetName || "완료"}` : "바꿀 항목이 없습니다.";
+      setMessage(done);
       await runAudit(true);
       onApplied?.();
+      return done;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "반영에 실패했습니다.");
+      return "";
     } finally {
       setApplying(false);
     }
@@ -139,7 +161,7 @@ export default function SupplyStatusAuditPanel({ onApplied, onAudited, compact =
             </p>
           ) : (
             <>
-              <button type="button" className="softPinkButton" onClick={applyChanges} disabled={applying} style={{ width: "100%", fontSize: "15px", opacity: applying ? 0.55 : 1 }}>
+              <button type="button" className="softPinkButton" onClick={() => void applyChanges()} disabled={applying} style={{ width: "100%", fontSize: "15px", opacity: applying ? 0.55 : 1 }}>
                 {applying ? "백업 후 반영 중..." : `변경항목 ${audit.changeCount.toLocaleString()}건 반영하기`}
               </button>
               <div role="group" aria-label="변경항목 골라 보기" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "6px", marginTop: "8px" }}>

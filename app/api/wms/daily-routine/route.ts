@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isSameOriginActionRequest } from "@/lib/wms/noidb-action-auth";
 import { mutateWeeklyWorkspace, readWeeklyWorkspace } from "@/lib/wms/weekly-work-store";
 import { syncSettlementInboundFromDrive } from "@/lib/wms/settlement-inbound-drive";
-import type { SettlementInboundStore } from "@/lib/wms/settlement-inbound";
+import { mergeSettlementInbound, settlementRowsFromTable, type SettlementInboundStore } from "@/lib/wms/settlement-inbound";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,9 +39,24 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   if (!isSameOriginActionRequest(request)) return NextResponse.json({ ok: false, error: "사이트 화면에서 다시 진행해 주세요." }, { status: 403, headers });
   try {
-    const body = await request.json() as { id?: unknown; done?: unknown };
+    const body = await request.json() as { id?: unknown; done?: unknown; table?: { headers?: unknown; rows?: unknown; startDate?: unknown; endDate?: unknown; collectedAt?: unknown } };
     const id = typeof body.id === "string" ? body.id : "";
     if (!ROUTINE_IDS.has(id)) throw new Error("항목을 확인해 주세요.");
+    // 2026-12-18 매일 자동 업데이트: 확장이 쿠팡 입고상세내역 표를 직접 읽어 보낸 경우(엑셀·드라이브 없이) 바로 합친다.
+    if (id === SETTLEMENT_ID && body.table) {
+      const table = body.table;
+      if (!Array.isArray(table.headers) || !Array.isArray(table.rows) || table.rows.length > 10000) throw new Error("입고상세내역 표 형식이 올바르지 않습니다.");
+      const rows = settlementRowsFromTable(table.headers.map(String), (table.rows as unknown[]).map(row => (Array.isArray(row) ? row : []).map(String)));
+      const now = new Date().toISOString();
+      const name = `쿠팡화면 자동수집 ${String(table.startDate || "")}~${String(table.endDate || "")}`;
+      const result = await mutateWeeklyWorkspace(workspace => {
+        workspace.settlementInbound = mergeSettlementInbound(workspace.settlementInbound, [{ id: "auto-extension", name, signature: String(table.collectedAt || now), rows }], now);
+        const next = { ...(workspace.dailyRoutineDoneAt || {}), [id]: now };
+        workspace.dailyRoutineDoneAt = next;
+        return { doneAt: withSettlement(next, workspace.settlementInbound), settlement: settlementSummary(workspace.settlementInbound) };
+      });
+      return NextResponse.json({ ok: true, ...result, settlementChanged: true, settlementRows: rows.length }, { headers });
+    }
     // 6번 '처리했어요': Drive 입고상세내역 폴더를 바로 읽어 새 엑셀을 반영한다(바뀐 파일만 내려받음). 실패해도 처리 시각은 남긴다.
     let sync: Awaited<ReturnType<typeof syncSettlementInboundFromDrive>> | null = null;
     if (id === SETTLEMENT_ID && body.done !== false) sync = await syncSettlementInboundFromDrive((await readWeeklyWorkspace()).settlementInbound, new Date().toISOString());

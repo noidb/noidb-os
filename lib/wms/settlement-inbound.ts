@@ -76,6 +76,29 @@ export async function parseSettlementInboundBuffer(buffer: ExcelJS.Buffer | Buff
   return rows;
 }
 
+/**
+ * 2026-12-18 매일 자동 업데이트: 확장이 쿠팡 입고상세내역 화면 표(제목줄+행)를 그대로 읽어 보낸 것을 엑셀과 같은 규칙으로 바꾼다.
+ * 제목줄 이름은 엑셀과 같다(구분·번호·SKU번호·입고/반출시각·수량).
+ */
+export function settlementRowsFromTable(headers: readonly string[], table: readonly (readonly string[])[]): SettlementInboundRow[] {
+  const heads = headers.map(h => norm(String(h || "")));
+  const find = (list: string[]) => heads.findIndex(h => list.includes(h));
+  const sku = find(SKU_HEADERS), po = find(PO_HEADERS), qty = find(QTY_HEADERS), type = find(TYPE_HEADERS), date = find(DATE_HEADERS);
+  if (sku < 0 || po < 0 || qty < 0) throw new Error("입고상세내역 표의 제목줄(번호·SKU번호·수량)을 찾지 못했습니다.");
+  const rows: SettlementInboundRow[] = [];
+  for (const values of table) {
+    const skuId = String(values[sku] || "").replace(/\D/g, "");
+    const purchaseOrderNumber = String(values[po] || "").replace(/\D/g, "");
+    if (!skuId || !purchaseOrderNumber) continue;
+    const raw = Number(String(values[qty] || "").replace(/[^0-9.\-]/g, ""));
+    if (!Number.isFinite(raw) || raw === 0) continue;
+    const quantity = /반출|반품/.test(type >= 0 ? String(values[type] || "") : "") ? -Math.abs(raw) : raw;
+    const dateMatch = (date >= 0 ? String(values[date] || "") : "").match(/\d{4}-\d{2}-\d{2}/);
+    rows.push({ purchaseOrderNumber, skuId, quantity, date: dateMatch?.[0] || "" });
+  }
+  return rows;
+}
+
 export interface SettlementInboundFileInput { id: string; name: string; signature: string; rows: readonly SettlementInboundRow[] }
 
 /** 파일마다 따로 합산한 뒤 키별 최댓값만 남긴다(기간이 겹치는 파일이 여러 개여도 이중으로 더하지 않음). 반출은 입고에서 뺀다. */

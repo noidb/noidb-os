@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { wmsColors } from "@/lib/wms/ui-tokens";
 import SupplyStatusAuditPanel from "@/app/product-registration/SupplyStatusAuditPanel";
@@ -78,6 +78,98 @@ export default function DailyRoutine() {
     return () => window.clearTimeout(timer);
   }, [mark]);
 
+  // 2026-12-18 매일 자동 업데이트(1차: 3번 입고결과·5번 WIMS). 확장(1.5.3+)이 쿠팡 탭 하나로 차례대로 실행하고 단계별 결과를 돌려준다.
+  // 성공한 단계는 마지막 처리 시각을 남긴다. 로그인이 풀려 있으면 확장이 쿠팡 탭에서 로그인을 기다렸다가 이어서 한다.
+  const [auto, setAuto] = useState<Partial<Record<RoutineId, { status: string; text: string }>>>({});
+  const [autoRunning, setAutoRunning] = useState(false);
+  const [supplyAutoApply, setSupplyAutoApply] = useState(false);
+  // 1번 자동 반영이 끝나면 4번 구글시트 정리의 옮길 행 목록을 펼쳐 보여 준다(첫 주는 보기만, 옮기기는 직접).
+  const onSupplyAutoResult = useCallback((result: { ok: boolean; text: string }) => {
+    setSupplyAutoApply(false);
+    setAuto(current => ({ ...current, "supply-status": { status: result.ok ? "done" : "error", text: result.text } }));
+    if (!result.ok) return;
+    mark("supply-status");
+    setAuto(current => ({ ...current, "sheet-cleanup": { status: "working", text: "옮길 행 목록을 펼쳤습니다. 확인 후 정리해 주세요." } }));
+    setRunKey(value => value + 1);
+    setOpen("sheet-cleanup");
+  }, [mark]);
+  const autoRequestRef = useRef("");
+  const autoRepliedRef = useRef(false);
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const m = event.data as { type?: string; requestId?: string; step?: string; status?: string; text?: string; accepted?: boolean; error?: string };
+      if (!m?.requestId || m.requestId !== autoRequestRef.current) return;
+      autoRepliedRef.current = true;
+      if (m.type === "NOIDB_DAILY_ACK") {
+        if (!m.accepted) { setAutoRunning(false); setNote({ text: m.error || "확장이 자동 업데이트를 시작하지 못했습니다.", error: true }); }
+        return;
+      }
+      if (m.type !== "NOIDB_DAILY_STATUS") return;
+      if (m.step === "all") {
+        setAutoRunning(false);
+        setNote({ text: m.status === "finished" ? "자동 업데이트를 마쳤습니다." : "자동 업데이트 중 실패한 단계가 있습니다. 각 칸의 이유를 확인해 주세요.", error: m.status !== "finished" });
+        return;
+      }
+      const step = (m.step === "settlement" ? "settlement-inbound" : m.step === "supply" ? "supply-status" : m.step) as RoutineId;
+      // 1번은 확장이 읽은 전체 SKU를 드라이브에 파일로 저장한 뒤, 1번 칸을 열어 기존 '최신파일 확인'으로 자동 반영한다.
+      const supplyRows = (m as { result?: { payload?: { rows?: unknown } } }).result?.payload?.rows;
+      if (step === "supply-status" && m.status === "done" && Array.isArray(supplyRows)) {
+        setAuto(current => ({ ...current, [step]: { status: "working", text: `${m.text || ""} · 드라이브에 저장 중…` } }));
+        void fetch("/api/wms/supply-status/auto-file", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rows: supplyRows }) })
+          .then(async response => {
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.ok) throw new Error(data.error || "상품공급상태 파일을 저장하지 못했습니다.");
+            setAuto(current => ({ ...current, [step]: { status: "working", text: `${data.fileName} 저장 · 반영 확인 중…` } }));
+            setSupplyAutoApply(true);
+            setRunKey(value => value + 1);
+            setOpen("supply-status");
+          })
+          .catch(error => setAuto(current => ({ ...current, [step]: { status: "error", text: error instanceof Error ? error.message : "저장하지 못했습니다." } })));
+        return;
+      }
+      // 6번은 확장이 읽어 온 표를 서버에 합친 뒤에 완료로 보여 준다.
+      const table = (m as { result?: { payload?: unknown } }).result?.payload;
+      if (step === "settlement-inbound" && m.status === "done" && table) {
+        setAuto(current => ({ ...current, [step]: { status: "working", text: `${m.text || ""} · 저장 중…` } }));
+        void fetch("/api/wms/daily-routine", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "settlement-inbound", table }) })
+          .then(async response => {
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.ok) throw new Error(data.error || "입고상세내역을 저장하지 못했습니다.");
+            setDoneAt(data.doneAt || {}); setSettlement(data.settlement || null);
+            try { window.localStorage.setItem("noidb-daily-routine-done", JSON.stringify(data.doneAt || {})); } catch { /* 저장 못 해도 동작 */ }
+            setAuto(current => ({ ...current, [step]: { status: "done", text: `${m.text || ""} · 입고결과 가짜 미납에 반영` } }));
+          })
+          .catch(error => setAuto(current => ({ ...current, [step]: { status: "error", text: error instanceof Error ? error.message : "저장하지 못했습니다." } })));
+        return;
+      }
+      setAuto(current => ({ ...current, [step]: { status: m.status || "", text: m.text || "" } }));
+      if (m.status === "done") mark(step);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [mark]);
+  // 확장에 보내는 단계 이름(6번은 'settlement')과 화면 칸 id
+  const AUTO_STEPS: Array<{ step: string; id: RoutineId }> = [{ step: "supply", id: "supply-status" }, { step: "receipts", id: "receipts" }, { step: "wims", id: "wims" }, { step: "settlement", id: "settlement-inbound" }];
+  const startAuto = useCallback(() => {
+    const requestId = `daily_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    autoRequestRef.current = requestId;
+    autoRepliedRef.current = false;
+    setAutoRunning(true);
+    setNote({ text: "자동 업데이트를 시작합니다. 쿠팡 탭이 열리고 끝나면 이 화면으로 돌아옵니다." });
+    setAuto(Object.fromEntries(AUTO_STEPS.map(item => [item.id, { status: "waiting", text: "차례를 기다리는 중" }])));
+    window.postMessage({ type: "NOIDB_DAILY_RUN", requestId, steps: AUTO_STEPS.map(item => item.step) }, window.location.origin);
+    // 확장이 없거나 옛 버전이면 응답이 없다.
+    window.setTimeout(() => {
+      if (autoRequestRef.current !== requestId) return;
+      if (autoRepliedRef.current) return;
+      setAutoRunning(false);
+      setAuto({});
+      setNote({ text: "크롬 확장 'NOID-B 서플라이허브 연결'이 응답하지 않습니다. 이 페이지를 F5로 새로고침한 뒤 다시 눌러 주세요.", error: true });
+    }, 8000);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // '새로고침'·'정리행 미리보기'를 다시 누르면 같은 칸을 처음부터 다시 실행한다(부품을 새로 그림).
   const [runKey, setRunKey] = useState(0);
   const items: Array<{ id: RoutineId; title: string; summary: string; label: string; rerun?: boolean; shortcut?: string; siteLink?: string; body?: ReactNode; onDo?: () => void; busy?: boolean; extra?: string }> = [
@@ -87,7 +179,7 @@ export default function DailyRoutine() {
       shortcut: "https://supplier.coupang.com/plan/ticket",
       // 2026-10-21: '새로고침'이 곧 '최신파일 확인하기' — 누르면 바로 확인하고 결과(반영할 항목)만 보여 준다.
       label: "새로고침", rerun: true,
-      body: <SupplyStatusAuditPanel key={runKey} headless autoRun onAudited={() => mark("supply-status")} onApplied={() => mark("supply-status")} />,
+      body: <SupplyStatusAuditPanel key={runKey} headless autoRun autoApply={supplyAutoApply} onAutoResult={onSupplyAutoResult} onAudited={() => mark("supply-status")} onApplied={() => mark("supply-status")} />,
     },
     {
       id: "new-orders", title: "신규발주서 다운로드·발주확정",
@@ -133,7 +225,10 @@ export default function DailyRoutine() {
   ] as const;
   return (
     <section aria-label="최신정보 업데이트" style={{ border: `1px solid ${wmsColors.border}`, background: "#fff", borderRadius: 14, padding: "14px 16px", margin: "0 0 18px" }}>
-      <h2 style={{ margin: "0 0 10px", fontSize: 18, color: wmsColors.ink, paddingLeft: 10, borderLeft: "4px solid #60766a" }}>최신정보 업데이트</h2>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, margin: "0 0 10px" }}>
+        <h2 style={{ margin: 0, fontSize: 18, color: wmsColors.ink, paddingLeft: 10, borderLeft: "4px solid #60766a" }}>최신정보 업데이트</h2>
+        <button type="button" className="softInkButton" style={{ ...buttonStyle, padding: "6px 14px" }} disabled={autoRunning} onClick={startAuto}>{autoRunning ? "자동 업데이트 중…" : "지금 자동 업데이트"}</button>
+      </div>
       {note && <p role={note.error ? "alert" : "status"} style={{ margin: "0 0 10px", fontSize: 13, color: note.error ? "#a33" : "#3f574b" }}>{note.text}</p>}
       {/* 2026-11-03: 안의 표가 넓어도 칸이 화면 밖으로 밀리지 않게 칸 너비를 화면에 고정(minmax(0,1fr)) */}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}>
@@ -159,6 +254,7 @@ export default function DailyRoutine() {
                     {!loaded ? "마지막 처리 확인 중…" : doneAt[item.id] ? `마지막 처리 ${timeLabel(doneAt[item.id])}` : "마지막 처리 기록 없음"}
                   </span>
                   {item.extra && <span style={{ display: "block", fontSize: 12, marginTop: 2, color: wmsColors.muted }}>{item.extra}</span>}
+                  {auto[item.id] && <span role={auto[item.id]?.status === "error" ? "alert" : "status"} style={{ display: "block", fontSize: 12, marginTop: 2, fontWeight: 700, color: auto[item.id]?.status === "error" || auto[item.id]?.status === "login" ? "#a33" : "#3f574b" }}>자동: {auto[item.id]?.status === "done" ? "완료 · " : auto[item.id]?.status === "error" ? "실패 · " : ""}{auto[item.id]?.text}</span>}
                 </div>
                 <div className="routineActions" style={{ display: "grid", gridTemplateColumns: item.shortcut ? "1fr 1fr" : "1fr", gap: 6 }}>
                   {doButton}
