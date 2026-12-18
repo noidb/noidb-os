@@ -8,13 +8,20 @@ import { useEffect, useRef, useState } from "react";
  * - 누르면 지금 보이는 화면을 캡처하고, 화면 주소·최근 오류 문구(콘솔 오류·실패한 요청)·시각을 담아 신고함에 저장한다. 메모는 선택.
  * - 처리 안 된 오류(화면이 멈추는 종류: window error / unhandledrejection)가 저절로 나면 같은 기록을 자동으로 저장한다.
  *   같은 화면·같은 문구는 30분에 한 번, 한 탭에서 최대 5건까지만(같은 오류가 반복돼 신고함이 가득 차지 않게).
- * - 위치: 왼쪽 아래(오른쪽 가운데의 '홈·맨 위로', "/" 오른쪽 저장 메뉴와 겹치지 않게).
- *   화면 아래 고정 바(data-bottom-bar)가 왼쪽 아래를 덮으면 그 위로 비켜 선다.
+ * - 위치(2026-12-18 사용자 요청 변경): 왼쪽 아래 구석은 찾기 어려워, 오른쪽 버튼 줄 맨 아래로 옮겼다.
+ *   일반 화면은 ScrollTopButton의 '홈·맨 위로' 아래, 상품등록("/")은 저장 메뉴(floatingSaveBar) 맨 아래.
+ *   이 컴포넌트는 신고 창·자동 기록만 맡고, 버튼은 openProblemReport()를 부른다.
  * - 신고함: /wms/problem-reports, API: /api/wms/problem-reports
  */
 
 type LoggedError = { at: string; type: string; text: string };
 const API = "/api/wms/problem-reports";
+const OPEN_EVENT = "noidb:problem-report";
+
+/** 오른쪽 버튼 줄(홈·맨 위로 아래, "/"는 저장 메뉴 맨 아래)의 '문제 신고' 버튼이 부른다. */
+export function openProblemReport() {
+  window.dispatchEvent(new Event(OPEN_EVENT));
+}
 const MAX_LOG = 30;
 const log: LoggedError[] = [];
 let installed = false;
@@ -173,8 +180,14 @@ export default function ProblemReportButton() {
   const [draft, setDraft] = useState<{ shot: string | null; at: Date; url: string; errors: LoggedError[] } | null>(null);
   const [note, setNote] = useState("");
   const [toast, setToast] = useState("");
-  const [lift, setLift] = useState(0);
   const autoBusy = useRef(false);
+  const startRef = useRef<() => Promise<void>>(async () => undefined);
+
+  useEffect(() => {
+    const open = () => void startRef.current();
+    window.addEventListener(OPEN_EVENT, open);
+    return () => window.removeEventListener(OPEN_EVENT, open);
+  }, []);
 
   useEffect(() => {
     installCollectors();
@@ -194,23 +207,6 @@ export default function ProblemReportButton() {
     return () => { autoHandler = null; };
   }, []);
 
-  // 아래 고정 바가 왼쪽 아래를 덮으면 그 위로 비켜 선다.
-  useEffect(() => {
-    const update = () => {
-      let next = 0;
-      document.querySelectorAll<HTMLElement>("[data-bottom-bar]").forEach(bar => {
-        const rect = bar.getBoundingClientRect();
-        if (!rect.height || rect.top >= window.innerHeight || rect.left > 150) return;
-        next = Math.max(next, window.innerHeight - rect.top + 8);
-      });
-      setLift(prev => (prev === next ? prev : next));
-    };
-    update();
-    const timer = window.setInterval(update, 1000);
-    window.addEventListener("resize", update);
-    return () => { window.clearInterval(timer); window.removeEventListener("resize", update); };
-  }, [pathname]);
-
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(""), 4000);
@@ -229,6 +225,8 @@ export default function ProblemReportButton() {
     setBusy("");
   };
 
+  startRef.current = start;
+
   const submit = async () => {
     if (!draft || busy) return;
     setBusy("send");
@@ -244,16 +242,6 @@ export default function ProblemReportButton() {
   };
 
   return <>
-    <button
-      type="button"
-      data-problem-report-ui=""
-      className="problemReportButton"
-      style={lift ? { bottom: `${lift}px` } : undefined}
-      onClick={() => void start()}
-      disabled={Boolean(busy)}
-      title="지금 화면과 최근 오류를 신고함에 저장합니다"
-    >{busy === "capture" ? "화면 찍는 중…" : "🚨 문제 신고"}</button>
-
     {draft && <div data-problem-report-ui="" className="problemReportOverlay" role="dialog" aria-modal="true" aria-label="문제 신고" onClick={event => { if (event.target === event.currentTarget && !busy) setDraft(null); }}>
       <div className="problemReportDialog">
         <h2>문제 신고</h2>

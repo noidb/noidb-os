@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { openProblemReport } from "./ProblemReportButton";
 
 const HOME_PATH = "/wms/work-center";
 const GROUP_WIDTH = 92;
@@ -83,7 +84,6 @@ export default function ScrollTopButton() {
   if (pathname === "/") return null;
   const showHome = pathname !== HOME_PATH;
   const topVisible = showTop;
-  if (!showHome && !topVisible) return null;
   const style: React.CSSProperties = {};
   if (left !== null) { style.left = left; style.right = "auto"; }
   return (
@@ -94,6 +94,8 @@ export default function ScrollTopButton() {
       {topVisible && (
         <button type="button" className="softBeigeButton" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} title="화면 맨 위로 부드럽게 올라갑니다">▲ 맨 위로</button>
       )}
+      {/* 2026-12-18 '문제 신고'는 항상 이 줄 맨 아래(작업센터에서도 보임). */}
+      <button type="button" className="softApricotButton" data-problem-report-ui="" onClick={openProblemReport} title="지금 화면과 최근 오류를 신고함에 저장합니다">🚨 문제 신고</button>
     </div>
   );
 }

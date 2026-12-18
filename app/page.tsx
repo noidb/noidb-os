@@ -51,6 +51,7 @@ import type { ImageReplaceCandidate as SheetImageCandidate } from "@/lib/wms/she
 import type { OptionListKey, ProductOptionsConfig } from "@/lib/product-options/types";
 import { syncLatestQuoteTemplates } from "@/lib/product-options/latest-template";
 import { ACTIVE_REGISTRATION_TAB_KEY, ADD_PHOTOS_CHANNEL, type AddPhotosAck, type AddPhotosRequest } from "@/lib/registration-photo-channel";
+import { openProblemReport } from "./ProblemReportButton";
 
 type Product = {
   supplier: string;
@@ -5547,6 +5548,7 @@ export default function Home() {
         <button type="button" className="softPinkButton" disabled={batchBusy} onClick={() => void saveAllAndGo()}>
           {batchBusy ? "저장 중..." : batchMode === "practice" ? "테스트 ZIP" : batchMode === "edit" ? "수정 파일 저장" : batchMode === "domeggook" ? "재고과다 탭에 저장" : colorAddReady ? "새 컬러만 저장" : "전체 파일 저장"}
         </button>
+        <button type="button" className="softApricotButton" data-problem-report-ui="" onClick={openProblemReport} title="지금 화면과 최근 오류를 신고함에 저장합니다">🚨 문제 신고</button>
       </nav>
       <div className="floatingSaveSpacer" aria-hidden="true" />
     </main>
