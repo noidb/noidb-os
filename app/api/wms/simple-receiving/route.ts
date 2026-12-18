@@ -5,6 +5,14 @@ import {loadReceivingCostPlan,applyReceivingCostPlan} from '@/lib/wms/simple-rec
 import {updateCostForSameModel} from '@/lib/wms/product-catalog-write';
 import {hasNoidbActionSession,isSameOriginActionRequest} from '@/lib/wms/noidb-action-auth';
 import {createInboundTransactionStore} from '@/lib/wms/inbound-import-store';
+import {creditWarehouseStock} from '@/lib/wms/warehouse-stock-credit';
+import type {VendorOrderDraftLine} from '@/lib/wms/vendor-order/types';
+// 2026-12-18: 입고완료로 줄이 실제로 바뀐 때만(updatedAt===now) 받은 수량을 창고재고에 더한다. 실패해도 입고완료는 유지.
+async function creditAfterComplete(line:VendorOrderDraftLine|undefined,now:string){
+ if(!line||line.updatedAt!==now||!line.skuId)return {status:'skipped',reason:'변경 없음'};
+ const prev=line.receivingHistory?.at(-1)?.record.receivedQuantity||0;
+ try{return await creditWarehouseStock({lineId:line.id,skuId:line.skuId,previousReceived:prev,nowReceived:line.receivedQuantity||0});}catch(error){return {status:'failed',reason:error instanceof Error?error.message:'창고재고 합산 실패'};}
+}
 export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=180;
 async function lineFor(id:string){const s=await readPickingWaveStore();const lines=s.vendorOrderLines.filter(l=>l.id===id);if(lines.length!==1||!s.vendorOrderDrafts.some(d=>d.id===lines[0].draftId))throw new Error('입고할 발주 품목을 다시 선택해 주세요.');return lines[0];}
 const json=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -22,9 +30,10 @@ export async function POST(request:NextRequest){
   // 2026-12-18: 발주 카드 '수량 수정'은 partial(받은 수량·남은 수량 처리)을 함께 보낸다.
   if(body.action==='complete'&&body.partial!==undefined&&!isPartialReceivingInput(body.partial))throw new Error('받은 수량을 확인해 주세요.');
   if(body.action==='complete'&&typeof body.expectedUpdatedAt==='string'&&Number.isSafeInteger(body.expectedQuantity)&&typeof body.isStockReplenishment==='boolean'){
-   const snapshot=await mutatePickingWaveStore({action:'completeVendorReceivingById',lineId:body.lineId,expectedUpdatedAt:body.expectedUpdatedAt,expectedQuantity:body.expectedQuantity,isStockReplenishment:body.isStockReplenishment,now:new Date().toISOString(),...(body.partial?{partial:{receivedQuantity:body.partial.receivedQuantity,remainder:body.partial.remainder}}:{})});
+   const nowStamp=new Date().toISOString();
+   const snapshot=await mutatePickingWaveStore({action:'completeVendorReceivingById',lineId:body.lineId,expectedUpdatedAt:body.expectedUpdatedAt,expectedQuantity:body.expectedQuantity,isStockReplenishment:body.isStockReplenishment,now:nowStamp,...(body.partial?{partial:{receivedQuantity:body.partial.receivedQuantity,remainder:body.partial.remainder}}:{})});
    const line=snapshot.vendorOrderLines.find(item=>item.id===body.lineId);if(!line)throw new Error('입고할 발주 품목을 다시 선택해 주세요.');
-   return json({success:true,line});
+   return json({success:true,line,warehouse:await creditAfterComplete(line,nowStamp)});
   }
   if(body.action==='complete-preview'||body.action==='complete'){
    const before=await lineFor(body.lineId),preview=completeReceivingPlan(before,body.isStockReplenishment);
@@ -35,8 +44,10 @@ export async function POST(request:NextRequest){
    if(!preview.alreadyCompleted&&!sameAsShown&&body.token!==preview.token)throw new Error('확인 후 발주 품목이 변경되었습니다. 입고완료 내용을 다시 확인해 주세요.');
    // No Google Sheets lock here: completion never touches the product DB, and the blob store write
    // is already guarded by its ETag retry plus completeReceivingLine's change check.
-   const snapshot=await mutatePickingWaveStore({action:'completeVendorReceiving',before,isStockReplenishment:body.isStockReplenishment,now:new Date().toISOString()});
-   return json({success:true,line:snapshot.vendorOrderLines.find(line=>line.id===before.id)});
+   const nowStamp=new Date().toISOString();
+   const snapshot=await mutatePickingWaveStore({action:'completeVendorReceiving',before,isStockReplenishment:body.isStockReplenishment,now:nowStamp});
+   const doneLine=snapshot.vendorOrderLines.find(line=>line.id===before.id);
+   return json({success:true,line:doneLine,warehouse:await creditAfterComplete(doneLine,nowStamp)});
   }
   if(body.action==='cost-preview'){const p=await loadReceivingCostPlan(body.lineId);return json({success:true,preview:{token:p.token,skuId:p.skuId,before:p.before,after:p.after,vat:p.vat,quantity:p.quantity,unitPrice:p.unitPrice,alreadyApplied:p.alreadyApplied}});}
   if(body.action==='cost-apply'){const applied=await applyReceivingCostPlan(body.lineId,String(body.token||''));
