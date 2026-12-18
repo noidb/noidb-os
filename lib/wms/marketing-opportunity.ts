@@ -33,7 +33,7 @@ export interface OpportunityRow extends OpportunityItem {
 }
 export interface OpportunityView {
   capturedAt: string | null; dataBasis: OpportunitySnapshot["dataBasis"]; totalCount: number;
-  rows: OpportunityRow[]; unlinkedCount: number; excludedCount: number; slowStock: number; defaultRate: number;
+  rows: OpportunityRow[]; endedRows: { skuId: string; name: string }[]; unlinkedCount: number; excludedCount: number; slowStock: number; defaultRate: number;
 }
 
 const BLOB_PATH = "noidb-wms/marketing-opportunity/v1/latest.json";
@@ -108,26 +108,26 @@ export function classifyOpportunity(item: OpportunityItem): { group: Opportunity
 
 export async function buildOpportunityView(snapshot: OpportunitySnapshot | null): Promise<OpportunityView> {
   const base = { slowStock: SLOW_STOCK, defaultRate: DEFAULT_COUPON_RATE };
-  if (!snapshot) return { capturedAt: null, dataBasis: null, totalCount: 0, rows: [], unlinkedCount: 0, excludedCount: 0, ...base };
+  if (!snapshot) return { capturedAt: null, dataBasis: null, totalCount: 0, rows: [], endedRows: [], unlinkedCount: 0, excludedCount: 0, ...base };
   const [db, workspace] = await Promise.all([productDbByOptionId(), readWeeklyWorkspace().catch(() => null)]);
   const dbRows = [...new Map([...db.values()].map(row => [row.skuId, row])).values()];
   const excluded = expandMarketingExclusions(dbRows, marketingExcludedListed(workspace?.marketingExcludedSkuIds)).skuIds;
   let unlinked = 0, excludedCount = 0;
   const rows: OpportunityRow[] = [];
+  const endedRows: { skuId: string; name: string }[] = [];
   for (const item of snapshot.items) {
     const row = db.get(item.vendorItemId);
     if (!row) { unlinked++; continue; }
     // 업무 규칙: 단종 분류·마케팅 제외(같은 모델 전부)는 쿠폰 대상에서 뺀다. 제품DB 줄만 본다(재등록·단종 탭 SKU는 여기 안 나옴).
     if (/단종/.test(row.status) || excluded.has(row.skuId)) { excludedCount++; continue; }
-    const ended = snapshot.supplyEnded?.includes(row.skuId) === true;
-    let { group, note } = classifyOpportunity(item);
-    // 공급종료 표시: 잘 팔림(발주 늘리기·홍보 후보)에서는 뺀다. 재고 많고 안 나감이면 쿠폰 대상 그대로(남은 재고 소진).
-    if (ended) { if (group === "hot") { group = "rest"; note = "공급종료 · 남은 재고만 판매"; } else note = `공급종료 · ${note}`; }
+    // 공급종료 표시(2026-12-18): 거래처에서 단종됐지만 창고 재고가 남은 SKU. 잘 팔림·쿠폰(소진용 포함) 어디에도 안 나온다. 해제는 화면 위 '공급종료 N개'에서.
+    if (snapshot.supplyEnded?.includes(row.skuId)) { if (!endedRows.some(e => e.skuId === row.skuId)) endedRows.push({ skuId: row.skuId, name: item.name }); continue; }
+    const { group, note } = classifyOpportunity(item);
     const saved = snapshot.rates?.[row.skuId];
     const rate = Number.isInteger(saved) ? saved! : group === "slow" ? DEFAULT_COUPON_RATE : 0;
-    rows.push({ ...item, ...row, name: item.name, group, rate, note, supplyEnded: ended });
+    rows.push({ ...item, ...row, name: item.name, group, rate, note, supplyEnded: false });
   }
   const order: Record<OpportunityGroup, number> = { hot: 0, slow: 1, rest: 2 };
   rows.sort((a, b) => order[a.group] - order[b.group] || (a.group === "slow" ? b.stock - a.stock : b.sales14 - a.sales14) || b.search7 - a.search7);
-  return { capturedAt: snapshot.capturedAt, dataBasis: snapshot.dataBasis, totalCount: snapshot.totalCount, rows, unlinkedCount: unlinked, excludedCount, ...base };
+  return { capturedAt: snapshot.capturedAt, dataBasis: snapshot.dataBasis, totalCount: snapshot.totalCount, rows, endedRows, unlinkedCount: unlinked, excludedCount, ...base };
 }

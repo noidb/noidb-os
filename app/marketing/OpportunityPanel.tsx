@@ -82,7 +82,7 @@ export default function OpportunityPanel() {
   };
   const toggleEnded = async (skuId: string, ended: boolean) => {
     const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "supply-ended", skuId, ended }) }).then(r => r.json()).catch(() => null);
-    if (res?.ok) { apply(res.view); setMessage(ended ? `SKU ${skuId}: 공급종료로 표시했습니다. 잘 팔림 목록에서는 빠지고, 재고 많고 안 나가면 쿠폰 대상으로 남습니다.` : `SKU ${skuId}: 공급종료 표시를 해제했습니다.`); } else setMessage(res?.error || "공급종료 표시를 저장하지 못했습니다.");
+    if (res?.ok) { apply(res.view); setMessage(ended ? `SKU ${skuId}: 공급종료로 표시했습니다. 마케팅 목록과 쿠폰 대상에서 빠집니다(위 '공급종료' 목록에서 해제 가능).` : `SKU ${skuId}: 공급종료 표시를 해제했습니다.`); } else setMessage(res?.error || "공급종료 표시를 저장하지 못했습니다.");
   };
   const makeCoupon = async () => {
     setBusy("coupon"); setMessage("");
@@ -110,6 +110,17 @@ export default function OpportunityPanel() {
           {view?.capturedAt ? `마지막 읽음 ${kst(view.capturedAt)}${view.dataBasis?.endDate ? ` · 쿠팡 기준 ${view.dataBasis.startDate}~${view.dataBasis.endDate}` : ""} · 쿠팡 ${won(view.totalCount)}개 중 옵션ID 미연결 ${won(view.unlinkedCount)} · 제외 ${won(view.excludedCount)}` : "아직 읽은 자료가 없습니다."}
         </span>
       </div>
+      {view?.endedRows?.length ? (
+        <details style={{ margin: "8px 0", fontSize: 13 }}>
+          <summary style={{ cursor: "pointer" }}>공급종료 표시 {view.endedRows.length}개 (목록·쿠폰에서 빠짐) — 눌러서 보기·해제</summary>
+          {view.endedRows.map(e => (
+            <div key={e.skuId} style={{ display: "flex", gap: 8, alignItems: "center", padding: "3px 0" }}>
+              <span>{e.skuId} {e.name}</span>
+              <button style={{ ...wmsGhostButton, padding: "2px 8px", fontSize: 12 }} onClick={() => void toggleEnded(e.skuId, false)}>해제</button>
+            </div>
+          ))}
+        </details>
+      ) : null}
       {message ? <p style={{ background: wmsColors.surfaceBeige, padding: "8px 12px", borderRadius: 8 }}>{message}</p> : null}
       <div style={{ display: "flex", gap: 6, margin: "12px 0", flexWrap: "wrap" }}>
         {GROUPS.map(g => (
@@ -137,7 +148,7 @@ export default function OpportunityPanel() {
                 <td style={cell}>{won(row.cart7)}</td>
                 <td style={cell}>{won(row.sales14)}</td>
                 <td style={cell}>{row.reviews}</td>
-                <td style={cell}><button style={{ ...wmsGhostButton, padding: "2px 8px", fontSize: 12, ...(row.supplyEnded ? { background: wmsColors.slateDark, color: "#fff" } : {}) }} onClick={() => void toggleEnded(row.skuId, !row.supplyEnded)}>{row.supplyEnded ? "공급종료 해제" : "공급종료"}</button></td>
+                <td style={cell}><button style={{ ...wmsGhostButton, padding: "2px 8px", fontSize: 12 }} onClick={() => void toggleEnded(row.skuId, true)}>공급종료</button></td>
                 <td style={cell}>{row.note}</td>
               </tr>
             ))}
