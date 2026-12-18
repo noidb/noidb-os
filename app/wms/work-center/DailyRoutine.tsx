@@ -162,12 +162,8 @@ export default function DailyRoutine() {
     setAutoRunning(true);
     setNote({ text: `${onlyIds?.length ? "업데이트" : "전체 업데이트"}를 시작합니다. 쿠팡 탭이 열리고 끝나면 이 화면으로 돌아옵니다.` });
     setAuto(Object.fromEntries(targets.map(item => [item.id, { status: "waiting", text: "차례를 기다리는 중" }])));
-    // 2026-12-18 사용자 요청: 6번은 매번 한 달(45쪽)을 다 읽지 않고, 이미 반영된 마지막 입고일 3일 전부터만 읽는다(처음이면 최근 31일).
-    const kst = (offsetDays: number) => new Date(Date.now() + 9 * 3600000 + offsetDays * 86400000).toISOString().slice(0, 10);
-    const earliest = kst(-30), today = kst(0);
-    const fromLast = settlement?.lastDate ? new Date(Date.parse(`${settlement.lastDate}T00:00:00Z`) - 3 * 86400000).toISOString().slice(0, 10) : earliest;
-    const settlementStartDate = fromLast < earliest ? earliest : fromLast > today ? today : fromLast;
-    window.postMessage({ type: "NOIDB_DAILY_RUN", requestId, steps: targets.map(item => item.step), options: { settlementStartDate } }, window.location.origin);
+    // 2026-12-18 사용자 결정: 6번은 주 1회(월요일 정기 업데이트)라 누락 없게 항상 최근 31일 전부 읽는다(확장 기본값).
+    window.postMessage({ type: "NOIDB_DAILY_RUN", requestId, steps: targets.map(item => item.step) }, window.location.origin);
     // 확장이 없거나 옛 버전이면 응답이 없다.
     window.setTimeout(() => {
       if (autoRequestRef.current !== requestId) return;
@@ -177,7 +173,7 @@ export default function DailyRoutine() {
       setNote({ text: "크롬 확장 'NOID-B 서플라이허브 연결'이 응답하지 않습니다. 이 페이지를 F5로 새로고침한 뒤 다시 눌러 주세요.", error: true });
     }, 8000);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settlement]);
+  }, []);
 
   // '새로고침'·'정리행 미리보기'를 다시 누르면 같은 칸을 처음부터 다시 실행한다(부품을 새로 그림).
   const [runKey, setRunKey] = useState(0);
