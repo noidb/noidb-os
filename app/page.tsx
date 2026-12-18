@@ -87,7 +87,54 @@ type Analysis = {
   confidence?: number;
 };
 
-type ProductPhoto = { id: string; name: string; dataUrl: string };
+// crop: 1번 카드에서 휠로 확대·끌어 옮긴 보기(zoom 1~8, x·y는 칸 한 변 대비 이동 비율). 이 보기 그대로 잘라 AI 분석에 보낸다.
+type PhotoView = { zoom: number; x: number; y: number };
+type ProductPhoto = { id: string; name: string; dataUrl: string; crop?: PhotoView };
+
+// 2026-12-18 1번 카드 보기 → 원본 사진에서 잘라낼 정사각형(픽셀). 카드는 사진을 정사각형으로 꽉 채워(cover) 보여 준다.
+function photoViewRect(view: PhotoView, w: number, h: number) {
+  const m = Math.min(w, h);
+  const side = m / view.zoom;
+  const cx = Math.max(side / 2, Math.min(w - side / 2, w / 2 - (view.x * m) / view.zoom));
+  const cy = Math.max(side / 2, Math.min(h - side / 2, h / 2 - (view.y * m) / view.zoom));
+  return { sx: cx - side / 2, sy: cy - side / 2, side };
+}
+function clampPhotoView(view: PhotoView, w: number, h: number): PhotoView {
+  const zoom = Math.max(1, Math.min(8, view.zoom));
+  // 카드는 가운데 정사각형만 보여 주므로 그 안에서만 옮길 수 있다(바깥 빈칸이 보이지 않게).
+  void w; void h;
+  const limit = (zoom - 1) / 2;
+  return { zoom, x: Math.max(-limit, Math.min(limit, view.x)), y: Math.max(-limit, Math.min(limit, view.y)) };
+}
+function isDefaultPhotoView(view?: PhotoView) {
+  return !view || (view.zoom <= 1.001 && Math.abs(view.x) < 0.001 && Math.abs(view.y) < 0.001);
+}
+/** AI 분석·검색어 분석에 보낼 사진: 카드에서 확대·이동했으면 보이는 부분만 잘라서, 아니면 원본 전체. */
+async function analysisPhotoDataUrl(photo: ProductPhoto): Promise<string> {
+  if (isDefaultPhotoView(photo.crop)) return photo.dataUrl;
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = photo.dataUrl;
+    });
+    const w = img.naturalWidth, h = img.naturalHeight;
+    const { sx, sy, side } = photoViewRect(clampPhotoView(photo.crop!, w, h), w, h);
+    const out = Math.max(1, Math.round(Math.min(1600, side)));
+    const canvas = document.createElement("canvas");
+    canvas.width = out;
+    canvas.height = out;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return photo.dataUrl;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, sx, sy, side, side, 0, 0, out, out);
+    return canvas.toDataURL("image/jpeg", 0.92);
+  } catch {
+    return photo.dataUrl;
+  }
+}
 // originDataUrl: 위 이미지 목록에서 칸으로 끌어올 때의 "목록 모양" 그대로의 사진. 삭제하면 편집본이 아니라 이걸로 목록에 돌아간다.
 // kind: AI 사진편집에서 확인한 제품컷·착용컷 구분(빈 칸 자동 채우기에 쓴다).
 type SlotImage = { dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear" };
@@ -944,7 +991,8 @@ export default function Home() {
             id: p.id || `p-${i}`,
             name: p.name || `사진${i + 1}.jpg`,
             dataUrl: p.dataUrl,
-          })).filter((p: ProductPhoto) => p.dataUrl?.startsWith("data:image/"))
+            crop: p.crop && typeof p.crop.zoom === "number" ? { zoom: p.crop.zoom, x: Number(p.crop.x) || 0, y: Number(p.crop.y) || 0 } : undefined,
+          })).filter((p: ProductPhoto) => p.dataUrl?.startsWith("data:image/")).slice(0, 1)
         );
       } else if (typeof draft.imageDataUrl === "string" && draft.imageDataUrl.startsWith("data:image/")) {
         setPhotos([{ id: "legacy", name: "기존사진.jpg", dataUrl: draft.imageDataUrl }]);
@@ -1594,22 +1642,16 @@ export default function Home() {
       setPhotoMessage("JPG/JPEG/PNG만 업로드할 수 있습니다.");
       return;
     }
-    const room = MAX_PHOTOS - photos.length;
-    if (room <= 0) {
-      setPhotoMessage(`사진은 최대 ${MAX_PHOTOS}장까지입니다.`);
-      return;
-    }
-    const slice = files.slice(0, room);
-    const items: ProductPhoto[] = [];
-    for (const file of slice) {
-      items.push({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        name: file.name,
-        dataUrl: await readFile(file),
-      });
-    }
-    setPhotos(prev => [...prev, ...items]);
-    setPhotoMessage(`${items.length}장 추가됨. 첫 번째 사진이 AI 분석에 사용됩니다.`);
+    // 2026-12-18 분석 사진은 한 장만 쓴다 → 새 사진이 들어오면 기존 사진을 대신한다.
+    const file = files[0];
+    const item: ProductPhoto = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      name: file.name,
+      dataUrl: await readFile(file),
+    };
+    const replaced = photos.length > 0;
+    setPhotos([item]);
+    setPhotoMessage(replaced ? "사진을 바꿨습니다." : "");
   };
 
   // 2026-11-30 칸 어디에 놓아도 받는다. 파일은 그대로, 인터넷 창의 이미지는 주소로 가져온다(막힌 사이트는 안내).
@@ -1631,6 +1673,10 @@ export default function Home() {
     setPhotos(prev => prev.filter(p => p.id !== id));
   };
 
+  const setPhotoCrop = (id: string, crop: PhotoView) => {
+    setPhotos(prev => prev.map(p => p.id === id ? { ...p, crop: isDefaultPhotoView(crop) ? undefined : crop } : p));
+  };
+
   const reorderPhoto = (from: number, to: number) => {
     if (from === to) return;
     setPhotos(prev => {
@@ -1649,7 +1695,7 @@ export default function Home() {
     setLoading(true);
     setMessage("AI가 첫 번째 사진을 분석하고 있습니다...");
     try {
-      const compressed = await compressImageDataUrl(photos[0].dataUrl, 1600, 0.82);
+      const compressed = await compressImageDataUrl(await analysisPhotoDataUrl(photos[0]), 1600, 0.82);
       const res = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1740,7 +1786,7 @@ export default function Home() {
     setSourcingLoading(true);
     setSourcingMessage("사진의 소재·분류·디자인을 조합해 검색어를 만들고 있습니다...");
     try {
-      const imageDataUrl = await compressImageDataUrl(photos[0].dataUrl, 1600, 0.82);
+      const imageDataUrl = await compressImageDataUrl(await analysisPhotoDataUrl(photos[0]), 1600, 0.82);
       const res = await fetch("/api/sourcing", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -4479,44 +4525,17 @@ export default function Home() {
           이곳에는 상품 확인과 이미지 검색에 사용할 사진을 넣어주세요.
           실제 쿠팡에 사용할 이미지는 아래 이미지 등록칸에 직접 넣습니다.
         </p>
-        <div className={"dropZone" + (draggingPhotos ? " dragging" : "")}>
-          <label>
-            <input
-              type="file"
-              accept="image/jpeg,image/jpg,image/png,.jpg,.jpeg,.png"
-              multiple
-              hidden
-              onChange={e => {
-                if (e.target.files?.length) void addPhotoFiles(e.target.files);
-                e.target.value = "";
-              }}
-            />
-            <strong>클릭 · 드래그앤드롭 · Ctrl+V 붙여넣기</strong>
-            <span>제품이 가장 잘 나온 사진으로 분석합니다</span>
-          </label>
-        </div>
         {photoMessage && <p className="detailMessage">{photoMessage}</p>}
+        {/* 2026-12-18 분석 사진은 한 장 → 입력칸을 카드 안으로 합침. 사진이 없으면 카드가 입력칸, 있으면 클릭 후 휠로 확대·축소. */}
         <div className="photoGrid">
-          {photos.map((photo, index) => (
-            <div
-              key={photo.id}
-              className={"photoCard" + (index === 0 ? " primary" : "")}
-              draggable
-              onDragStart={() => setDragPhotoIndex(index)}
-              onDragOver={e => e.preventDefault()}
-              onDrop={() => {
-                if (dragPhotoIndex !== null) reorderPhoto(dragPhotoIndex, index);
-                setDragPhotoIndex(null);
-              }}
-            >
-              {index === 0 && <span className="badgePrimary">AI분석</span>}
-              <img src={photo.dataUrl} alt={photo.name} />
-              <div className="photoActions">
-                <button type="button" onClick={() => setLightbox(photo.dataUrl)}>확대</button>
-                <button type="button" onClick={() => removePhoto(photo.id)}>삭제</button>
-              </div>
-            </div>
-          ))}
+          <AnalysisPhotoCard
+            photo={photos[0] || null}
+            dragging={draggingPhotos}
+            onFiles={files => { void addPhotoFiles(files); }}
+            onCrop={crop => { if (photos[0]) setPhotoCrop(photos[0].id, crop); }}
+            onZoomView={() => { if (photos[0]) setLightbox(photos[0].dataUrl); }}
+            onRemove={() => { if (photos[0]) removePhoto(photos[0].id); }}
+          />
         </div>
         <button className="aiButton" type="button" disabled={loading} onClick={analyzeImage}>
           {loading ? "분석 중..." : "AI 사진분석"}
@@ -5593,6 +5612,132 @@ function dataUrlBytes(src: string) {
 function formatBytes(bytes: number) {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(bytes / 1024))}KB`;
 }
+// 2026-12-18 1번 제품사진 카드: 사진이 없으면 클릭·끌어놓기·Ctrl+V 입력칸, 있으면 한 번 클릭한 뒤 휠로 확대·축소하고 끌어서 옮긴다(5번 칸과 같은 방식).
+function AnalysisPhotoCard({ photo, dragging, onFiles, onCrop, onZoomView, onRemove }: {
+  photo: ProductPhoto | null; dragging: boolean; onFiles: (files: FileList) => void;
+  onCrop: (crop: PhotoView) => void; onZoomView: () => void; onRemove: () => void;
+}) {
+  const [active, setActive] = useState(false);
+  const [view, setView] = useState<PhotoView>(photo?.crop || { zoom: 1, x: 0, y: 0 });
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  const onCropRef = useRef(onCrop);
+  onCropRef.current = onCrop;
+  const dragRef = useRef<{ px: number; py: number; vx: number; vy: number; moved: boolean } | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const photoId = photo?.id || "";
+
+  // 사진이 바뀌면 그 사진의 보기로 돌아간다.
+  useEffect(() => {
+    setView(photo?.crop || { zoom: 1, x: 0, y: 0 });
+    setSize(null);
+    setActive(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photoId]);
+
+  const apply = (next: PhotoView) => {
+    const dims = sizeRef.current;
+    const v = dims ? clampPhotoView(next, dims.w, dims.h) : { ...next, zoom: Math.max(1, Math.min(8, next.zoom)) };
+    viewRef.current = v;
+    setView(v);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => onCropRef.current(viewRef.current), 250);
+  };
+
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!activeRef.current) return;
+      event.preventDefault();
+      const v = viewRef.current;
+      apply({ ...v, zoom: v.zoom * (event.deltaY < 0 ? 1.06 : 1 / 1.06) });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photoId]);
+
+  // 카드 바깥을 누르면 휠 확대·축소를 끈다.
+  useEffect(() => {
+    if (!active) return;
+    const onOutside = (event: PointerEvent) => {
+      if (frameRef.current && !frameRef.current.contains(event.target as Node)) setActive(false);
+    };
+    document.addEventListener("pointerdown", onOutside);
+    return () => document.removeEventListener("pointerdown", onOutside);
+  }, [active]);
+
+  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+
+  const fileInput = (
+    <input ref={fileRef} type="file" accept="image/jpeg,image/jpg,image/png,.jpg,.jpeg,.png" hidden
+      onChange={e => { if (e.target.files?.length) onFiles(e.target.files); e.target.value = ""; }} />
+  );
+
+  if (!photo) {
+    return (
+      <div className={"photoCard primary analysisPhotoEmpty" + (dragging ? " dragging" : "")}
+        role="button" tabIndex={0}
+        onClick={() => fileRef.current?.click()}
+        onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileRef.current?.click(); } }}>
+        {fileInput}
+        <strong>클릭 · 드래그앤드롭 · Ctrl+V 붙여넣기</strong>
+        <span>제품이 가장 잘 나온 사진 한 장으로 분석합니다</span>
+      </div>
+    );
+  }
+
+  const zoomed = !isDefaultPhotoView(view);
+  return (
+    <div className={"photoCard primary" + (dragging ? " dragging" : "")}>
+      {fileInput}
+      <span className="badgePrimary">AI분석</span>
+      <div ref={frameRef} className={"analysisPhotoFrame" + (active ? " active" : "")}
+        title={active ? "휠: 확대·축소 / 끌기: 위치 이동" : "클릭하면 휠로 확대·축소할 수 있습니다"}
+        onPointerDown={event => {
+          if (event.button !== 0) return;
+          setActive(true);
+          event.currentTarget.setPointerCapture(event.pointerId);
+          dragRef.current = { px: event.clientX, py: event.clientY, vx: viewRef.current.x, vy: viewRef.current.y, moved: false };
+        }}
+        onPointerMove={event => {
+          const start = dragRef.current;
+          if (!start) return;
+          const side = event.currentTarget.getBoundingClientRect().width || 1;
+          const dx = event.clientX - start.px, dy = event.clientY - start.py;
+          if (!start.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+          start.moved = true;
+          apply({ ...viewRef.current, x: start.vx + dx / side, y: start.vy + dy / side });
+        }}
+        onPointerUp={() => { dragRef.current = null; }}
+        onPointerCancel={() => { dragRef.current = null; }}>
+        <img src={photo.dataUrl} alt={photo.name} draggable={false}
+          style={{ transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.zoom})` }}
+          onLoad={e => {
+            const dims = { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight };
+            sizeRef.current = dims;
+            setSize(dims);
+          }} />
+        {active && <span className="analysisPhotoHint">휠로 확대·축소</span>}
+      </div>
+      <div className="photoActions">
+        {zoomed && <button type="button" onClick={() => apply({ zoom: 1, x: 0, y: 0 })}>원래 크기</button>}
+        <button type="button" onClick={onZoomView}>확대</button>
+        <button type="button" onClick={() => fileRef.current?.click()}>사진 바꾸기</button>
+        <button type="button" onClick={onRemove}>삭제</button>
+      </div>
+    </div>
+  );
+}
+
 function PoolThumb({ src, alt, onOpen }: { src: string; alt: string; onOpen?: () => void }) {
   const [info, setInfo] = useState<PoolThumbInfo | null>(() => poolThumbCache.get(poolThumbKey(src)) || null);
   useEffect(() => {

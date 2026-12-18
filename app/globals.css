@@ -1033,3 +1033,12 @@ html,body{overflow-x:clip}
 .quoteGroupItem .quoteModelChipsLimited{max-height:190px;overflow-y:auto;padding-right:4px}
 .quoteModelChip .quoteChipSide{display:flex;flex-direction:column;align-items:center;gap:3px}
 .quoteModelChip .quoteChipPrev{min-height:0;padding:1px 6px;border:1px solid #d6cec3;border-radius:6px;background:#f4f1ec;color:#4b4744;font-size:10px;font-weight:700;box-shadow:none;cursor:pointer}
+/* 2026-12-18 1번 제품사진: 입력칸을 카드 안으로 합침·클릭 후 휠 확대 */
+.photoCard.analysisPhotoEmpty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;aspect-ratio:1;border:2px dashed #cbd5e1;background:#fafafa;cursor:pointer;text-align:center;box-shadow:none}
+.photoCard.analysisPhotoEmpty strong{color:#111827;font-size:14px}
+.photoCard.analysisPhotoEmpty span{color:#6b7280;font-size:12px;line-height:1.5}
+.photoCard.dragging{border-color:#0f766e;background:#f0fdfa}
+.analysisPhotoFrame{position:relative;overflow:hidden;border-radius:8px;aspect-ratio:1;cursor:pointer;touch-action:none;outline:2px solid transparent;outline-offset:1px}
+.analysisPhotoFrame.active{cursor:grab;outline-color:#60766a}
+.photoCard .analysisPhotoFrame img{border-radius:0;transform-origin:center;user-select:none}
+.analysisPhotoHint{position:absolute;right:6px;bottom:6px;background:rgba(37,37,37,.72);color:#fff;font-size:11px;font-weight:700;padding:3px 7px;border-radius:999px;pointer-events:none}
