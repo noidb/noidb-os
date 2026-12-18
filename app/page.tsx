@@ -836,6 +836,8 @@ export default function Home() {
   const [titleBackup, setTitleBackup] = useState("");
   const [tagsBackup, setTagsBackup] = useState("");
   const [reregisterModelName, setReregisterModelName] = useState("");
+  /** 2026-12-18 재등록으로 불러온 옛 상품명. 저장 전에 새 상품명이 옛것 그대로인지 확인하는 데만 쓴다(임시저장에도 보관). */
+  const [reregisterOldTitle, setReregisterOldTitle] = useState("");
   /** 제품DB에 없는 로켓 미등록 모델을 신규 등록 중 — 모델명은 고정하되, 채울 값이 없으므로 AI 분석 결과로 기본정보를 채운다. */
   const [rocketNewModel, setRocketNewModel] = useState(false);
   // 2026-12-14 진짜 재등록(제품DB 기존 줄)만 모델명을 잠근다. Wing 등록검토(로켓 미등록)는 신규 등록이라 고칠 수 있다.
@@ -1091,6 +1093,7 @@ export default function Home() {
           return;
         }
         setCostExVatInput("");
+        setReregisterOldTitle(String(first.productName || "").split(",")[0].trim());
         setProduct({
           ...DEFAULT_PRODUCT,
           supplier: String(first.vendorName || ""),
@@ -2922,7 +2925,7 @@ export default function Home() {
       product, analysis, photos, mainWear, allOptions, optionThumbs, variantThumbs, detailCut, wear01, wear02, customSlots,
       detailImages, detailHeader, detailFooter, detailPreview, sourcingUrls, sourcingUrlInputs, sourcingImages,
       uploadPool, title, tags, sourcingAnalysis,
-      labelManufactureYearMonth, labelManufacturerName, labelImporterName, reregisterModelName, rocketNewModel, logoAppliedPreview,
+      labelManufactureYearMonth, labelManufacturerName, labelImporterName, reregisterModelName, reregisterOldTitle, rocketNewModel, logoAppliedPreview,
       registrationUploadReady: registrationUploadReadyRef.current?.model === model ? registrationUploadReadyRef.current : null,
     },
   });
@@ -3093,6 +3096,7 @@ export default function Home() {
     // 예전 임시저장에는 이 값이 없으므로, 재등록 목록에서 연 같은 모델이면 현재 재등록 표시를 그대로 둔다.
     const draftModel = String(data.product?.modelName || record.model || "").trim().toLowerCase();
     setRocketNewModel(Boolean(data.rocketNewModel));
+    setReregisterOldTitle(prev => typeof data.reregisterOldTitle === "string" ? data.reregisterOldTitle : prev);
     setReregisterModelName(prev => data.reregisterModelName
       ? String(data.reregisterModelName)
       : prev && prev.trim().toLowerCase() === draftModel ? prev : "");
@@ -3797,6 +3801,8 @@ export default function Home() {
     return `사진 모으기: 이동 ${report.moved.length} · 중복정리 ${report.duplicates.length} · 실패 ${report.failed.length}${report.failed.length ? "(실패한 파일은 원래 자리에 그대로)" : ""} · 확인 필요 ${report.review.length} · 빈 폴더 ${report.removedFolders.length}개 정리 → ${report.target}`;
   };
 
+  const goToBasicInfo = () => document.getElementById("basic-info-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+
   const batchSave = async () => {
     if (batchMode === "edit") { await saveForEdit(); return; }
     if (batchMode === "domeggook") { await saveForDomeggook(); return; }
@@ -3812,6 +3818,7 @@ export default function Home() {
     if (isActual && !dbHandle && dbSupported) required.push("상품등록자동저장 폴더 연결");
     if (required.length) {
       setBatchStatus(`필수 항목 부족: ${required.join(", ")}`);
+      if (required.some(item => item === "치수" || item === "사이즈" || item === "카테고리")) goToBasicInfo();
       return;
     }
     // 폴더 선택·권한 창은 버튼을 누른 직후에만 열리므로 다른 확인보다 먼저 전체제품사진 연결을 확인한다(처음 한 번만 고르면 기억). 취소하면 사진 모으기만 건너뛴다.
@@ -3873,6 +3880,19 @@ export default function Home() {
     // 2026-12-17 권장 항목 부족은 저장을 멈추지 않고(확인창 없음) 저장 결과 줄 끝에 참고로만 알린다.
     const recommendedNote = recommended.length ? ` · 참고: ${recommended.join(", ")} 없이 저장했어요` : "";
 
+    // 2026-12-18 저장 직전 기본정보 점검: 문제가 있을 때만 확인창 하나로 알린다(덮어쓰기 확인창이 뜨면 그 안에 합친다).
+    const basicWarnings: string[] = [];
+    if (isActual) {
+      const normalizeText = (value: string) => value.replace(/\s+/g, " ").trim().toLowerCase();
+      const dim = product.dimension.trim();
+      const sampleDim = defaultDimension(product.category).trim();
+      if (dim && sampleDim && normalizeText(dim) === normalizeText(sampleDim)) basicWarnings.push(`치수가 자동 견본 그대로예요: ${dim}`);
+      else if (dim && !/\d/.test(dim)) basicWarnings.push(`치수에 숫자가 없어요: ${dim}`);
+      if (DEFAULT_PRODUCT.keyword && title.includes(DEFAULT_PRODUCT.keyword)) basicWarnings.push(`상품명에 기본 키워드 '${DEFAULT_PRODUCT.keyword}'가 남아 있어요`);
+      if (reregisterModelName && reregisterOldTitle && normalizeText(title) === normalizeText(reregisterOldTitle)) basicWarnings.push(`상품명이 옛 상품명 그대로예요: ${reregisterOldTitle}`);
+    }
+    const basicWarnText = basicWarnings.length ? `※ 3번 기본정보를 확인해 주세요\n- ${basicWarnings.join("\n- ")}\n\n` : "";
+    let basicWarnShown = false;
     let overwriteApproved = false;
     // 2026-12-17 이미 대기목록에 있는 모델을 다시 '전체 파일 저장'하면, 바뀌는 항목을 먼저 보여 주고 덮어쓸지 묻는다(새 모델·새 컬러만 추가는 묻지 않음).
     if (isActual && !colorAddExisting) {
@@ -3889,8 +3909,10 @@ export default function Home() {
           if (diffs.length) {
             const shown = diffs.slice(0, 12).join("\n- ");
             const more = diffs.length > 12 ? `\n- 그 밖에 ${diffs.length - 12}개` : "";
-            if (!window.confirm(`${model}은(는) 이미 저장되어 묶음 견적서 대기목록에 있어요.\n지금 저장하면 아래 ${diffs.length}개 항목이 바뀝니다:\n- ${shown}${more}\n\n(사진은 비교하지 않아요)\n확인 = 덮어쓰기 / 취소 = 저장하지 않음`)) {
+            basicWarnShown = true;
+            if (!window.confirm(`${basicWarnText}${model}은(는) 이미 저장되어 묶음 견적서 대기목록에 있어요.\n지금 저장하면 아래 ${diffs.length}개 항목이 바뀝니다:\n- ${shown}${more}\n\n(사진은 비교하지 않아요)\n확인 = 덮어쓰기 / 취소 = 저장하지 않음${basicWarnings.length ? "\n(취소하면 3번 기본정보로 이동해요)" : ""}`)) {
               setBatchStatus("덮어쓰기를 취소했습니다. 상품 폴더와 Google 제품DB는 변경하지 않았습니다.");
+              if (basicWarnings.length) goToBasicInfo();
               return;
             }
             overwriteApproved = true; // 같은 이름 파일 덮어쓰기 확인창을 한 번 더 띄우지 않는다.
@@ -3907,6 +3929,12 @@ export default function Home() {
           }
         }
       } catch { /* 비교 오류가 저장을 막지 않게 한다 */ }
+    }
+
+    if (basicWarnings.length && !basicWarnShown && !window.confirm(`${basicWarnText}확인 = 그대로 저장 / 취소 = 저장하지 않고 3번 기본정보로 이동`)) {
+      setBatchStatus("기본정보 확인을 위해 저장을 멈췄습니다. 상품 폴더와 Google 제품DB는 변경하지 않았습니다.");
+      goToBasicInfo();
+      return;
     }
 
     setBatchBusy(true);
@@ -4522,7 +4550,7 @@ export default function Home() {
           initialCategory={categoryManagerFor} onClose={() => setCategoryManagerFor(null)} />
       )}
       {/* 3. 기본정보 */}
-      <section className="card full basicInfoCard">
+      <section className="card full basicInfoCard" id="basic-info-section">
         <h2>3. 기본정보 확인</h2>
         <div className="formGrid">
           <Field label={<>거래처<ManageLink onClick={() => setManageList("suppliers")} /></>}>
