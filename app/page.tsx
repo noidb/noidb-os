@@ -3850,7 +3850,14 @@ export default function Home() {
 
   const goToBasicInfo = () => document.getElementById("basic-info-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
+  // 2026-12-18 저장 버튼이 두 번 눌려(아래 버튼+떠있는 버튼) 저장·원본 이동이 동시에 돌면 늦은 쪽이 '파일 없음'으로 실패 표시되던 문제: 클릭 즉시 잠근다.
+  const batchSaveRunning = useRef(false);
   const batchSave = async () => {
+    if (batchSaveRunning.current) return;
+    batchSaveRunning.current = true;
+    try { await batchSaveInner(); } finally { batchSaveRunning.current = false; }
+  };
+  const batchSaveInner = async () => {
     if (batchMode === "edit") { await saveForEdit(); return; }
     if (batchMode === "domeggook") { await saveForDomeggook(); return; }
     const isActual = batchMode === "actual";

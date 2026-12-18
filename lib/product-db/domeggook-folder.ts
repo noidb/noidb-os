@@ -600,6 +600,21 @@ export async function moveOriginals(
       target.existing.push({ name: targetName, size: source.size, handle: targetHandle });
       report.moved.push(targetName === item.name ? `${item.relPath} → ${destName}` : `${item.relPath} → ${destName}/${targetName}`);
     } catch (e) {
+      // 2026-12-18 원본 파일이 사라졌는데 같은 이름·크기 파일이 이미 도착 폴더에 있으면 실패가 아니라 '이미 옮겨짐'(다른 저장이 먼저 옮김)으로 본다.
+      if (e instanceof DOMException && e.name === "NotFoundError") {
+        const target = dests.get(destName);
+        let present = false;
+        try {
+          const fresh = target ? await target.dir.getFileHandle(item.name).catch(() => null) : null;
+          if (fresh && (await fresh.getFile()).size === item.size) present = true;
+          else if (target && [...target.taken].some(name => name.startsWith(item.name.replace(/\.[^.]+$/, "").toLowerCase() + "_"))) {
+            for await (const [entryName, entry] of (target.dir as any).entries()) {
+              if (entry.kind === "file" && entryName.toLowerCase().startsWith(item.name.replace(/\.[^.]+$/, "").toLowerCase()) && (await (entry as FileSystemFileHandle).getFile()).size === item.size) { present = true; break; }
+            }
+          }
+        } catch { /* 확인 실패는 실패로 둔다 */ }
+        if (present) { report.duplicates.push(`${item.relPath} (이미 ${destName}에 옮겨져 있음)`); continue; }
+      }
       report.failed.push(`${item.relPath}: ${e instanceof Error ? e.message : "알 수 없는 오류"}`);
     }
   }
