@@ -11,7 +11,8 @@ import WarehouseRecheckCleanup from "@/app/wms/inbound/shipments/WarehouseRechec
  * 작업센터 맨 위 '최신정보 업데이트'(2026-10-21 사용자 요청).
  * 매일·수시·며칠에 한 번 하는 일이 화면 여기저기 흩어져 있어 잊기 쉬워서 한곳에 모은다.
  * - '하기': 사이트 안에서 처리(공급상태 반영·구글시트 정리·WIMS 등록상태는 원래 화면의 같은 부품을 여기서 펼쳐 바로 실행).
- * - '바로가기': 그 일을 하는 쿠팡 화면을 새 탭으로 연다.
+ * - '업데이트'(1·3·5·6번): 확장이 그 칸만 쿠팡에서 자동으로 받아 온다. 오른쪽 위 '전체 업데이트'는 전부 차례로.
+ * - '바로가기'(자동이 아직 없는 2번만): 그 일을 하는 쿠팡 화면을 새 탭으로 연다.
  * - 항목마다 마지막으로 처리한 시각을 서버에 남겨 회사·집·모바일에서 같게 보인다(하기·바로가기를 누르거나 반영·정리를 마쳤을 때).
  * - 부품은 펼칠 때만 그려 화면을 열 때 느려지지 않는다.
  */
@@ -108,7 +109,7 @@ export default function DailyRoutine() {
       if (m.type !== "NOIDB_DAILY_STATUS") return;
       if (m.step === "all") {
         setAutoRunning(false);
-        setNote({ text: m.status === "finished" ? "자동 업데이트를 마쳤습니다." : "자동 업데이트 중 실패한 단계가 있습니다. 각 칸의 이유를 확인해 주세요.", error: m.status !== "finished" });
+        setNote({ text: m.status === "finished" ? "업데이트를 마쳤습니다." : "업데이트 중 실패한 단계가 있습니다. 각 칸의 이유를 확인해 주세요.", error: m.status !== "finished" });
         return;
       }
       const step = (m.step === "settlement" ? "settlement-inbound" : m.step === "supply" ? "supply-status" : m.step) as RoutineId;
@@ -151,14 +152,17 @@ export default function DailyRoutine() {
   }, [mark]);
   // 확장에 보내는 단계 이름(6번은 'settlement')과 화면 칸 id
   const AUTO_STEPS: Array<{ step: string; id: RoutineId }> = [{ step: "supply", id: "supply-status" }, { step: "receipts", id: "receipts" }, { step: "wims", id: "wims" }, { step: "settlement", id: "settlement-inbound" }];
-  const startAuto = useCallback(() => {
+  // 2026-12-18 사용자 요청: 오른쪽 위 '전체 업데이트'(매주 월요일)는 전부, 칸마다 '업데이트'는 그 칸만 실행한다.
+  const startAuto = useCallback((onlyIds?: RoutineId[]) => {
+    const targets = onlyIds?.length ? AUTO_STEPS.filter(item => onlyIds.includes(item.id)) : AUTO_STEPS;
+    if (!targets.length) return;
     const requestId = `daily_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     autoRequestRef.current = requestId;
     autoRepliedRef.current = false;
     setAutoRunning(true);
-    setNote({ text: "자동 업데이트를 시작합니다. 쿠팡 탭이 열리고 끝나면 이 화면으로 돌아옵니다." });
-    setAuto(Object.fromEntries(AUTO_STEPS.map(item => [item.id, { status: "waiting", text: "차례를 기다리는 중" }])));
-    window.postMessage({ type: "NOIDB_DAILY_RUN", requestId, steps: AUTO_STEPS.map(item => item.step) }, window.location.origin);
+    setNote({ text: `${onlyIds?.length ? "업데이트" : "전체 업데이트"}를 시작합니다. 쿠팡 탭이 열리고 끝나면 이 화면으로 돌아옵니다.` });
+    setAuto(Object.fromEntries(targets.map(item => [item.id, { status: "waiting", text: "차례를 기다리는 중" }])));
+    window.postMessage({ type: "NOIDB_DAILY_RUN", requestId, steps: targets.map(item => item.step) }, window.location.origin);
     // 확장이 없거나 옛 버전이면 응답이 없다.
     window.setTimeout(() => {
       if (autoRequestRef.current !== requestId) return;
@@ -189,7 +193,7 @@ export default function DailyRoutine() {
     },
     {
       id: "receipts", title: "입고결과 가져오기",
-      summary: "쿠팡 쉽먼트 화면에서 확장 버튼 '입고결과 일괄 가져오기'를 누른 뒤 입고결과를 처리합니다.",
+      summary: "'업데이트'를 누르면 쿠팡 쉽먼트 화면에서 입고결과를 자동으로 가져옵니다. '결과보기'에서 입고결과를 처리합니다.",
       shortcut: "https://supplier.coupang.com/ibs/asn/active",
       label: "결과보기", siteLink: "/wms/vendor-orders?tab=results",
     },
@@ -202,14 +206,14 @@ export default function DailyRoutine() {
     },
     {
       id: "wims", title: "WIMS 상품등록상태 확인",
-      summary: "WIMS 화면에서 확장 기능 'WIMS 전체를 NOID-B로 전송'을 눌러 등록 결과를 가져옵니다.",
+      summary: "'업데이트'를 누르면 WIMS 등록 결과를 자동으로 가져옵니다.",
       label: "결과보기",
       body: <WimsRegistrationImportPanel />,
     },
     {
       // 2026-12-15 사용자 요청: 쉽먼트 마감 기록에 입고 0건으로 찍힌 가짜 미납을 걸러 내려면 정산 입고상세내역 엑셀을 주기적으로 넣어야 한다.
       id: "settlement-inbound", title: "입고상세내역 다운",
-      summary: "바로가기에서 입고상세내역 엑셀을 받아 구글드라이브 쿠팡데이터 → 입고상세내역 폴더에 넣고 '처리했어요'를 누르세요. 입고결과에서 실제로 들어온 상품의 가짜 미납이 자동으로 빠집니다.",
+      summary: "'업데이트'를 누르면 쿠팡 입고상세내역(최근 31일)을 자동으로 읽어 반영합니다. 엑셀을 직접 폴더에 넣었다면 '처리했어요'를 누르세요. 입고결과에서 실제로 들어온 상품의 가짜 미납이 자동으로 빠집니다.",
       shortcut: "https://supplier.coupang.com/scm/receive/detail",
       label: settlementBusy ? "폴더 확인 중…" : "처리했어요", onDo: () => void confirmSettlement(), busy: settlementBusy,
       extra: settlement?.fileCount ? `폴더 파일 ${settlement.fileCount}개${settlement.lastDate ? ` · ${shortDate(settlement.firstDate)}~${shortDate(settlement.lastDate)} 입고까지 반영` : ""}` : undefined,
@@ -227,13 +231,20 @@ export default function DailyRoutine() {
     <section aria-label="최신정보 업데이트" style={{ border: `1px solid ${wmsColors.border}`, background: "#fff", borderRadius: 14, padding: "14px 16px", margin: "0 0 18px" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, margin: "0 0 10px" }}>
         <h2 style={{ margin: 0, fontSize: 18, color: wmsColors.ink, paddingLeft: 10, borderLeft: "4px solid #60766a" }}>최신정보 업데이트</h2>
-        <button type="button" className="softInkButton" style={{ ...buttonStyle, padding: "6px 14px" }} disabled={autoRunning} onClick={startAuto}>{autoRunning ? "자동 업데이트 중…" : "지금 자동 업데이트"}</button>
+        <button type="button" className="softInkButton" style={{ ...buttonStyle, padding: "6px 14px" }} disabled={autoRunning} onClick={() => startAuto()}>{autoRunning ? "업데이트 중…" : "전체 업데이트"}</button>
       </div>
       {note && <p role={note.error ? "alert" : "status"} style={{ margin: "0 0 10px", fontSize: 13, color: note.error ? "#a33" : "#3f574b" }}>{note.text}</p>}
       {/* 2026-11-03: 안의 표가 넓어도 칸이 화면 밖으로 밀리지 않게 칸 너비를 화면에 고정(minmax(0,1fr)) */}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}>
         {items.map((item, index) => {
           const isOpen = open === item.id;
+          // 2026-12-18: 자동으로 받을 수 있는 칸(1·3·5·6)은 '바로가기' 대신 그 칸만 받는 '업데이트' 버튼. 2번처럼 자동이 없는 칸만 바로가기.
+          const canAuto = AUTO_STEPS.some(step => step.id === item.id);
+          const sideButton = canAuto
+            ? <button type="button" className="softBeigeButton" style={buttonStyle} disabled={autoRunning} onClick={() => startAuto([item.id])}>{autoRunning && auto[item.id] && auto[item.id]?.status !== "done" && auto[item.id]?.status !== "error" ? "업데이트 중…" : "업데이트"}</button>
+            : item.shortcut
+              ? <a className="softBeigeButton" style={buttonStyle} href={item.shortcut} target="_blank" rel="noreferrer" onClick={() => { if (!item.onDo) mark(item.id); }}>바로가기</a>
+              : null;
           // 하기: 사이트 화면으로 이동(siteLink) 또는 이 자리에서 펼치기(body)
           const doButton = item.onDo
             ? <button type="button" className="softSageButton" style={buttonStyle} disabled={item.busy} onClick={item.onDo}>{item.label}</button>
@@ -255,10 +266,11 @@ export default function DailyRoutine() {
                   </span>
                   {item.extra && <span style={{ display: "block", fontSize: 12, marginTop: 2, color: wmsColors.muted }}>{item.extra}</span>}
                   {auto[item.id] && <span role={auto[item.id]?.status === "error" ? "alert" : "status"} style={{ display: "block", fontSize: 12, marginTop: 2, fontWeight: 700, color: auto[item.id]?.status === "error" || auto[item.id]?.status === "login" ? "#a33" : "#3f574b" }}>자동: {auto[item.id]?.status === "done" ? "완료 · " : auto[item.id]?.status === "error" ? "실패 · " : ""}{auto[item.id]?.text}</span>}
+                  {canAuto && item.shortcut && auto[item.id]?.status === "error" && <a href={item.shortcut} target="_blank" rel="noreferrer" style={{ display: "inline-block", fontSize: 12, marginTop: 2, color: "#7a5a3a" }}>쿠팡 화면 직접 열기</a>}
                 </div>
-                <div className="routineActions" style={{ display: "grid", gridTemplateColumns: item.shortcut ? "1fr 1fr" : "1fr", gap: 6 }}>
+                <div className="routineActions" style={{ display: "grid", gridTemplateColumns: sideButton ? "1fr 1fr" : "1fr", gap: 6 }}>
                   {doButton}
-                  {item.shortcut && <a className="softBeigeButton" style={buttonStyle} href={item.shortcut} target="_blank" rel="noreferrer" onClick={() => { if (!item.onDo) mark(item.id); }}>바로가기</a>}
+                  {sideButton}
                 </div>
               </div>
               {isOpen && item.body && (
