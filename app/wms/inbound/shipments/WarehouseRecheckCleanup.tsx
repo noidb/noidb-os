@@ -102,8 +102,8 @@ export default function WarehouseRecheckCleanup({ onDone, embedded = false, auto
                       <td>{tabLabel(move.source)}</td>
                       <td>{move.skuId}</td>
                       <td>{move.productName}</td>
-                      <td>{move.result}</td>
-                      <td>{targetLabel(move)}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>{move.result}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>{targetLabel(move)}</td>
                       <td className={move.release ? styles.statusCell : undefined}>{move.orderableStatus}{move.release ? " → 단종해제" : ""}</td>
                     </tr>
                   ))}
