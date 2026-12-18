@@ -88,7 +88,10 @@ function dailyKstDate(offsetDays = 0) {
 }
 async function dailySettlement(run, tabId) {
   const requestId = `daily_settle_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  const session = { requestId, startDate: dailyKstDate(-30), endDate: dailyKstDate(0), requesterTabId: run.requesterTabId, requesterUrl: "", supplierTabId: null, createdAt: Date.now(), state: "collecting", pages: [] };
+  // 1.5.8: 사이트가 이미 반영된 마지막 입고일 3일 전을 넘겨 주면 거기부터만 읽는다(매번 한 달 전부 읽지 않음).
+  const wanted = String(run.options?.settlementStartDate || "");
+  const startDate = /^\d{4}-\d{2}-\d{2}$/.test(wanted) && wanted >= dailyKstDate(-30) && wanted <= dailyKstDate(0) ? wanted : dailyKstDate(-30);
+  const session = { requestId, startDate, endDate: dailyKstDate(0), requesterTabId: run.requesterTabId, requesterUrl: "", supplierTabId: null, createdAt: Date.now(), state: "collecting", pages: [] };
   // 로그인 확인 겸 먼저 쿠팡 화면을 열고, 그 탭을 수집 탭으로 등록한 뒤 조회 주소로 보낸다(화면 스크립트가 세션을 보고 읽기 시작).
   tabId = await dailyOpenSupplier(run, "settlement", tabId, "https://supplier.coupang.com/scm/receive/detail");
   session.supplierTabId = tabId;
@@ -162,7 +165,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (typeof message.requestId !== "string" || !steps.length) { sendResponse({ accepted: false, error: "실행할 단계가 없습니다." }); return false; }
   if (dailyRunning) { sendResponse({ accepted: false, error: "이미 자동 업데이트가 진행 중입니다." }); return false; }
   if (typeof regActive === "number" && regActive > 0) { sendResponse({ accepted: false, error: "쿠팡 자동 입력이 진행 중입니다. 끝난 뒤 다시 눌러 주세요." }); return false; }
-  dailyRunning = { requestId: message.requestId, requesterTabId: sender.tab.id, step: steps[0] };
+  dailyRunning = { requestId: message.requestId, requesterTabId: sender.tab.id, step: steps[0], options: message.options && typeof message.options === "object" ? message.options : {} };
   sendResponse({ accepted: true, steps });
   void dailyRun(dailyRunning, steps);
   return false;

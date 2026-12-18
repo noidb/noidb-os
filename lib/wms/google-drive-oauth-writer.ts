@@ -110,3 +110,13 @@ export async function moveDriveFile(fileId: string, fromFolderId: string, toFold
     throw new Error(`Google Drive 파일을 옮기지 못했습니다: ${data?.error?.message || `HTTP ${response.status}`}`);
   }
 }
+
+/** 파일을 휴지통으로 보낸다(30일 안에 드라이브 휴지통에서 되살릴 수 있음). */
+export async function trashDriveFile(fileId: string): Promise<void> {
+  const token = await getValidDriveAccessToken();
+  const response = await fetch(`${DRIVE_API_FILES}/${encodeURIComponent(fileId)}?fields=id`, { method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ trashed: true }) });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(`Google Drive 파일을 휴지통으로 옮기지 못했습니다: ${data?.error?.message || `HTTP ${response.status}`}`);
+  }
+}

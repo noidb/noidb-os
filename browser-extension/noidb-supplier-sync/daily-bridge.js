@@ -13,7 +13,7 @@
     }
     if (m?.type !== "NOIDB_DAILY_RUN") return;
     try {
-      const res = await chrome.runtime.sendMessage({ type: "NOIDB_DAILY_RUN", requestId: m.requestId, steps: m.steps });
+      const res = await chrome.runtime.sendMessage({ type: "NOIDB_DAILY_RUN", requestId: m.requestId, steps: m.steps, options: m.options });
       post({ type: "NOIDB_DAILY_ACK", requestId: m.requestId, accepted: res?.accepted === true, steps: res?.steps || [], error: res?.error || "" });
     } catch {
       post({ type: "NOIDB_DAILY_ACK", requestId: m.requestId, accepted: false, error: "확장 연결이 없습니다. 이 페이지를 F5로 새로고침해 주세요." });

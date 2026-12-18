@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { isSameOriginActionRequest } from "@/lib/wms/noidb-action-auth";
-import { uploadGeneratedFileToDrive } from "@/lib/wms/google-drive-oauth-writer";
+import { trashDriveFile, uploadGeneratedFileToDrive } from "@/lib/wms/google-drive-oauth-writer";
+import { listOAuthDriveFolderFiles, resolveDriveFolderPath } from "@/lib/wms/google-drive-oauth-reader";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 const headers = { "Cache-Control": "private, no-store" };
+const AUTO_PREFIX = "noidb2017_sku_download_자동_";
 
 /**
  * 2026-12-18 매일 자동 업데이트 1번: 확장이 쿠팡 상품공급상태 조회로 읽은 전체 SKU를
@@ -35,8 +37,15 @@ export async function POST(request: NextRequest) {
     for (const row of rows) sheet.addRow(used.map(column => row[column.key]));
     const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
     const stamp = new Date(Date.now() + 9 * 3600000).toISOString().replace(/[-:T]/g, "").slice(0, 12);
-    const saved = await uploadGeneratedFileToDrive(buffer, `noidb2017_sku_download_자동_${stamp}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ["쿠팡데이터", "상품공급상태관리 다운로드"]);
-    return NextResponse.json({ ok: true, fileName: saved.fileName, rowCount: rows.length, columns: used.map(column => column.header) }, { headers });
+    const folderPath = ["쿠팡데이터", "상품공급상태관리 다운로드"];
+    const saved = await uploadGeneratedFileToDrive(buffer, `${AUTO_PREFIX}${stamp}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", folderPath);
+    // 2026-12-18 사용자 요청: 자동으로 만든 파일은 최근 3개만 남기고 옛것은 휴지통으로(직접 받은 파일은 건드리지 않음). 실패해도 반영은 계속.
+    let trashed = 0;
+    try {
+      const files = (await listOAuthDriveFolderFiles(await resolveDriveFolderPath(folderPath))).filter(file => file.name.startsWith(AUTO_PREFIX)).sort((a, b) => b.name.localeCompare(a.name));
+      for (const file of files.slice(3)) { await trashDriveFile(file.id); trashed += 1; }
+    } catch { /* 정리 실패는 무시 */ }
+    return NextResponse.json({ ok: true, fileName: saved.fileName, rowCount: rows.length, columns: used.map(column => column.header), trashed }, { headers });
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "상품공급상태 파일을 저장하지 못했습니다." }, { status: 400, headers });
   }
