@@ -80,6 +80,10 @@ export default function OpportunityPanel() {
     const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "rates", rates: { [skuId]: rate } }) }).then(r => r.json()).catch(() => null);
     if (res?.ok) apply(res.view); else setMessage(res?.error || "할인율을 저장하지 못했습니다.");
   };
+  const toggleEnded = async (skuId: string, ended: boolean) => {
+    const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "supply-ended", skuId, ended }) }).then(r => r.json()).catch(() => null);
+    if (res?.ok) { apply(res.view); setMessage(ended ? `SKU ${skuId}: 공급종료로 표시했습니다. 잘 팔림 목록에서는 빠지고, 재고 많고 안 나가면 쿠폰 대상으로 남습니다.` : `SKU ${skuId}: 공급종료 표시를 해제했습니다.`); } else setMessage(res?.error || "공급종료 표시를 저장하지 못했습니다.");
+  };
   const makeCoupon = async () => {
     setBusy("coupon"); setMessage("");
     const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "coupon", skuIds: selected.map(row => row.skuId) }) }).catch(() => null);
@@ -117,7 +121,7 @@ export default function OpportunityPanel() {
       <div style={{ overflowX: "auto" }}>
         <table style={{ borderCollapse: "collapse", width: "100%" }}>
           <thead><tr style={{ background: wmsColors.surface }}>
-            {["쿠폰", "할인율%", "SKU ID", "상품명", "판매가", "쿠팡재고", "검색7일", "클릭7일", "장바구니", "판매14일(원)", "리뷰", "메모"].map(h => <th key={h} style={{ ...cell, textAlign: "left", whiteSpace: "nowrap" }}>{h}</th>)}
+            {["쿠폰", "할인율%", "SKU ID", "상품명", "판매가", "쿠팡재고", "검색7일", "클릭7일", "장바구니", "판매14일(원)", "리뷰", "공급종료", "메모"].map(h => <th key={h} style={{ ...cell, textAlign: "left", whiteSpace: "nowrap" }}>{h}</th>)}
           </tr></thead>
           <tbody>
             {rows.slice(0, 500).map(row => (
@@ -133,6 +137,7 @@ export default function OpportunityPanel() {
                 <td style={cell}>{won(row.cart7)}</td>
                 <td style={cell}>{won(row.sales14)}</td>
                 <td style={cell}>{row.reviews}</td>
+                <td style={cell}><button style={{ ...wmsGhostButton, padding: "2px 8px", fontSize: 12, ...(row.supplyEnded ? { background: wmsColors.slateDark, color: "#fff" } : {}) }} onClick={() => void toggleEnded(row.skuId, !row.supplyEnded)}>{row.supplyEnded ? "공급종료 해제" : "공급종료"}</button></td>
                 <td style={cell}>{row.note}</td>
               </tr>
             ))}

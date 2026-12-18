@@ -18,16 +18,17 @@ export async function GET() {
 /**
  * action save   : 확장이 읽은 자료 저장(이전에 고친 할인율은 유지)
  * action rates  : 할인율 저장 { rates: { SKU: 0~100 } } (0 = 쿠폰 안 검)
+ * action supply-ended: 공급종료 표시/해제 { skuId, ended }
  * action coupon : 쿠폰 파일(쿠팡 프로모션쿠폰 양식) 만들기 { skuIds: [...] } — 저장된 할인율로 SKU별
  */
 export async function POST(request: NextRequest) {
   if (!isSameOriginActionRequest(request)) return fail("허용되지 않은 요청입니다.", 403);
   try {
-    const body = await request.json() as { action?: string; payload?: unknown; rates?: Record<string, unknown>; skuIds?: unknown };
+    const body = await request.json() as { action?: string; skuId?: unknown; ended?: unknown; payload?: unknown; rates?: Record<string, unknown>; skuIds?: unknown };
     const current = await readOpportunitySnapshot();
     if (body.action === "save") {
       const clean = cleanOpportunityPayload(body.payload);
-      await writeOpportunitySnapshot({ ...clean, capturedAt: new Date().toISOString(), rates: current?.rates || {} });
+      await writeOpportunitySnapshot({ ...clean, capturedAt: new Date().toISOString(), rates: current?.rates || {}, supplyEnded: current?.supplyEnded || [] });
       return NextResponse.json({ ok: true, view: await buildOpportunityView(await readOpportunitySnapshot()) }, { headers });
     }
     if (!current) throw new Error("먼저 '쿠팡에서 읽기'를 눌러 주세요.");
@@ -40,6 +41,15 @@ export async function POST(request: NextRequest) {
       }
       await writeOpportunitySnapshot({ ...current, rates });
       return NextResponse.json({ ok: true, view: await buildOpportunityView({ ...current, rates }) }, { headers });
+    }
+    if (body.action === "supply-ended") {
+      const skuId = String(body.skuId ?? "");
+      if (!/^\d+$/.test(skuId)) throw new Error("SKU ID가 올바르지 않습니다.");
+      const set = new Set(current.supplyEnded || []);
+      if (body.ended === true) set.add(skuId); else set.delete(skuId);
+      const next = { ...current, supplyEnded: [...set] };
+      await writeOpportunitySnapshot(next);
+      return NextResponse.json({ ok: true, view: await buildOpportunityView(next) }, { headers });
     }
     if (body.action === "coupon") {
       const wanted = new Set(Array.isArray(body.skuIds) ? body.skuIds.map(String) : []);

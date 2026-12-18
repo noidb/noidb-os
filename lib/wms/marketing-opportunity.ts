@@ -24,10 +24,12 @@ export interface OpportunitySnapshot {
   capturedAt: string; dataBasis: { startDate?: string; endDate?: string } | null; totalCount: number; items: OpportunityItem[];
   /** 사용자가 화면에서 바꾼 SKU별 할인율(0 = 쿠폰 안 검). 새로 읽어도 유지된다. */
   rates?: Record<string, number>;
+  /** 거래처에서 단종돼 더 공급이 안 되지만 창고 재고가 남은 SKU(사용자가 표시). 새로 읽어도 유지. */
+  supplyEnded?: string[];
 }
 export type OpportunityGroup = "hot" | "slow" | "rest";
 export interface OpportunityRow extends OpportunityItem {
-  skuId: string; modelName: string; productName: string; status: string; group: OpportunityGroup; rate: number; note: string;
+  skuId: string; modelName: string; productName: string; status: string; group: OpportunityGroup; rate: number; note: string; supplyEnded: boolean;
 }
 export interface OpportunityView {
   capturedAt: string | null; dataBasis: OpportunitySnapshot["dataBasis"]; totalCount: number;
@@ -60,7 +62,7 @@ export async function writeOpportunitySnapshot(value: OpportunitySnapshot): Prom
 const num = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0);
 const text = (value: unknown, max: number) => String(value ?? "").slice(0, max);
 /** 확장이 보낸 자료를 검사해 필요한 칸만 남긴다. */
-export function cleanOpportunityPayload(raw: unknown): Omit<OpportunitySnapshot, "capturedAt" | "rates"> {
+export function cleanOpportunityPayload(raw: unknown): Omit<OpportunitySnapshot, "capturedAt" | "rates" | "supplyEnded"> {
   const value = raw as { items?: unknown; totalCount?: unknown; dataBasis?: { startDate?: unknown; endDate?: unknown } | null };
   if (!value || !Array.isArray(value.items) || !value.items.length || value.items.length > 20000) throw new Error("상품 기회 탐색 자료가 비어 있거나 너무 큽니다.");
   const items = value.items.map(item => {
@@ -117,10 +119,13 @@ export async function buildOpportunityView(snapshot: OpportunitySnapshot | null)
     if (!row) { unlinked++; continue; }
     // 업무 규칙: 단종 분류·마케팅 제외(같은 모델 전부)는 쿠폰 대상에서 뺀다. 제품DB 줄만 본다(재등록·단종 탭 SKU는 여기 안 나옴).
     if (/단종/.test(row.status) || excluded.has(row.skuId)) { excludedCount++; continue; }
-    const { group, note } = classifyOpportunity(item);
+    const ended = snapshot.supplyEnded?.includes(row.skuId) === true;
+    let { group, note } = classifyOpportunity(item);
+    // 공급종료 표시: 잘 팔림(발주 늘리기·홍보 후보)에서는 뺀다. 재고 많고 안 나감이면 쿠폰 대상 그대로(남은 재고 소진).
+    if (ended) { if (group === "hot") { group = "rest"; note = "공급종료 · 남은 재고만 판매"; } else note = `공급종료 · ${note}`; }
     const saved = snapshot.rates?.[row.skuId];
     const rate = Number.isInteger(saved) ? saved! : group === "slow" ? DEFAULT_COUPON_RATE : 0;
-    rows.push({ ...item, ...row, name: item.name, group, rate, note });
+    rows.push({ ...item, ...row, name: item.name, group, rate, note, supplyEnded: ended });
   }
   const order: Record<OpportunityGroup, number> = { hot: 0, slow: 1, rest: 2 };
   rows.sort((a, b) => order[a.group] - order[b.group] || (a.group === "slow" ? b.stock - a.stock : b.sales14 - a.sales14) || b.search7 - a.search7);
