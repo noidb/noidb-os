@@ -4,20 +4,25 @@
 (() => {
   "use strict";
   if (window.top !== window || location.origin !== "https://supplier.coupang.com") return;
-  const PAGE_SIZE = 100;
+  const PAGE_SIZE = 1000; // 1000개 한 번에 약 17초(2026-12-18 실측, 전체 약 6,600개)
   let job = null; // { done, text, result }
   const clean = value => String(value ?? "").replace(/\s+/g, " ").trim();
   const pick = (item, keys) => { for (const key of keys) if (item && item[key] != null && clean(item[key])) return clean(item[key]); return ""; };
   async function page(pageNumber) {
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 90000);
         const response = await fetch("/plan/v1/ticket/sku/listTicketSku?locale=ko", {
-          method: "POST", credentials: "same-origin", cache: "no-store",
+          method: "POST", credentials: "same-origin", cache: "no-store", signal: controller.signal,
           headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
           body: JSON.stringify({ skuId: "", skuName: "", barcode: "", orderingStatus: "", unit1: "", unit2: "", issueStatus: "", issueType: "", size: PAGE_SIZE, page: pageNumber }),
         });
         if (!response.ok || response.redirected || new URL(response.url).origin !== location.origin) throw new Error("쿠팡 상품공급상태 조회가 실패했습니다(로그인이 풀렸을 수 있음).");
-        const body = await response.json();
+        const json = await response.json();
+        clearTimeout(timer);
+        // 실제 응답(2026-12-18): { successful, code, body: { content: [...], total } }
+        const body = Array.isArray(json?.body?.content) ? json.body : json;
         if (!Array.isArray(body?.content)) throw new Error("쿠팡 상품공급상태 응답 형식이 바뀌었습니다.");
         return body;
       } catch (error) {
@@ -36,7 +41,7 @@
       const content = body.content;
       if (pageNumber === 1) {
         sampleKeys = Object.keys(content[0] || {});
-        const t = Number(body.totalElements ?? body.totalCount ?? body.total);
+        const t = Number(body.total ?? body.totalElements ?? body.totalCount);
         total = Number.isFinite(t) && t > 0 ? t : null;
       }
       for (const item of content) {
@@ -45,7 +50,7 @@
         rows.set(skuId, {
           skuId,
           name: pick(item, ["skuName", "productName", "vendorItemName", "itemName"]),
-          barcode: pick(item, ["barcode", "skuBarcode", "coupangBarcode"]),
+          barcode: pick(item, ["barCode", "barcode", "skuBarcode", "coupangBarcode"]),
           orderStatus: pick(item, ["orderStatus", "orderingStatus", "orderStatusName", "orderingStatusName"]),
         });
       }

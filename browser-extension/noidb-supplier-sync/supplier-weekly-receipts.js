@@ -67,9 +67,10 @@
     if (params.get("startDate") !== request.startDate || params.get("endDate") !== request.endDate || Number(params.get("page") || 1) !== pageNumber) throw new Error("요청한 조회 조건과 현재 페이지 주소가 다릅니다.");
     return { ...found, totalCount: count, totalCountObserved: observedCount != null, pageNumber, startDate, endDate,
       filtersClear: ["requestSeq", "vendorPaymentInfoSeq"].every(name => form.querySelector(`input[name='${name}']`)?.value === ""),
-      nextPageNumber: next ? Number(next.getAttribute("data-lp")) : null,
+      // 1.5.6: 쿠팡 페이지 번호는 10개씩 묶여 '다음'이 다음 묶음 첫 번호(예: 1쪽에서 11)를 가리킨다 → 바로 다음 번호가 보이면 그 번호를 쓴다.
+      nextPageNumber: pages.includes(pageNumber + 1) ? pageNumber + 1 : next ? Number(next.getAttribute("data-lp")) : null,
       paginationHighestPage: pages.length ? Math.max(...pages) : pageNumber,
-      paginationPageCount: next ? null : pageNumber,
+      paginationPageCount: next ? null : Math.max(pageNumber, ...pages),
     };
   }
   async function waitForPage(request) {
