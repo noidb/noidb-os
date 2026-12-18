@@ -198,10 +198,10 @@
 .dropZone input{display:none}
 .dropZone strong{display:block;margin-bottom:6px;color:#111827}
 .dropZone span{color:#6b7280;font-size:13px;line-height:1.5}
-.photoGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-top:14px}
+.photoGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:14px}
 .photoCard{border:1px solid #e5e7eb;border-radius:12px;padding:10px;background:#fff;position:relative}
 .photoCard.primary{border-color:#0f766e;box-shadow:0 0 0 2px rgba(15,118,110,.15)}
-.photoCard img{width:100%;aspect-ratio:1;object-fit:contain;background:#f9fafb;border-radius:8px}
+.photoCard img{width:100%;aspect-ratio:1;object-fit:cover;display:block;border-radius:8px}
 .photoCard .photoActions{display:flex;flex-direction:column;gap:6px;margin-top:8px}
 .photoCard .photoActions button{border:0;border-radius:8px;padding:8px;font-weight:700;cursor:pointer;background:#e5e7eb;font-size:12px}
 .photoCard .badgePrimary{position:absolute;top:14px;left:14px;background:#0f766e;color:#fff;font-size:11px;font-weight:800;padding:3px 7px;border-radius:999px}
