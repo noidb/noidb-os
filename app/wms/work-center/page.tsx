@@ -400,9 +400,9 @@ export default function WmsWorkCenterPage() {
           <Link className={styles.taskButtonBeige} href="/wms/vendor-orders?tab=results">입고결과 처리{counts?.results ? <span className={styles.countBadge}>{counts.results}건</span> : null}</Link>
         </section>
         <section className={`${styles.task} ${styles.taskClay}`}>
-          <h2>쿠폰 자동 분류</h2>
-          <p>쿠팡 상품 기회 탐색을 읽어 잘 팔리는 상품과 재고 많고 안 나가는 상품을 나누고 쿠폰 파일을 만듭니다.</p>
-          <Link className={styles.taskButtonBeige} href="/wms/marketing/opportunity">쿠폰 자동 분류</Link>
+          <h2>마케팅</h2>
+          <p>쿠폰 자동 분류·쿠폰 파일 만들기·광고 분석을 한곳에서 합니다.</p>
+          <Link className={styles.taskButtonBeige} href="/marketing">마케팅 열기</Link>
         </section>
         <section className={`${styles.task} ${styles.taskSage}`}>
           <h2>제품 검색·수정</h2>

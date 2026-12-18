@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 
-type AppSection = "product-registration" | "work-center" | "coupang-ads";
+type AppSection = "product-registration" | "work-center" | "marketing";
 
 interface AppNavigationProps {
   active: AppSection;
@@ -10,7 +10,7 @@ interface AppNavigationProps {
 const navigationItems: Array<{ id: AppSection; href: string; label: string }> = [
   { id: "product-registration", href: "/", label: "상품등록" },
   { id: "work-center", href: "/wms/work-center", label: "입고센터" },
-  { id: "coupang-ads", href: "/coupang-ads", label: "광고분석" },
+  { id: "marketing", href: "/marketing", label: "마케팅" },
 ];
 
 export default function AppNavigation({ active }: AppNavigationProps) {
