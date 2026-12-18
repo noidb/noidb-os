@@ -59,7 +59,9 @@
     if (count > found.rows.length && !links.length) throw new Error("입고 목록의 페이지 번호가 표시되기를 기다리고 있습니다.");
     const activePage = links.find(element => element.classList.contains("active"));
     const pageNumber = activePage ? Number(activePage.getAttribute("data-lp")) : Number(params.get("page") || 1);
-    const next = links.find(element => element.classList.contains("next") && !element.classList.contains("disabled"));
+    // 1.5.7: 마지막 쪽에서도 '다음'이 disabled 없이 현재 번호(예: 45쪽에서 45)를 가리킨다 → 현재보다 큰 번호일 때만 다음 쪽으로 본다.
+    const next = links.find(element => element.classList.contains("next") && !element.classList.contains("disabled")
+      && Number(element.getAttribute("data-lp")) > (activePage ? Number(activePage.getAttribute("data-lp")) : Number(params.get("page") || 1)));
     const pages = links.filter(element => !element.classList.contains("prev") && !element.classList.contains("next"))
       .map(element => Number(element.getAttribute("data-lp"))).filter(Number.isSafeInteger);
     const startDate = form.querySelector("input[name='startDate']")?.value || "";

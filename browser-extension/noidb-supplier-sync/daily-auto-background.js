@@ -130,6 +130,11 @@ async function dailyRun(run, steps) {
         else if (step === "wims") {
           tabId = await dailyOpenSupplier(run, "wims", tabId, WIMS_URL);
           result = await wimsSendAll({ tabId, settleMs: 20000, say: text => dailyTell(run, "wims", "working", text) });
+          // 1.5.7: 쿠팡 WIMS 표가 늦게 그려져 한 쪽을 못 읽으면 한 번 더 시도한다(2026-12-18 '2페이지가 42행으로…' 실패).
+          if (!result?.ok) {
+            await dailyTell(run, "wims", "working", `한 번 더 시도합니다(${result?.error || "실패"})`);
+            result = await wimsSendAll({ tabId, settleMs: 25000, say: text => dailyTell(run, "wims", "working", `다시 시도 · ${text}`) });
+          }
         } else result = { ok: false, error: "모르는 단계입니다." };
       } catch (error) {
         result = { ok: false, error: String(error?.message || error) };
