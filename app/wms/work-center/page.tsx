@@ -401,7 +401,7 @@ export default function WmsWorkCenterPage() {
         </section>
         <section className={`${styles.task} ${styles.taskClay}`}>
           <h2>마케팅</h2>
-          <p>쿠폰 자동 분류·쿠폰 파일 만들기·광고 분석을 한곳에서 합니다.</p>
+          <p>쿠폰 자동 분류·쿠폰 파일 만들기를 한곳에서 합니다.</p>
           <Link className={styles.taskButtonBeige} href="/marketing">마케팅 열기</Link>
         </section>
         <section className={`${styles.task} ${styles.taskSage}`}>
