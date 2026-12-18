@@ -77,7 +77,7 @@ export const FIELD_HEADER_CANDIDATES: Record<Exclude<keyof ProductCatalogItem, "
   optionLabel: ["옵션명", "옵션", "색상"],
   warehouseNumber: ["창고번호"],
   boxNumber: ["BOX번호", "박스번호"],
-  currentStock: ["현재고", "재고수량"],
+  currentStock: ["창고재고", "현재고", "재고수량"],
   currentStatus: ["현재상태"],
   orderableStatus: ["발주가능상태"],
   costVatIncluded: ["원가(부가세포함)"],

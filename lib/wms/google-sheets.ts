@@ -232,8 +232,8 @@ function columnIndexToLetter(index: number): string {
  */
 export const PROTECTED_REREGISTRATION_TABS: ReadonlySet<string> = new Set(["판매중지SKU", "실적저조SKU", "그 외 재등록SKU", "재등록SKU"]);
 const PROTECTED_TAB_AUTO_COLUMNS = new Set([
-  "현재상태", "SKUID", "바코드", "발주가능상태", "제품링크", "노출상품ID", "옵션ID", "현재고", "누적입고", "미입고",
-  "최근발주일", "최근입고일", "이전쿠팡공급가", "최근쿠팡공급가", "공급가차이", "공급가확인", "쿠팡노출가", "재고현황", "기본순서",
+  "현재상태", "SKUID", "바코드", "발주가능상태", "제품링크", "노출상품ID", "옵션ID", "현재고", "창고재고", "누적입고", "미입고",
+  "최근발주일", "최근입고일", "이전쿠팡공급가", "최근쿠팡공급가", "공급가차이", "공급가확인", "쿠팡노출가", "재고현황", "쿠팡재고", "기본순서",
   "기존현재상태", "기록일", "진행상태", "새SKUID", "완료일",
 ]);
 const squashHeader = (value: unknown) => String(value ?? "").replace(/\s+/g, "");

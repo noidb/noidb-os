@@ -14,9 +14,9 @@ const LEGACY_PRODUCT_DB_HEADERS = [
 const PRODUCT_DB_HEADERS = [
   '현재상태','거래처','성별','카테고리','모델명/품번','모델SKU','창고번호','SKU ID','이미지','상품명','색상',
   '주얼리사이즈','치수','원가(부가세포함)','쿠팡 판매가','공급가','발주가능상태','제품링크',
-  '마진','바코드','현재고','누적입고','미입고','최근발주일',
+  '마진','바코드','창고재고','누적입고','미입고','최근발주일',
   '최근입고일','이전쿠팡공급가','최근쿠팡공급가','공급가차이','공급가확인',
-  '쿠팡 노출가','재고현황','기본순서','노출상품ID','옵션ID','패키지','제조국명'
+  '쿠팡 노출가','쿠팡재고','기본순서','노출상품ID','옵션ID','패키지','제조국명'
 ];
 const COUNTRY_AUDIT_SOURCE_SHEET = '전수조사의 사본 1';
 const PO_HISTORY_SHEET = '_발주이력';
@@ -424,9 +424,9 @@ function updateExistingModelRowsAtomic_(db, model, newRows, existingItems) {
   assertUniqueProductKeys_(newRows, '기존상품 갱신 옵션');
   if (!Array.isArray(newRows) || !newRows.length) throw new Error(model + ': 저장할 옵션이 없습니다. 기존 행은 변경하지 않았습니다.');
   const modelSkuColumn = dbColumn_('모델SKU');
-  const protectedNames = ['현재상태','창고번호','현재고','누적입고','미입고','최근발주일','최근입고일',
+  const protectedNames = ['현재상태','창고번호','창고재고','누적입고','미입고','최근발주일','최근입고일',
     '이전쿠팡공급가','최근쿠팡공급가','공급가차이','공급가확인','SKU ID','바코드',
-    '제품링크','노출상품ID','옵션ID','쿠팡 노출가','재고현황','기본순서','패키지','제조국명','이미지',
+    '제품링크','노출상품ID','옵션ID','쿠팡 노출가','쿠팡재고','기본순서','패키지','제조국명','이미지',
     '원가(부가세포함)','쿠팡 판매가','공급가','마진'];
   const existingBasic = existingItems.filter(item => !isPackageProductDbRow_(item.values));
   const byModelSku = {};
@@ -724,7 +724,7 @@ function mergeReplacementRows_(newRows, oldRows, forceSequentialFallback) {
     const old = bestIndex >= 0 ? available.splice(bestIndex, 1)[0] : null;
     if (old) {
       matchedOptions++;
-      ['현재고','누적입고','미입고','최근발주일','창고번호','현재상태','패키지','제조국명'].forEach(name => {
+      ['창고재고','누적입고','미입고','최근발주일','창고번호','현재상태','패키지','제조국명'].forEach(name => {
         const column = dbColumn_(name);
         if (String(old[column] == null ? '' : old[column]).trim()) row[column] = old[column];
       });
@@ -734,7 +734,7 @@ function mergeReplacementRows_(newRows, oldRows, forceSequentialFallback) {
     row[dbColumn_('노출상품ID')] = '';
     row[dbColumn_('옵션ID')] = '';
     row[dbColumn_('쿠팡 노출가')] = '';
-    row[dbColumn_('재고현황')] = '';
+    row[dbColumn_('쿠팡재고')] = '';
     row[dbColumn_('발주가능상태')] = '';
     row[dbColumn_('현재상태')] = '기존상품승인대기';
     return row;
@@ -1027,7 +1027,7 @@ function buildDbRowsFromInput_(inputRow) {
       row[dbColumn_('쿠팡 판매가')] = sale;
       row[dbColumn_('공급가')] = supply;
       row[dbColumn_('마진')] = supply - cost;
-      row[dbColumn_('현재고')] = 0;
+      row[dbColumn_('창고재고')] = 0;
       row[dbColumn_('누적입고')] = 0;
       row[dbColumn_('창고번호')] = warehouse;
       rows.push(row);
@@ -1099,7 +1099,7 @@ function formatProductDb_(db) {
   if (db.getLastRow() > 1) {
     db.getRange(2, dbColumn_('SKU ID') + 1, db.getLastRow() - 1, 1).setNumberFormat('@');
     db.getRange(2, dbColumn_('바코드') + 1, db.getLastRow() - 1, 1).setNumberFormat('@');
-    db.getRange(2, dbColumn_('현재고') + 1, db.getLastRow() - 1, 2).setNumberFormat('#,##0');
+    db.getRange(2, dbColumn_('창고재고') + 1, db.getLastRow() - 1, 2).setNumberFormat('#,##0');
     db.getRange(2, dbColumn_('미입고') + 1, db.getLastRow() - 1, 1).setWrap(true);
     db.getRange(2, dbColumn_('최근발주일') + 1, db.getLastRow() - 1, 2).setNumberFormat('yyyy/MM/dd');
     db.getRange(2, dbColumn_('이전쿠팡공급가') + 1, db.getLastRow() - 1, 3).setNumberFormat('#,##0');
@@ -1639,7 +1639,7 @@ function repairReplacementDataFromHistory_(ss, db) {
     const merged = mergeReplacementRows_(current, batch.rows, false);
     merged.rows.forEach((mergedRow, position) => {
       const before = rows[indices[position]];
-      ['현재고','누적입고','미입고','최근발주일','창고번호','현재상태','패키지','제조국명'].forEach(name => {
+      ['창고재고','누적입고','미입고','최근발주일','창고번호','현재상태','패키지','제조국명'].forEach(name => {
         const column = dbColumn_(name);
         if (String(before[column] || '') !== String(mergedRow[column] || '') && String(mergedRow[column] || '').trim()) restoredFields++;
       });
@@ -2047,7 +2047,7 @@ function importCoupangExtract_(db, items) {
   const optionIdColumn = dbColumn_('옵션ID');
   const productLinkColumn = dbColumn_('제품링크');
   const exposurePriceColumn = dbColumn_('쿠팡 노출가');
-  const stockStatusColumn = dbColumn_('재고현황');
+  const stockStatusColumn = dbColumn_('쿠팡재고');
   const skus = db.getRange(2, skuColumn + 1, rowCount, 1).getDisplayValues().flat();
   const optionIds = db.getRange(2, optionIdColumn + 1, rowCount, 1).getDisplayValues().flat();
   const productLinkRange = db.getRange(2, productLinkColumn + 1, rowCount, 1);
