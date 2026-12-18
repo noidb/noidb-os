@@ -1,5 +1,6 @@
 import AppNavigation from "../AppNavigation";
 import OpportunityPanel from "./OpportunityPanel";
+import SnsPanel from "./SnsPanel";
 import TodaySummary from "./TodaySummary";
 
 export const metadata = { title: "마케팅 · NOID-B OS" };
@@ -16,10 +17,7 @@ export default function MarketingPage() {
       </header>
       <TodaySummary />
       <OpportunityPanel />
-      <section id="promo" style={{ margin: "0 auto 24px", padding: 20, border: "1px dashed #c7c1b8", borderRadius: 14, background: "#faf8f4" }}>
-        <h2 style={{ fontSize: 21, margin: "0 0 6px" }}>② 홍보</h2>
-        <p style={{ margin: 0, color: "#716d67" }}>쿠팡파트너스·블로그 홍보 기능이 만들어지면 이곳에 들어옵니다. (준비 중)</p>
-      </section>
+      <SnsPanel />
     </main>
   );
 }
