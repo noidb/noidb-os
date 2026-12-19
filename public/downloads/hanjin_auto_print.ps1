@@ -23,12 +23,17 @@ $MaxAgeHours = 3
 try {
   Log ("=== start (DryRun={0}) ===" -f $DryRun)
 
-  # 1) newest invoice upload file (safety: must be recent)
-  $file = Get-ChildItem -LiteralPath $InvoiceDir -Filter '한진택배_업로드_*.xlsx' -ErrorAction Stop | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  # 1) newest invoice upload file (safety: must be recent). Coupang file or Domeggook file: the newer one wins.
+  $DomeDir = 'G:\내 드라이브\쿠팡외발주관리\도매꾹'
+  $file = Get-ChildItem -LiteralPath $InvoiceDir -Filter '한진택배_업로드_*.xlsx' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  $domeFile = Get-ChildItem -LiteralPath $DomeDir -Filter '한진택배_업로드_도매꾹_*.xlsx' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  $mode = 'coupang'
+  if ($domeFile -and (-not $file -or $domeFile.LastWriteTime -gt $file.LastWriteTime)) { $file = $domeFile; $mode = 'dome' }
   if (-not $file) { throw "송장 파일을 찾지 못했습니다: $InvoiceDir" }
   $ageH = ((Get-Date) - $file.LastWriteTime).TotalHours
-  Log ("invoice file: {0} ({1:N1}h old)" -f $file.Name, $ageH)
+  Log ("invoice file: {0} mode={1} ({2:N1}h old)" -f $file.Name, $mode, $ageH)
   if ($ageH -gt $MaxAgeHours) { throw ("가장 최근 송장 파일이 {0:N0}시간 전 것입니다. 사이트에서 '송장파일 생성'을 먼저 해 주세요." -f $ageH) }
+  $formName = if ($mode -eq 'dome') { '한진-기본' } else { '쿠팡 [고정형]' }
   $tmp = Join-Path $env:TEMP 'noidb_hanjin_upload.xlsx'
   Copy-Item -LiteralPath $file.FullName -Destination $tmp -Force
 
@@ -117,6 +122,51 @@ var ctr=e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2
   function Item($txt) { '[...document.querySelectorAll(".el-select-dropdown__item")].find(e=>vis(e)&&T(e)==="' + $txt + '")' }
   function Btn($txt) { '[...document.querySelectorAll("button")].find(e=>vis(e)&&!e.disabled&&T(e)==="' + $txt + '")' }
 
+
+  # --- Domeggook: read the waybill numbers after printing and save them next to the upload file (the site reads this file) ---
+  $ScrapeJs = @'
+(()=>{const T=e=>(e.innerText||"").replace(/\s+/g," ").trim();
+const tables=[...document.querySelectorAll("table")].map(t=>({head:[...t.querySelectorAll("thead tr")].map(r=>[...r.children].map(T)),rows:[...t.querySelectorAll("tbody tr")].map(r=>[...r.children].map(T))}));
+return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
+'@
+  function Get-Trackings {
+    $json = Js $ScrapeJs
+    $tables = @($json | ConvertFrom-Json)
+    $found = @{}
+    foreach ($t in $tables) {
+      foreach ($row in @($t.rows)) {
+        $cells = @($row)
+        $order = $cells | Where-Object { $_ -match '^\d{7,9}$' } | Select-Object -First 1
+        $track = $cells | Where-Object { $_ -match '^\d{10,12}$' -and $_ -ne $order } | Select-Object -First 1
+        if ($order -and $track) { $found[[string]$order] = [string]$track }
+      }
+    }
+    $debug = @($tables | ForEach-Object { @{ head = @($_.head | Select-Object -First 2); rows = @($_.rows | Select-Object -First 3) } })
+    return @{ map = $found; debug = $debug }
+  }
+  function Save-DomeResult($ok, $map, $note, $debug) {
+    $list = @(); foreach ($k in $map.Keys) { $list += @{ orderNo = $k; trackingNo = $map[$k] } }
+    $obj = @{ ok = $ok; createdAt = (Get-Date).ToString('o'); trackings = $list; note = $note; debug = $debug; uploadFile = $file.Name }
+    $path = Join-Path $DomeDir ('한진송장결과_' + (Get-Date -Format 'yyyyMMddHHmmss') + '.json')
+    [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding($false)))
+    Log ("result saved: $path (trackings: {0})" -f $list.Count)
+  }
+  function Capture-Dome {
+    $res = $null
+    for ($i = 0; $i -lt 6; $i++) { Start-Sleep -Seconds 3; $res = Get-Trackings; if ($res.map.Count -gt 0) { break } }
+    if ($res.map.Count -eq 0) {
+      Log "송장번호가 현재 화면에 없어 재출력 화면에서 찾습니다."
+      [void](Js '(()=>{const app=document.querySelector("#app")||document.body.firstElementChild;app.__vue__.$router.push("/release/reprint");return 1})()')
+      Start-Sleep -Seconds 4
+      $sb = Pt (Btn '검색')
+      if ($sb) { Mouse $sb.x $sb.y; Start-Sleep -Seconds 4 }
+      $detail = Pt '[...document.querySelectorAll(".el-table__body tr")].map(r=>[...r.querySelectorAll("a,button,span,td")].find(e=>vis(e)&&T(e)==="세부내역")).find(Boolean)'
+      if ($detail) { Mouse $detail.x $detail.y; Start-Sleep -Seconds 4 } else { Log "재출력 목록에서 세부내역 버튼을 찾지 못했습니다." }
+      $res = Get-Trackings
+    }
+    Save-DomeResult ($res.map.Count -gt 0) $res.map ($(if ($res.map.Count -gt 0) { '' } else { '송장번호를 화면에서 찾지 못했습니다.' })) $res.debug
+  }
+
   [void](Cdp 'Page.bringToFront' @{})
   [void](Cdp 'DOM.enable' @{})
 
@@ -147,17 +197,17 @@ var ctr=e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2
   WaitFor (Btn '엑셀파일로 일괄등록') '엑셀파일로 일괄등록 버튼' 15
   Start-Sleep -Milliseconds 800
 
-  # 4) form = Coupang [fixed]
+  # 4) form = Coupang [fixed] or Hanjin-basic (Domeggook)
   $form = Js ('(()=>{const e=' + (Sel '양식을 선택하세요.') + ';return e?e.querySelector("input").value:null})()')
-  if ($form -ne '쿠팡 [고정형]') {
+  if ($form -ne $formName) {
     Click (Sel '양식을 선택하세요.') '양식 선택'
     Start-Sleep -Milliseconds 500
-    Click (Item '쿠팡 [고정형]') '쿠팡 [고정형]'
+    Click (Item $formName) $formName
     Start-Sleep -Milliseconds 700
   }
   $form = Js ('(()=>{const e=' + (Sel '양식을 선택하세요.') + ';return e?e.querySelector("input").value:null})()')
   Log "form: $form"
-  if ($form -ne '쿠팡 [고정형]') { throw "양식이 '쿠팡 [고정형]'으로 선택되지 않았습니다(현재: $form)." }
+  if ($form -ne $formName) { throw "양식이 '$formName'으로 선택되지 않았습니다(현재: $form)." }
 
   # 5) skip-rows = 1
   $skipFinder = '(()=>{const D=[...document.querySelectorAll("dt")].find(e=>T(e).replace(/\s/g,"")==="행생략");if(!D)return null;return D.parentElement.querySelector(".el-select")})()'
@@ -192,18 +242,21 @@ var ctr=e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2
   if (-not $pre) { Click $cb '전체 선택'; Start-Sleep -Milliseconds 700 }
   $checked = Js ('(()=>{const e=' + $cb + ';return e?e.classList.contains("is-checked"):false})()')
   if (-not $checked) { throw "목록 전체 선택이 되지 않았습니다." }
-  Click (Sel '운임타입') '운임타입'
-  Start-Sleep -Milliseconds 500
-  $items = Js '[...document.querySelectorAll(".el-select-dropdown__item")].filter(vis).map(T).join(" / ")'
-  Log "freight options: $items"
-  $s = Pt (Item 'S')
-  if (-not $s) { throw "운임타입 목록에 'S'가 없습니다(목록: $items)." }
-  Mouse $s.x $s.y
-  Start-Sleep -Milliseconds 600
-  Click (Btn '적용') '적용'
-  Start-Sleep -Seconds 2
-  $ok = Pt (Btn '확인')
-  if ($ok) { Click (Btn '확인') '안내 확인' ; Start-Sleep -Seconds 1 }
+  if ($mode -ne 'dome') {
+    Click (Sel '운임타입') '운임타입'
+    Start-Sleep -Milliseconds 500
+    $items = Js '[...document.querySelectorAll(".el-select-dropdown__item")].filter(vis).map(T).join(" / ")'
+    Log "freight options: $items"
+    $s = Pt (Item 'S')
+    if (-not $s) { throw "운임타입 목록에 'S'가 없습니다(목록: $items)." }
+    Mouse $s.x $s.y
+    Start-Sleep -Milliseconds 600
+    Click (Btn '적용') '적용'
+    Start-Sleep -Seconds 2
+    $ok = Pt (Btn '확인')
+    if ($ok) { Click (Btn '확인') '안내 확인' ; Start-Sleep -Seconds 1 }
+  }
+  else { Start-Sleep -Seconds 2; $ok = Pt (Btn '확인'); if ($ok) { Click (Btn '확인') '안내 확인'; Start-Sleep -Seconds 1 } }
 
   # 8) web instant print
   Click (Btn '웹 즉시출력') '웹 즉시출력'
@@ -218,6 +271,7 @@ var ctr=e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2
   $found = $false
   for ($i = 0; $i -lt 20; $i++) { if (Pt $direct) { $found = $true; break }; Start-Sleep -Seconds 1 }
   if ($found) { Click $direct '프린터 바로 출력' } else { Log "프린터 바로 출력 버튼은 나타나지 않음(출력만 눌렀음)" }
+  if ($mode -eq 'dome') { try { Capture-Dome } catch { Log ("tracking capture error: " + $_.Exception.Message); try { Save-DomeResult $false @{} $_.Exception.Message $null } catch {} } }
   Log "DONE: 출력을 눌렀습니다."
   Notify '송장 출력을 눌렀습니다. 프린터에서 송장이 나오는지 확인해 주세요.'
 }

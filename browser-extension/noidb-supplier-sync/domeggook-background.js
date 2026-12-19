@@ -69,10 +69,35 @@ async function domeDownload(run) {
   }
 }
 
+/** 3단계: 도매꾹 발송·발주 화면에서 송장 엑셀일괄입력으로 송장번호를 넣고 발송처리까지 한다. */
+async function domeShip(run) {
+  const { sellDeliveryBase64, fileName, orderNos } = run.options || {};
+  if (!sellDeliveryBase64 || !Array.isArray(orderNos) || !orderNos.length) throw new Error("송장 파일 정보가 없습니다.");
+  const tab = await chrome.tabs.create({ url: DOME_LIST_URL, active: true });
+  const tabId = tab.id;
+  try {
+    await regWaitTab(tabId);
+    const tabInfo = await chrome.tabs.get(tabId).catch(() => null);
+    if (/login|member/i.test(tabInfo?.url || "") && !/\/sc\//.test(tabInfo?.url || "")) throw new Error("도매꾹 로그인이 풀려 있습니다. 도매꾹에 로그인한 뒤 다시 눌러 주세요.");
+    await domeTell(run, "ship", "working", "도매꾹에 송장번호 파일을 올리는 중…");
+    const up = await domeAsk(tabId, { type: "NOIDB_DOME_UPLOAD_INVOICE", base64: sellDeliveryBase64, fileName });
+    if (!up?.ok) throw new Error((up?.error || "송장 파일 올리기에 실패했습니다.") + (up?.buttons ? ` (보이는 버튼: ${up.buttons.join(", ")})` : "") + (up?.pageText ? ` [${up.pageText}]` : ""));
+    await domeTell(run, "ship", "working", "송장번호가 들어갔습니다. 발송처리하는 중…");
+    await domeSleep(2000);
+    await domeGoto(tabId, DOME_LIST_URL);
+    const ship = await domeAsk(tabId, { type: "NOIDB_DOME_SHIP", orderNos });
+    if (!ship?.ok) throw new Error((ship?.error || "발송처리에 실패했습니다.") + (ship?.buttons ? ` (보이는 버튼: ${ship.buttons.join(", ")})` : ""));
+    return { ok: true, text: `발송처리 요청 완료(${ship.picked.length}건)`, upload: up.resultText, ship: ship.resultText };
+  } finally {
+    await chrome.tabs.remove(tabId).catch(() => undefined);
+  }
+}
+
 async function domeRun(run) {
   let result;
   try {
     if (run.step === "download") result = await domeDownload(run);
+    else if (run.step === "ship") result = await domeShip(run);
     else result = { ok: false, error: "모르는 단계입니다." };
   } catch (error) {
     result = { ok: false, error: String(error?.message || error) };
@@ -87,10 +112,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   let origin = "";
   try { origin = new URL(sender.url).origin; } catch { /* 무시 */ }
   if (!DOME_ALLOWED_ORIGINS.includes(origin) || !Number.isInteger(sender.tab?.id) || sender.frameId !== 0) { sendResponse({ accepted: false, error: "허용되지 않은 화면입니다." }); return false; }
-  if (message.type === "NOIDB_DOME_PING") { void globalThis.noidbSelfReloadCheck?.("ping"); sendResponse({ ok: true, version: chrome.runtime.getManifest().version, steps: ["download"], running: !!domeRunning }); return false; }
-  if (typeof message.requestId !== "string" || message.step !== "download") { sendResponse({ accepted: false, error: "실행할 단계가 없습니다." }); return false; }
+  if (message.type === "NOIDB_DOME_PING") { void globalThis.noidbSelfReloadCheck?.("ping"); sendResponse({ ok: true, version: chrome.runtime.getManifest().version, steps: ["download", "ship"], running: !!domeRunning }); return false; }
+  if (typeof message.requestId !== "string" || !["download", "ship"].includes(message.step)) { sendResponse({ accepted: false, error: "실행할 단계가 없습니다." }); return false; }
   if (domeRunning) { sendResponse({ accepted: false, error: "이미 도매꾹 처리가 진행 중입니다." }); return false; }
-  domeRunning = { requestId: message.requestId, requesterTabId: sender.tab.id, step: message.step };
+  domeRunning = { requestId: message.requestId, requesterTabId: sender.tab.id, step: message.step, options: message.options && typeof message.options === "object" ? message.options : {} };
   sendResponse({ accepted: true });
   void domeRun(domeRunning);
   return false;

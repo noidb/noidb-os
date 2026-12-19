@@ -39,9 +39,74 @@
     return { ok: true, rows };
   }
 
+
+  // ---- 3단계: 송장 엑셀일괄입력 → 발송처리 (2026-12-19, 화면 구조는 실제 실행 결과를 보고 다듬는다) ----
+  const visible = el => !!el && (el.offsetParent !== null || el.getClientRects().length > 0);
+  const allDocs = () => {
+    const docs = [document];
+    for (const f of document.querySelectorAll("iframe")) { try { if (f.contentDocument?.body) docs.push(f.contentDocument); } catch { /* 다른 출처 */ } }
+    return docs;
+  };
+  const buttonTexts = doc => [...doc.querySelectorAll("button,a,input[type=button],input[type=submit]")].filter(visible).map(text).filter(Boolean).slice(0, 40);
+  function base64ToFile(win, base64, name) {
+    const bin = atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new win.File([bytes], name, { type: "application/vnd.ms-excel" });
+  }
+  async function uploadInvoiceFile({ base64, fileName }) {
+    const link = await until(() => [...document.querySelectorAll("a")].find(a => /송장\s*엑셀일괄입력/.test(text(a))), 15000);
+    if (!link) return { ok: false, error: "'송장 엑셀일괄입력' 칸을 찾지 못했습니다(로그인이 풀렸는지 확인해 주세요)." };
+    link.click();
+    let target = null;
+    const found = await until(() => {
+      for (const doc of allDocs()) { const input = doc.querySelector("input[type=file]"); if (input) { target = { doc, input }; return true; } }
+      return false;
+    }, 15000);
+    if (!found) return { ok: false, error: "송장 파일 올리는 칸이 열리지 않았습니다.", buttons: buttonTexts(document) };
+    const win = target.doc.defaultView || window;
+    const dt = new win.DataTransfer();
+    dt.items.add(base64ToFile(win, base64, fileName || "sellDelivery.xls"));
+    target.input.files = dt.files;
+    target.input.dispatchEvent(new win.Event("change", { bubbles: true }));
+    await sleep(800);
+    const submit = [...target.doc.querySelectorAll("button,a,input[type=button],input[type=submit]")].filter(visible).find(el => /등록|업로드|전송|저장|적용/.test(text(el)) && !/취소|닫기/.test(text(el)));
+    if (!submit) return { ok: false, error: "송장 파일은 올렸지만 등록 버튼을 찾지 못했습니다.", buttons: buttonTexts(target.doc), pageText: text(target.doc.body).slice(0, 300) };
+    submit.click();
+    await sleep(4000);
+    const resultText = allDocs().map(doc => text(doc.body)).join(" | ").slice(0, 600);
+    return { ok: true, clicked: text(submit), resultText };
+  }
+  async function shipOrders({ orderNos }) {
+    await sleep(1500);
+    const picked = [];
+    for (const tr of document.querySelectorAll("tr")) {
+      const t = text(tr);
+      const no = (orderNos || []).find(n => t.includes(n));
+      const box = no && tr.querySelector("input[type=checkbox]");
+      if (box && visible(box)) { if (!box.checked) box.click(); picked.push(no); }
+    }
+    if (!picked.length) return { ok: false, error: "발송처리할 주문 줄을 목록에서 찾지 못했습니다.", buttons: buttonTexts(document) };
+    const ship = [...document.querySelectorAll("a,button")].find(el => text(el) === "발송처리");
+    if (!ship) return { ok: false, error: "'발송처리' 버튼을 찾지 못했습니다.", picked };
+    // 화면 확인창(confirm)은 자동으로 '확인'으로 응답하게 한다.
+    const guard = document.createElement("script");
+    guard.textContent = "window.confirm=function(){return true};window.alert=function(){};";
+    document.documentElement.appendChild(guard); guard.remove();
+    ship.click();
+    await sleep(2500);
+    for (const doc of allDocs()) {
+      const confirmButton = [...doc.querySelectorAll("button,a,input[type=button]")].filter(visible).find(el => /^(확인|발송|예)$/.test(text(el)) || /발송처리\s*(확인|하기)/.test(text(el)));
+      if (confirmButton) { confirmButton.click(); await sleep(2500); break; }
+    }
+    return { ok: true, picked, resultText: allDocs().map(doc => text(doc.body)).join(" | ").slice(0, 500) };
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === "NOIDB_DOME_REQUEST_XLS") { requestXls().then(sendResponse, e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
     if (message?.type === "NOIDB_DOME_READ_LIST") { readList().then(sendResponse, e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
+    if (message?.type === "NOIDB_DOME_UPLOAD_INVOICE") { uploadInvoiceFile(message).then(sendResponse, e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
+    if (message?.type === "NOIDB_DOME_SHIP") { shipOrders(message).then(sendResponse, e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
     return false;
   });
 })();
