@@ -55,8 +55,24 @@ export default function DomeggookOrderPanel({ onDone }: { onDone?: () => void })
     window.postMessage({ type: "NOIDB_DOME_RUN", requestId, step: "download" }, window.location.origin);
     const timer = window.setTimeout(() => {
       if (ackRef.current) return;
-      setStatus("error");
-      setText("크롬 확장 'NOID-B 서플라이허브 연결'(1.8.0 이상)이 응답하지 않습니다. 이 페이지를 F5로 새로고침한 뒤 다시 눌러 주세요.");
+      // 응답이 없으면 기존 연결(NOIDB_DAILY_PING)으로 확장 버전을 물어 원인을 구분하고, 진단 내용을 자동 오류 기록으로 남긴다.
+      let pong: { version?: string } | null = null;
+      const onPong = (event: MessageEvent) => {
+        if (event.source === window && event.origin === window.location.origin && (event.data as { type?: string })?.type === "NOIDB_DAILY_PONG") pong = event.data as { version?: string };
+      };
+      window.addEventListener("message", onPong);
+      window.postMessage({ type: "NOIDB_DAILY_PING" }, window.location.origin);
+      window.setTimeout(() => {
+        window.removeEventListener("message", onPong);
+        if (ackRef.current) return;
+        const version = (pong as { version?: string } | null)?.version;
+        const message = version
+          ? `크롬 확장이 아직 옛 버전(${version})입니다. 1~2분 뒤 이 페이지를 Ctrl+F5로 새로고침하고 다시 눌러 주세요.`
+          : "크롬 확장 'NOID-B 서플라이허브 연결'이 이 화면과 연결되어 있지 않습니다. 이 페이지를 Ctrl+F5로 새로고침한 뒤 다시 눌러 주세요.";
+        setStatus("error");
+        setText(message);
+        void Promise.reject(new Error(`도매꾹 확장 진단: DOME 응답 없음, DAILY 응답 ${version ? "있음 버전 " + version : "없음"}`));
+      }, 2500);
     }, 8000);
     return () => { window.removeEventListener("message", onMessage); window.clearTimeout(timer); };
   }, []);
