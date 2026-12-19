@@ -26,6 +26,7 @@ export default function OpportunityPanel() {
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
+  const [sortMargin, setSortMargin] = useState<"" | "desc" | "asc">("");
 
   const apply = useCallback((next: OpportunityView) => {
     setView(next);
@@ -68,8 +69,11 @@ export default function OpportunityPanel() {
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (view?.rows || []).filter(row => row.group === tab && (!q || `${row.skuId} ${row.name} ${row.modelName}`.toLowerCase().includes(q)));
-  }, [view, tab, search]);
+    const list = (view?.rows || []).filter(row => row.group === tab && (!q || `${row.skuId} ${row.name} ${row.modelName}`.toLowerCase().includes(q)));
+    if (!sortMargin) return list;
+    // 마진 정렬: 마진을 모르는 줄(원가·공급가 없음)은 항상 맨 아래.
+    return [...list].sort((a, b) => (a.margin == null ? 1 : 0) - (b.margin == null ? 1 : 0) || (a.margin == null || b.margin == null ? 0 : sortMargin === "desc" ? b.margin - a.margin : a.margin - b.margin));
+  }, [view, tab, search, sortMargin]);
   const counts = useMemo(() => Object.fromEntries(GROUPS.map(g => [g.id, (view?.rows || []).filter(row => row.group === g.id).length])), [view]);
   const isChecked = (row: OpportunityRow) => checked[row.skuId] ?? (row.group === "slow" && row.rate > 0);
   const selected = (view?.rows || []).filter(row => isChecked(row) && row.rate > 0);
@@ -132,7 +136,9 @@ export default function OpportunityPanel() {
       <div style={{ overflowX: "auto" }}>
         <table style={{ borderCollapse: "collapse", width: "100%" }}>
           <thead><tr style={{ background: wmsColors.surface }}>
-            {["쿠폰", "할인율%", "SKU ID", "상품명", "판매가", "쿠팡재고", "검색7일", "클릭7일", "장바구니", "판매14일(원)", "리뷰", "공급종료", "메모"].map(h => <th key={h} style={{ ...cell, textAlign: "left", whiteSpace: "nowrap" }}>{h}</th>)}
+            {["쿠폰", "할인율%", "SKU ID", "상품명", "판매가", "쿠팡재고", "검색7일", "클릭7일", "장바구니", "판매14일(원)", "리뷰", "원가", "쿠팡공급가", "마진", "공급종료", "메모"].map(h => h === "마진"
+              ? <th key={h} style={{ ...cell, textAlign: "left", whiteSpace: "nowrap" }}><button style={{ ...wmsGhostButton, padding: "2px 8px", fontSize: 12 }} title="누를 때마다 마진 높은순 → 낮은순 → 해제" onClick={() => setSortMargin(c => c === "" ? "desc" : c === "desc" ? "asc" : "")}>마진 {sortMargin === "desc" ? "▼ 높은순" : sortMargin === "asc" ? "▲ 낮은순" : "정렬"}</button></th>
+              : <th key={h} style={{ ...cell, textAlign: "left", whiteSpace: "nowrap" }}>{h}</th>)}
           </tr></thead>
           <tbody>
             {rows.slice(0, 500).map(row => (
@@ -148,6 +154,9 @@ export default function OpportunityPanel() {
                 <td style={cell}>{won(row.cart7)}</td>
                 <td style={cell}>{won(row.sales14)}</td>
                 <td style={cell}>{row.reviews}</td>
+                <td style={cell}>{row.cost == null ? "-" : won(row.cost)}</td>
+                <td style={cell}>{row.supplyPrice == null ? "-" : won(row.supplyPrice)}</td>
+                <td style={{ ...cell, fontWeight: 600, color: row.margin == null ? wmsColors.muted : row.margin < 0 ? "#c0392b" : wmsColors.ink }} title="쿠팡공급가 − 원가(부가세 포함 기준)">{row.margin == null ? "-" : `${won(row.margin)}`}</td>
                 <td style={cell}><button style={{ ...wmsGhostButton, padding: "2px 8px", fontSize: 12 }} onClick={() => void toggleEnded(row.skuId, true, row.name)}>공급종료</button></td>
                 <td style={cell}>{row.note}</td>
               </tr>

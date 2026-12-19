@@ -98,8 +98,12 @@ function pageBackground() {
   return "#ffffff";
 }
 
-/** 지금 보이는 화면만 JPEG로 찍는다. 실패하면 null(신고는 캡처 없이 저장). */
+/**
+ * 지금 보이는 화면만 JPEG로 찍는다. 실패하면 null(신고는 캡처 없이 저장).
+ * 2026-12-19: 실패 이유를 오류 기록('캡처 실패')에 남기고, 큰 화면(예 2560px)은 크기를 줄이고 사진을 빼서 최대 3번까지 다시 시도한다.
+ */
 async function captureScreen(): Promise<string | null> {
+  const reasons: string[] = [];
   try {
     const { toJpeg } = await import("html-to-image");
     const vw = window.innerWidth;
@@ -107,7 +111,7 @@ async function captureScreen(): Promise<string | null> {
     const sx = window.scrollX;
     const sy = window.scrollY;
     const blank = "data:image/gif;base64,R0lGODlhAQABAIAAAMzMzAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==";
-    const run = (quality: number, ratio: number) => toJpeg(document.body, {
+    const run = (quality: number, ratio: number, noMedia: boolean) => toJpeg(document.body, {
       width: vw,
       height: vh,
       quality,
@@ -119,21 +123,40 @@ async function captureScreen(): Promise<string | null> {
       filter: node => {
         if (!(node instanceof HTMLElement)) return true;
         if (node.dataset.problemReportUi !== undefined) return false;
-        // 화면 밖 사진은 빼서 빨리 찍는다(사진이 많은 화면에서 느려지지 않게).
+        // 화면 밖 사진은 빼서 빨리 찍는다(사진이 많은 화면에서 느려지지 않게). 재시도 때는 사진·영상을 모두 뺀다.
         if (node instanceof HTMLImageElement || node instanceof HTMLCanvasElement || node instanceof HTMLVideoElement) {
+          if (noMedia) return false;
           const rect = node.getBoundingClientRect();
           if (rect.bottom < 0 || rect.top > vh || rect.right < 0 || rect.left > vw) return false;
         }
         return true;
       },
     });
-    const withTimeout = (promise: Promise<string>) => Promise.race([promise, new Promise<null>(resolve => setTimeout(() => resolve(null), 12000))]);
-    let shot = await withTimeout(run(0.7, Math.min(window.devicePixelRatio || 1, 1.25)));
-    if (shot && shot.length > 3_500_000) shot = await withTimeout(run(0.5, 0.8));
-    return shot && shot.length <= 3_900_000 ? shot : null;
-  } catch {
-    return null;
+    const withTimeout = (promise: Promise<string>, ms: number) => Promise.race([promise, new Promise<null>(resolve => setTimeout(() => resolve(null), ms))]);
+    const attempts: Array<[number, number, boolean, number]> = [
+      [0.7, Math.min(window.devicePixelRatio || 1, 1.25), false, 12000],
+      [0.5, 0.5, true, 10000],
+      [0.4, 0.3, true, 10000],
+    ];
+    for (let i = 0; i < attempts.length; i += 1) {
+      const [quality, ratio, noMedia, ms] = attempts[i];
+      try {
+        let shot = await withTimeout(run(quality, ratio, noMedia), ms);
+        if (shot && shot.length > 3_500_000 && i === 0) shot = await withTimeout(run(0.5, 0.8, false), ms);
+        if (!shot) { reasons.push(`${i + 1}번째: ${ms / 1000}초 안에 못 끝남`); continue; }
+        if (shot.length > 3_900_000) { reasons.push(`${i + 1}번째: 용량 초과(${Math.round(shot.length / 1000)}KB)`); continue; }
+        if (reasons.length) push("캡처 재시도 성공", `${reasons.join(" / ")} → ${i + 1}번째(작게·사진 제외)로 성공, 화면 ${vw}x${vh}`);
+        return shot;
+      } catch (error) {
+        const detail = error instanceof Event ? `이미지 읽기 실패(${(error.target as { src?: string } | null)?.src?.slice(0, 80) || "알 수 없음"})` : describe(error).split("\n")[0];
+        reasons.push(`${i + 1}번째: ${detail}`);
+      }
+    }
+  } catch (error) {
+    reasons.push(`준비 실패: ${describe(error).split("\n")[0]}`);
   }
+  push("캡처 실패", `${reasons.join(" / ") || "알 수 없음"} (화면 ${window.innerWidth}x${window.innerHeight}, 배율 ${window.devicePixelRatio || 1})`);
+  return null;
 }
 
 async function sendReport(kind: "manual" | "auto", note: string, screenshot: string | null) {

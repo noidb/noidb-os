@@ -28,6 +28,8 @@ export interface OpportunitySnapshot {
 export type OpportunityGroup = "hot" | "slow" | "rest";
 export interface OpportunityRow extends OpportunityItem {
   skuId: string; modelName: string; productName: string; status: string; group: OpportunityGroup; rate: number; note: string; supplyEnded: boolean;
+  /** 제품DB '원가(부가세포함)'·'최근쿠팡공급가'(부가세 포함). 없으면 null. 마진 = 공급가 − 원가 (2026-12-19 신고 요청). */
+  cost: number | null; supplyPrice: number | null; margin: number | null;
 }
 export interface OpportunityView {
   capturedAt: string | null; dataBasis: OpportunitySnapshot["dataBasis"]; totalCount: number;
@@ -76,7 +78,8 @@ export function cleanOpportunityPayload(raw: unknown): Omit<OpportunitySnapshot,
 
 const norm = (value: unknown) => String(value ?? "").trim();
 const head = (value: unknown) => norm(value).replace(/\s/g, "").toLowerCase();
-interface DbRow { skuId: string; modelName: string; productName: string; status: string }
+interface DbRow { skuId: string; modelName: string; productName: string; status: string; cost: number | null; supplyPrice: number | null }
+const money = (value: unknown): number | null => { const n = Number(String(value ?? "").replace(/[,\s원₩]/g, "")); return Number.isFinite(n) && n > 0 ? n : null; };
 /** 제품DB에서 옵션ID(또는 제품링크의 vendorItemId) → SKU 줄. */
 async function productDbByOptionId(): Promise<Map<string, DbRow>> {
   const rows = await fetchSheetRows("제품DB", { valueRenderOption: "FORMULA" });
@@ -86,13 +89,14 @@ async function productDbByOptionId(): Promise<Map<string, DbRow>> {
   const options = h.flatMap((name, index) => ["옵션id", "vendoritemid"].includes(name) ? [index] : []);
   const links = h.flatMap((name, index) => ["제품링크", "상품링크", "쿠팡url", "url", "링크"].includes(name) ? [index] : []);
   const model = col("모델명/품번", "모델명", "품번"), product = col("상품명", "제품명"), status = col("현재상태");
+  const costCol = col("원가(부가세포함)", "원가(부가세포함)"), supplyCol = col("최근쿠팡공급가");
   const map = new Map<string, DbRow>();
   for (const row of rows.slice(1)) {
     const skuId = norm(row[sku]); if (!skuId) continue;
     const ids = new Set<string>();
     for (const index of options) { const id = norm(row[index]).replace(/\.0+$/, ""); if (/^\d+$/.test(id)) ids.add(id); }
     for (const index of links) { const found = norm(row[index]).match(/vendorItemId=(\d+)/i); if (found) ids.add(found[1]); }
-    const value = { skuId, modelName: model >= 0 ? norm(row[model]) : "", productName: product >= 0 ? norm(row[product]) : "", status: status >= 0 ? norm(row[status]) : "" };
+    const value = { skuId, modelName: model >= 0 ? norm(row[model]) : "", productName: product >= 0 ? norm(row[product]) : "", status: status >= 0 ? norm(row[status]) : "", cost: costCol >= 0 ? money(row[costCol]) : null, supplyPrice: supplyCol >= 0 ? money(row[supplyCol]) : null };
     for (const id of ids) if (!map.has(id)) map.set(id, value);
   }
   return map;
@@ -124,7 +128,8 @@ export async function buildOpportunityView(snapshot: OpportunitySnapshot | null)
     const { group, note } = classifyOpportunity(item);
     const saved = snapshot.rates?.[row.skuId];
     const rate = Number.isInteger(saved) ? saved! : group === "slow" ? DEFAULT_COUPON_RATE : 0;
-    rows.push({ ...item, ...row, name: item.name, group, rate, note, supplyEnded: false });
+    const margin = row.cost !== null && row.supplyPrice !== null ? row.supplyPrice - row.cost : null;
+    rows.push({ ...item, ...row, name: item.name, group, rate, note, supplyEnded: false, margin });
   }
   const order: Record<OpportunityGroup, number> = { hot: 0, slow: 1, rest: 2 };
   rows.sort((a, b) => order[a.group] - order[b.group] || (a.group === "slow" ? b.stock - a.stock : b.sales14 - a.sales14) || b.search7 - a.search7);
