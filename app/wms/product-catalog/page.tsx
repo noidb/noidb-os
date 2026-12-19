@@ -819,6 +819,7 @@ export default function ProductCatalogPage() {
 
   async function toHits(found: LocalPhoto[], selectedIds: Set<string>, modelKeys: string[] = []): Promise<PhotoHit[]> {
     // 사진 종류 확인(파일 앞부분 읽기)을 한 장씩 차례로 하면 구글드라이브 폴더에서 수십 장이 줄줄이 기다린다 → 8장씩 동시에.
+    setPhotoSearchStage(`사진 ${found.length}장 파일 읽는 중`);
     const hits: PhotoHit[] = new Array(found.length);
     let next = 0;
     const worker = async () => {
@@ -1016,13 +1017,15 @@ export default function ProductCatalogPage() {
       }
       const link = fetchLinkTable(modelName, relatedItems);
       setPhotoSearchStage("시작");
-      const slow = new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`사진검색이 60초 넘게 끝나지 않아 멈췄습니다(멈춘 단계: ${photoSearchStage}). 구글드라이브가 느리거나 폴더 연결이 끊겼을 수 있어요. 위쪽 '사진 원본 폴더 연결'로 폴더를 다시 선택한 뒤 다시 검색해 주세요.`)), 60000));
+      let slowTimer: ReturnType<typeof setTimeout> | undefined;
+      const slow = new Promise<never>((_, reject) => { slowTimer = setTimeout(() => reject(new Error(`사진검색이 60초 넘게 끝나지 않아 멈췄습니다(멈춘 단계: ${photoSearchStage}). 구글드라이브가 느리거나 폴더 연결이 끊겼을 수 있어요. 위쪽 '사진 원본 폴더 연결'로 폴더를 다시 선택한 뒤 다시 검색해 주세요.`)), 60000); });
       const { found, grouped, level, hasFolders } = await Promise.race([loadPhotoLevels(1, modelName, relatedItems, link, fresh), slow]);
       const keepSelected = new Set((previous?.hits || []).filter(hit => hit.selected).map(hit => hit.id));
       const foundIds = new Set(found.map(hit => hit.id));
       const keptSelected = (previous?.hits || []).filter(hit => hit.selected && !foundIds.has(hit.id));
       if (stopped()) return;
-      const hits = sortPhotoHits([...await toHits(found, keepSelected, photoModelKeys(modelName, relatedItems)), ...keptSelected]);
+      const hits = sortPhotoHits([...await Promise.race([toHits(found, keepSelected, photoModelKeys(modelName, relatedItems)), slow]), ...keptSelected]);
+      clearTimeout(slowTimer);
       if (stopped()) return;
       const analysisId = hits.some(hit => hit.selected && hit.id === previous?.analysisId) ? previous!.analysisId : "";
       const recovered = found.some(photo => photo.matchedBy.includes("1차 · 이동된 모델 폴더"));
@@ -1030,6 +1033,7 @@ export default function ProductCatalogPage() {
       setPhotoStates(current => ({ ...current, [key]: { loading: false, hits, analysisId, level, grouped, hasFolders, hiddenIds: previous?.hiddenIds || [], visualGroups: previous?.visualGroups || {}, photoDecisions: previous?.photoDecisions || {}, source: recovered ? "1차 · 이동된 모델 폴더" : levelSource(level, hasFolders), note } }));
     } catch (cause) {
       if (stopped()) return;
+      console.error(`사진검색 실패 ${key} (단계: ${photoSearchStage}):`, cause);
       setPhotoStates(current => ({ ...current, [key]: { loading: false, hits: [], analysisId: "", level: 1, grouped: false, hasFolders: false, error: cause instanceof Error ? cause.message : "사진 후보를 찾지 못했습니다." } }));
     }
   }
