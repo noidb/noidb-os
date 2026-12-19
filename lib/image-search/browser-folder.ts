@@ -4,6 +4,9 @@ export type LocalPhoto = { id: string; name: string; file: File; matchedBy: stri
 export type PreparedPhoto = { id: string; name: string; dataUrl: string };
 export type PreparedDetail = { id: string; name: string; file: File };
 const DB = "noidb-photo-folder";
+/** 2026-12-19 사진검색이 멈췄을 때 어느 단계에서 멈췄는지 화면에 알리려고 단계를 기록한다. */
+export let photoSearchStage = "";
+export function setPhotoSearchStage(stage: string) { photoSearchStage = stage; }
 
 async function database() {
   return new Promise<IDBDatabase>((resolve, reject) => {
@@ -56,11 +59,13 @@ export async function photoFolderName() {
 }
 
 async function connectedRoot() {
+  setPhotoSearchStage("저장된 폴더 연결 읽기");
   const root = await read<FileSystemDirectoryHandle>("root");
   if (!root) throw new Error("먼저 ‘사진 원본 폴더 연결’을 눌러 구글드라이브 동기화 폴더를 선택해주세요.");
   if (await root.queryPermission({ mode: "read" }) !== "granted" && await root.requestPermission({ mode: "read" }) !== "granted") {
     throw new Error("사진 폴더 읽기 권한이 필요합니다. 사진 원본 폴더를 다시 연결해주세요.");
   }
+  setPhotoSearchStage("연결 폴더가 있는지 확인");
   await assertFolderExists(root, "사진 원본 폴더", "사진 원본 폴더 연결");
   return root;
 }
@@ -268,6 +273,7 @@ export async function openPhotoFolders(folderPaths: string[], modelKeys: string[
  */
 export async function openModelFolderDirect(modelNames: string[], existing: LocalPhoto[] = []): Promise<LocalPhoto[]> {
   const root = await connectedRoot();
+  setPhotoSearchStage("모델 폴더 바로 열기");
   const names = [...new Set(modelNames.map(name => name.trim()).filter(Boolean).flatMap(name => [name, name.toUpperCase(), name.toLowerCase()]))];
   if (!names.length) return [];
   // 2026-12-10 폴더 구조: 전체제품사진/01/모델명 (예전 01/_제품별/모델명도 옮기기 전까지는 함께 찾는다)
@@ -789,6 +795,7 @@ export async function searchPhotoFolder(searchTerms: string[], existing: LocalPh
   if (!searchTerms.some(term => term.trim())) return [];
   // 2026-12-19 전체 폴더 목록 만들기가 구글드라이브에서 몇 분 걸리거나 멈추면 검색이 끝없이 기다렸다.
   // INDEX_WAIT_MS 안에 안 끝나면 모델 폴더만 바로 열어 보여 주고, 목록 만들기는 뒤에서 계속한다.
+  setPhotoSearchStage("전체 폴더 목록 준비");
   const quick = await waitOrNull(treeIndex(root, refresh), INDEX_WAIT_MS);
   if (!quick) {
     const direct = await openModelFolderDirect(searchTerms.filter(term => term.trim()), existing).catch(() => []);
@@ -796,6 +803,7 @@ export async function searchPhotoFolder(searchTerms: string[], existing: LocalPh
     throw new Error("사진 폴더 전체 목록을 만드는 중입니다(구글드라이브가 느려 몇 분 걸릴 수 있어요). 잠시 뒤 '다시 검색'을 눌러 주세요. 만드는 동안에도 화면은 그대로 쓸 수 있습니다.");
   }
   let index = quick;
+  setPhotoSearchStage("목록에서 사진 찾기");
   lastMissingPaths = [];
   let found = await searchTreeIndex(root, index, searchTerms, existing);
   // 2026-12-14 저장된 경로 목록이 묵어 이 모델 사진 경로가 여럿 사라졌으면(폴더 이동·이름 변경) 목록을 지금 새로 만들고 한 번 더 찾는다.

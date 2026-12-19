@@ -8,7 +8,7 @@ import { categoryNames, normalizeProductOptions } from "@/lib/product-options/de
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { resolveDisplayNameAndOption } from "@/lib/wms/display-name";
 import type { ProductCatalogItem } from "@/lib/wms/product-catalog";
-import { MAX_SELECTED_PHOTOS, clearPhotoSearch, connectPhotoFolder, FOLDER_TIER_LABELS, loadPhotoSearch, loadSavedThumbnail, saveThumbnail, openPhotoFolders, openModelFolderDirect, openSavedPhotos, photoFolderName, photoFolderReady, savePhotoSearch, searchPhotoFolder, savePreparedPhotos, photoScanIssues, noteScanIssue, inspectPhotoFolders, type FolderInspectRow, type FolderTier, type LocalPhoto } from "@/lib/image-search/browser-folder";
+import { MAX_SELECTED_PHOTOS, clearPhotoSearch, connectPhotoFolder, FOLDER_TIER_LABELS, loadPhotoSearch, loadSavedThumbnail, saveThumbnail, openPhotoFolders, openModelFolderDirect, openSavedPhotos, photoFolderName, photoFolderReady, photoSearchStage, setPhotoSearchStage, savePhotoSearch, searchPhotoFolder, savePreparedPhotos, photoScanIssues, noteScanIssue, inspectPhotoFolders, type FolderInspectRow, type FolderTier, type LocalPhoto } from "@/lib/image-search/browser-folder";
 import { finishWaitingFolder, modelsInFolderName } from "@/lib/image-search/browser-folder";
 import { ensureReadWritePermission, loadDirectoryHandle, resolveProductDbRoot } from "@/lib/product-db/idb";
 import { findNewProductFolders, loadWaitingFolders, openNewProductFolder, readProductInfoText, refreshWaitingFolders, type NewProductFolder, type WaitingFolders } from "@/lib/image-search/browser-folder";
@@ -1015,7 +1015,9 @@ export default function ProductCatalogPage() {
         return;
       }
       const link = fetchLinkTable(modelName, relatedItems);
-      const { found, grouped, level, hasFolders } = await loadPhotoLevels(1, modelName, relatedItems, link, fresh);
+      setPhotoSearchStage("시작");
+      const slow = new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`사진검색이 60초 넘게 끝나지 않아 멈췄습니다(멈춘 단계: ${photoSearchStage}). 구글드라이브가 느리거나 폴더 연결이 끊겼을 수 있어요. 위쪽 '사진 원본 폴더 연결'로 폴더를 다시 선택한 뒤 다시 검색해 주세요.`)), 60000));
+      const { found, grouped, level, hasFolders } = await Promise.race([loadPhotoLevels(1, modelName, relatedItems, link, fresh), slow]);
       const keepSelected = new Set((previous?.hits || []).filter(hit => hit.selected).map(hit => hit.id));
       const foundIds = new Set(found.map(hit => hit.id));
       const keptSelected = (previous?.hits || []).filter(hit => hit.selected && !foundIds.has(hit.id));
