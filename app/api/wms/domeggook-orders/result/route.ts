@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
 
 export async function GET(request: NextRequest) {
-  if (!isSameOriginActionRequest(request)) return NextResponse.json({ ok: false, error: "사이트 화면에서 다시 진행해 주세요." }, { status: 403, headers });
+  // GET 요청은 브라우저가 Origin 머리글을 보내지 않으므로 Sec-Fetch-Site(같은 출처)만 확인한다.
+  if (request.headers.get("sec-fetch-site") !== "same-origin" && !isSameOriginActionRequest(request)) return NextResponse.json({ ok: false, error: "사이트 화면에서 다시 진행해 주세요." }, { status: 403, headers });
   try {
     const since = Date.parse(request.nextUrl.searchParams.get("since") || "") || 0;
     const folderId = await resolveDriveFolderPath(["쿠팡외발주관리", "도매꾹"]);
