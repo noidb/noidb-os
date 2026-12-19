@@ -5,6 +5,7 @@ import Link from "next/link";
 import { wmsColors } from "@/lib/wms/ui-tokens";
 import SupplyStatusAuditPanel from "@/app/product-registration/SupplyStatusAuditPanel";
 import WimsRegistrationImportPanel from "@/app/product-registration/WimsRegistrationImportPanel";
+import DomeggookOrderPanel from "./DomeggookOrderPanel";
 import WarehouseRecheckCleanup from "@/app/wms/inbound/shipments/WarehouseRecheckCleanup";
 
 /**
@@ -16,7 +17,7 @@ import WarehouseRecheckCleanup from "@/app/wms/inbound/shipments/WarehouseRechec
  * - 항목마다 마지막으로 처리한 시각을 서버에 남겨 회사·집·모바일에서 같게 보인다(하기·바로가기를 누르거나 반영·정리를 마쳤을 때).
  * - 부품은 펼칠 때만 그려 화면을 열 때 느려지지 않는다.
  */
-type RoutineId = "supply-status" | "new-orders" | "receipts" | "sheet-cleanup" | "wims" | "settlement-inbound";
+type RoutineId = "supply-status" | "new-orders" | "receipts" | "sheet-cleanup" | "wims" | "settlement-inbound" | "domeggook-order";
 type SettlementInfo = { fileCount: number; firstDate: string; lastDate: string; uploadedAt: string } | null;
 const shortDate = (ymd: string) => ymd ? `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}` : "";
 const timeLabel = (iso: string) => new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" });
@@ -218,6 +219,13 @@ export default function DailyRoutine() {
       shortcut: "https://supplier.coupang.com/scm/receive/detail",
       label: settlementBusy ? "폴더 확인 중…" : "처리했어요", onDo: () => void confirmSettlement(), busy: settlementBusy,
       extra: settlement?.fileCount ? `폴더 파일 ${settlement.fileCount}개${settlement.lastDate ? ` · ${shortDate(settlement.firstDate)}~${shortDate(settlement.lastDate)} 입고까지 반영` : ""}` : undefined,
+    },
+    {
+      // 2026-12-19 사용자 요청: 도매꾹 주문이 들어오면 누르는 7번. 도매꾹에서 주문 엑셀을 받아 한진 업로드 파일까지 만든다(한진 출력·송장 입력·발송처리는 이어서 추가).
+      id: "domeggook-order", title: "도매꾹 발주서 처리",
+      summary: "도매꾹에 주문이 들어오면 누르세요. 주문 엑셀을 받아 한진 업로드 파일을 만듭니다.",
+      label: "처리 시작", rerun: true,
+      body: <DomeggookOrderPanel key={runKey} onDone={() => mark("domeggook-order")} />,
     },
   ];
 

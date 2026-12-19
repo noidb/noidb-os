@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 const headers = { "Cache-Control": "private, no-store" };
-const ROUTINE_IDS = new Set(["new-orders", "receipts", "supply-status", "sheet-cleanup", "wims", "settlement-inbound"]);
+const ROUTINE_IDS = new Set(["new-orders", "receipts", "supply-status", "sheet-cleanup", "wims", "settlement-inbound", "domeggook-order"]);
 const SETTLEMENT_ID = "settlement-inbound";
 
 /**

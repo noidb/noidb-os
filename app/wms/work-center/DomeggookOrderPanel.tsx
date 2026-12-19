@@ -1,0 +1,85 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+/**
+ * 2026-12-19 7번 '도매꾹 발주서 처리'. 확장(1.8.0+)이 도매꾹에서 주문 엑셀을 받아 오면 서버가 한진 업로드 파일을 만든다.
+ * 지금 단계: 주문 받기 → 한진 업로드 파일 생성·드라이브 저장까지. (한진 출력·송장 입력·발송처리는 이어서 추가)
+ */
+type Prepared = {
+  ok: boolean; error?: string; orderCount?: number; lineCount?: number; message?: string;
+  orders?: Array<{ orderNo: string; receiver: string; itemName: string; totalQuantity: number }>;
+  problems?: string[]; fileName?: string; driveSaved?: boolean; driveFileName?: string; driveWarning?: string;
+};
+
+export default function DomeggookOrderPanel({ onDone }: { onDone?: () => void }) {
+  const [status, setStatus] = useState<"working" | "done" | "error">("working");
+  const [text, setText] = useState("도매꾹에 주문 엑셀을 요청합니다…");
+  const [result, setResult] = useState<Prepared | null>(null);
+  const requestRef = useRef("");
+  const ackRef = useRef(false);
+  const doneRef = useRef(onDone);
+  doneRef.current = onDone;
+
+  useEffect(() => {
+    const requestId = `dome_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    requestRef.current = requestId;
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const m = event.data as { type?: string; requestId?: string; accepted?: boolean; error?: string; step?: string; status?: string; text?: string; result?: { csvBase64?: string; fileName?: string } };
+      if (!m || m.requestId !== requestRef.current) return;
+      if (m.type === "NOIDB_DOME_ACK") {
+        ackRef.current = true;
+        if (!m.accepted) { setStatus("error"); setText(m.error || "확장이 시작하지 못했습니다."); }
+        return;
+      }
+      if (m.type !== "NOIDB_DOME_STATUS") return;
+      ackRef.current = true;
+      if (m.status === "working") { setText(m.text || ""); return; }
+      if (m.status === "error") { setStatus("error"); setText(m.text || "실패했습니다."); return; }
+      if (m.status === "done" && m.result?.csvBase64) {
+        setText("주문을 읽고 한진 업로드 파일을 만드는 중…");
+        void fetch("/api/wms/domeggook-orders/prepare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ csvBase64: m.result.csvBase64, sourceName: m.result.fileName }) })
+          .then(async response => {
+            const data = await response.json().catch(() => ({})) as Prepared;
+            if (!response.ok || !data.ok) throw new Error(data.error || "주문을 처리하지 못했습니다.");
+            setResult(data);
+            setStatus("done");
+            setText(data.orderCount ? `주문 ${data.orderCount}건 확인 · 한진 업로드 파일 만듦` : (data.message || "처리할 주문이 없습니다."));
+            doneRef.current?.();
+          })
+          .catch(error => { setStatus("error"); setText(error instanceof Error ? error.message : "주문을 처리하지 못했습니다."); });
+      }
+    };
+    window.addEventListener("message", onMessage);
+    window.postMessage({ type: "NOIDB_DOME_RUN", requestId, step: "download" }, window.location.origin);
+    const timer = window.setTimeout(() => {
+      if (ackRef.current) return;
+      setStatus("error");
+      setText("크롬 확장 'NOID-B 서플라이허브 연결'(1.8.0 이상)이 응답하지 않습니다. 이 페이지를 F5로 새로고침한 뒤 다시 눌러 주세요.");
+    }, 8000);
+    return () => { window.removeEventListener("message", onMessage); window.clearTimeout(timer); };
+  }, []);
+
+  const color = status === "error" ? "#a33" : "#3f574b";
+  return (
+    <div style={{ fontSize: 13 }}>
+      <p role={status === "error" ? "alert" : "status"} style={{ margin: "0 0 8px", fontWeight: 700, color }}>{status === "working" ? "진행 중 · " : status === "done" ? "완료 · " : "실패 · "}{text}</p>
+      {result?.problems && result.problems.length > 0 && (
+        <ul style={{ margin: "0 0 8px", paddingLeft: 18, color: "#a33" }}>{result.problems.map(item => <li key={item}>{item}</li>)}</ul>
+      )}
+      {result?.orders && result.orders.length > 0 && (
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead><tr>{["주문번호", "받는분", "품목", "수량"].map(h => <th key={h} style={{ textAlign: "left", borderBottom: "1px solid #e5dace", padding: "3px 6px" }}>{h}</th>)}</tr></thead>
+          <tbody>{result.orders.map(order => (
+            <tr key={order.orderNo}>
+              <td style={{ padding: "3px 6px" }}>{order.orderNo}</td><td style={{ padding: "3px 6px" }}>{order.receiver}</td>
+              <td style={{ padding: "3px 6px" }}>{order.itemName}</td><td style={{ padding: "3px 6px" }}>{order.totalQuantity}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+      {result?.fileName && <p style={{ margin: "8px 0 0", color: "#6b5a3f" }}>{result.driveSaved ? `드라이브 쿠팡외발주관리\\도매꾹에 저장: ${result.driveFileName || result.fileName}` : `드라이브 저장은 못 했습니다. ${result.driveWarning || ""}`}</p>}
+    </div>
+  );
+}
