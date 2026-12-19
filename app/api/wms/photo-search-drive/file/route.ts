@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getValidDriveAccessToken } from "@/lib/wms/google-drive-oauth";
+import { getValidDriveAccessToken, invalidateDriveAccessToken } from "@/lib/wms/google-drive-oauth";
 
 /** 사진검색 대체 경로용: 구글드라이브 사진 한 장을 서버가 받아 전달한다(이미지 파일만). */
 export const runtime = "nodejs";
@@ -10,9 +10,15 @@ export async function GET(request: NextRequest) {
   const id = (request.nextUrl.searchParams.get("id") || "").trim();
   if (!/^[A-Za-z0-9_-]{10,80}$/.test(id)) return NextResponse.json({ error: "파일 ID 형식이 올바르지 않습니다." }, { status: 400 });
   try {
-    const token = await getValidDriveAccessToken();
-    const headers = { Authorization: `Bearer ${token}` };
-    const meta = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=mimeType`, { headers, cache: "no-store" });
+    let token = await getValidDriveAccessToken();
+    let headers = { Authorization: `Bearer ${token}` };
+    let meta = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=mimeType`, { headers, cache: "no-store" });
+    if (meta.status === 401) {
+      invalidateDriveAccessToken();
+      token = await getValidDriveAccessToken();
+      headers = { Authorization: `Bearer ${token}` };
+      meta = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=mimeType`, { headers, cache: "no-store" });
+    }
     const mimeType = meta.ok ? String((await meta.json()).mimeType || "") : "";
     if (!mimeType.startsWith("image/")) return NextResponse.json({ error: "이미지 파일이 아닙니다." }, { status: 400 });
     const media = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`, { headers, cache: "no-store" });

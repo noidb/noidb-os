@@ -156,6 +156,9 @@ interface CachedAccessToken {
 }
 let cachedAccessToken: CachedAccessToken | null = null;
 
+/** 구글이 접근 토큰을 거부(401)했을 때 캐시를 비워 다음 호출에서 새로 받게 한다. */
+export function invalidateDriveAccessToken() { cachedAccessToken = null; }
+
 /** 저장된 refresh token으로 access token을 발급/갱신한다. 필요할 때마다 호출하면 된다(내부 캐시). */
 export async function getValidDriveAccessToken(): Promise<string> {
   const env = requireOAuthEnv();

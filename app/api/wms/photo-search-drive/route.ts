@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getValidDriveAccessToken } from "@/lib/wms/google-drive-oauth";
+import { getValidDriveAccessToken, invalidateDriveAccessToken } from "@/lib/wms/google-drive-oauth";
 
 /**
  * 2026-12-19 사진검색 대체 경로: 브라우저가 G: 폴더를 훑다가 멈출 때, 서버가 구글드라이브 API로
@@ -18,9 +18,15 @@ type DriveItem = { id: string; name: string; mimeType: string; size?: string };
 
 function esc(value: string) { return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
 
-async function list(token: string, q: string, pageSize = 200): Promise<DriveItem[]> {
+async function list(tokenRef: { value: string }, q: string, pageSize = 200): Promise<DriveItem[]> {
   const params = new URLSearchParams({ q, fields: "files(id,name,mimeType,size)", pageSize: String(pageSize), spaces: "drive", orderBy: "name" });
-  const response = await fetch(`${API}?${params}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+  let response = await fetch(`${API}?${params}`, { headers: { Authorization: `Bearer ${tokenRef.value}` }, cache: "no-store" });
+  if (response.status === 401) {
+    // 접근 토큰이 거부되면 새로 받아 한 번 더 시도한다.
+    invalidateDriveAccessToken();
+    tokenRef.value = await getValidDriveAccessToken();
+    response = await fetch(`${API}?${params}`, { headers: { Authorization: `Bearer ${tokenRef.value}` }, cache: "no-store" });
+  }
   if (!response.ok) throw new Error(`구글드라이브 조회 실패 (HTTP ${response.status})`);
   return ((await response.json()).files || []) as DriveItem[];
 }
@@ -29,7 +35,7 @@ export async function GET(request: NextRequest) {
   const model = (request.nextUrl.searchParams.get("model") || "").trim();
   if (!/^[A-Za-z0-9._-]{4,40}$/.test(model)) return NextResponse.json({ error: "모델명 형식이 올바르지 않습니다." }, { status: 400 });
   try {
-    const token = await getValidDriveAccessToken();
+    const token = { value: await getValidDriveAccessToken() };
     const folders = (await list(token, `name contains '${esc(model)}' and mimeType='${FOLDER}' and trashed=false`, 20)).slice(0, MAX_FOLDERS);
     const photos: { id: string; name: string; path: string }[] = [];
     const seen = new Set<string>();
