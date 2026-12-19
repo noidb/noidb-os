@@ -7,7 +7,7 @@
 // 쿠팡 로그인이 풀려 있으면 로그인 화면에서 최대 15분 기다렸다가 이어서 한다.
 const DAILY_ALLOWED_ORIGINS = ["https://noidb-os.vercel.app", "http://localhost:3000"];
 const DAILY_SHIPMENT_URL = "https://supplier.coupang.com/ibs/asn/active";
-const DAILY_STEPS = ["supply", "receipts", "wims", "settlement"];
+const DAILY_STEPS = ["supply", "orders", "receipts", "wims", "settlement"];
 let dailyRunning = null; // { requestId, requesterTabId, step }
 
 const dailySleep = ms => new Promise(r => setTimeout(r, ms));
@@ -117,6 +117,147 @@ async function dailySettlement(run, tabId) {
   }
 }
 
+
+/* ---------- 2번 신규발주서(1.6.0, 2026-12-18) ----------
+ * 사용자 결정: 상태 '거래처확인요청'(RP)인 새 발주서만, 발주유형 '매입용'(FOR_RECEIVING) 제외, 발주수량 그대로 전부 확정.
+ * 확정은 쿠팡 발주 수정 화면(/scm/purchase/order/modify/{발주번호})의 '저장'과 같다(업체납품가능수량=발주수량으로 채워져 있음).
+ * 처음에는 확정할 목록만 사이트에 보여 주고(needsApproval), 사용자가 '이대로 발주확정'을 누르면(options.approveSeqs) 확정한 뒤
+ * 그다음부터는 묻지 않고 자동으로 확정한다(chrome.storage 'dailyOrdersAutoConfirm').
+ * 확정이 끝나면 '발주확정' 상태(매입용 제외)·입고예정일 오늘 이후 발주서를 화면의 '발주서' 버튼과 같은 zip으로 받아 사이트에 넘긴다.
+ */
+const DAILY_ORDERS_URL = "https://supplier.coupang.com/po-web/purchase/order/list";
+async function dailyAskTab(tabId, message, tries = 20) {
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    last = await chrome.tabs.sendMessage(tabId, message).catch(error => ({ ok: false, error: String(error?.message || error), noAnswer: true }));
+    if (last && !last.noAnswer) return last;
+    await dailySleep(1500);
+  }
+  return last || { ok: false, error: "쿠팡 화면이 응답하지 않습니다." };
+}
+const dailyOrderLine = o => `${o.seq} · ${o.center} · 입고 ${o.expectedDate} · ${o.orderQty}개${o.skuName ? ` · ${o.skuName.slice(0, 30)}` : ""}`;
+
+/** 쿠팡 발주 수정 화면에서 수량이 발주수량 그대로인지 확인하고 '저장'을 누른다. 알림창은 기록하고 닫는다. */
+async function dailyConfirmOne(tabId, order, log) {
+  await chrome.tabs.update(tabId, { url: `https://supplier.coupang.com/scm/purchase/order/modify/${order.seq}` });
+  await regWaitTab(tabId);
+  await dailySleep(1500);
+  const target = { tabId };
+  const dialogs = [];
+  const onEvent = (source, method, params) => {
+    if (source.tabId !== tabId || method !== "Page.javascriptDialogOpening") return;
+    const message = String(params.message || "");
+    // 알림(alert)은 닫고, 질문(confirm)은 확정·저장 질문만 '확인'. 삭제·취소 질문은 '취소'.
+    const accept = params.type === "alert" || (/확정|저장|수정|진행/.test(message) && !/삭제|취소|반려/.test(message));
+    dialogs.push(`${params.type}: ${message.slice(0, 150)} → ${accept ? "확인" : "취소"}`);
+    chrome.debugger.sendCommand(target, "Page.handleJavaScriptDialog", { accept }).catch(() => undefined);
+  };
+  await chrome.debugger.attach(target, "1.3");
+  chrome.debugger.onEvent.addListener(onEvent);
+  try {
+    await chrome.debugger.sendCommand(target, "Page.enable").catch(() => undefined);
+    const check = await chrome.debugger.sendCommand(target, "Runtime.evaluate", { returnByValue: true, expression: `(() => {
+      const status = document.querySelector('input[name="purchaseOrderStatus"]')?.value || "";
+      const seq = document.querySelector('input[name="purchaseOrderSeq"]')?.value || "";
+      const counts = [...document.querySelectorAll('input[name="partnerConfirmedCount"]')];
+      const ordered = [...document.querySelectorAll('input[name="purchaseOrderCnt"]')];
+      const rows = counts.map((input, i) => ({ confirmed: Number(input.value), ordered: Number(ordered[i]?.value) }));
+      const save = document.querySelector("button.btn-save");
+      return { status, seq, rows, hasSave: Boolean(save && save.offsetParent !== null && !save.disabled) };
+    })()` });
+    const info = check?.result?.value || {};
+    if (info.seq !== order.seq) return { ok: false, error: `${order.seq}: 발주 수정 화면을 열지 못했습니다.` };
+    if (info.status !== "REQUEST_CONFIRM_PARTNER") return { ok: false, skipped: true, error: `${order.seq}: 이미 '거래처확인요청' 상태가 아닙니다(${info.status || "알 수 없음"}).` };
+    if (!info.rows?.length) return { ok: false, error: `${order.seq}: 상품 수량 칸을 찾지 못했습니다.` };
+    const bad = info.rows.filter(r => !(r.ordered > 0) || r.confirmed !== r.ordered);
+    // 사용자 결정: 발주수량 그대로 확정. 쿠팡이 미리 채운 값이 발주수량과 다르면(이상 신호) 누르지 않고 멈춘다.
+    if (bad.length) return { ok: false, error: `${order.seq}: 업체납품가능수량이 발주수량과 달라 확정하지 않았습니다. 쿠팡에서 직접 확인해 주세요.` };
+    if (!info.hasSave) return { ok: false, error: `${order.seq}: '저장' 버튼이 보이지 않습니다.` };
+    await chrome.debugger.sendCommand(target, "Runtime.evaluate", { expression: `document.querySelector("button.btn-save").click()` });
+    // 저장되면 쿠팡이 알림을 띄운 뒤 발주 상세(/get/)로 옮겨 간다.
+    for (let i = 0; i < 40; i++) {
+      await dailySleep(500);
+      const tab = await chrome.tabs.get(tabId).catch(() => null);
+      if (tab && /\/scm\/purchase\/order\/get\//.test(tab.url || "")) break;
+    }
+    log.push(...dialogs.map(d => `${order.seq} ${d}`));
+    return { ok: true };
+  } finally {
+    chrome.debugger.onEvent.removeListener(onEvent);
+    await chrome.debugger.detach(target).catch(() => undefined);
+  }
+}
+
+async function dailyOrders(run, tabId) {
+  tabId = await dailyOpenSupplier(run, "orders", tabId, DAILY_ORDERS_URL);
+  await dailySleep(1500);
+  const say = text => dailyTell(run, "orders", "working", text);
+  const first = await dailyAskTab(tabId, { type: "NOIDB_AUTO_ORDERS_LIST", days: 30 });
+  if (!first?.ok) return { tabId, result: { ok: false, error: first?.error || "쿠팡 발주리스트를 읽지 못했습니다." } };
+  const candidates = first.orders.filter(o => o.status === "RP" && o.type !== "FOR_RECEIVING");
+  const skippedBuying = first.orders.filter(o => o.status === "RP" && o.type === "FOR_RECEIVING");
+  const approve = new Set((Array.isArray(run.options?.approveSeqs) ? run.options.approveSeqs : []).map(String));
+  const autoConfirm = Boolean((await chrome.storage.local.get("dailyOrdersAutoConfirm")).dailyOrdersAutoConfirm);
+  const toConfirm = autoConfirm ? candidates : candidates.filter(o => approve.has(o.seq));
+  const waiting = candidates.filter(o => !toConfirm.includes(o));
+  const confirmed = [];
+  const failed = [];
+  const log = [];
+  for (const [i, order] of toConfirm.entries()) {
+    await say(`발주확정 ${i + 1}/${toConfirm.length} · ${dailyOrderLine(order)}`);
+    let res;
+    try { res = await dailyConfirmOne(tabId, order, log); } catch (error) { res = { ok: false, error: `${order.seq}: ${String(error?.message || error)}` }; }
+    if (res.ok) confirmed.push(order); else if (!res.skipped) failed.push(res.error); else log.push(res.error);
+  }
+  // 한 번 승인해 확정이 성공하면 그다음부터는 자동(사용자 결정 2026-12-18: 발주수량 그대로 전부 확정).
+  if (!autoConfirm && confirmed.length) await chrome.storage.local.set({ dailyOrdersAutoConfirm: true });
+  // 확정 결과를 쿠팡에서 다시 읽어 확인하고, 발주서 파일을 받는다.
+  await chrome.tabs.update(tabId, { url: DAILY_ORDERS_URL });
+  await regWaitTab(tabId);
+  await dailySleep(1500);
+  const after = await dailyAskTab(tabId, { type: "NOIDB_AUTO_ORDERS_LIST", days: 30 });
+  if (!after?.ok) return { tabId, result: { ok: false, error: after?.error || "확정 뒤 발주리스트를 다시 읽지 못했습니다." } };
+  const bySeq = new Map(after.orders.map(o => [o.seq, o]));
+  for (const order of confirmed) if (bySeq.get(order.seq)?.status !== "PA") failed.push(`${order.seq}: 저장했지만 쿠팡 상태가 '발주확정'으로 바뀌지 않았습니다(${bySeq.get(order.seq)?.statusName || "알 수 없음"}).`);
+  const today = dailyKstDate(0);
+  const fileOrders = after.orders.filter(o => o.status === "PA" && o.type !== "FOR_RECEIVING" && o.expectedDate >= today);
+  let file = null;
+  if (fileOrders.length) {
+    await say(`발주서 파일 받는 중(${fileOrders.length}건)`);
+    const got = await dailyAskTab(tabId, { type: "NOIDB_AUTO_ORDERS_FILE", seqs: fileOrders.map(o => o.seq) });
+    if (!got?.ok) return { tabId, result: { ok: false, error: got?.error || "발주서 파일을 받지 못했습니다." } };
+    file = { base64: got.base64, size: got.size };
+    // 쉽먼트 파일에 필요한 '발주서 업로드 양식'(확정수량)도 받는다. 실패해도 발주서 반영은 계속(쉽먼트 단계에서 다시 안내).
+    const templates = await dailyAskTab(tabId, { type: "NOIDB_AUTO_ORDERS_TEMPLATES", seqs: fileOrders.map(o => o.seq) });
+    if (templates?.ok) file.templates = templates.files; else log.push(`발주서 업로드 양식 받기 실패: ${templates?.error || "응답 없음"}`);
+  }
+  const needsApproval = waiting.length > 0;
+  const parts = [];
+  if (confirmed.length) parts.push(`발주확정 ${confirmed.length}건`);
+  if (needsApproval) parts.push(`확정 대기 ${waiting.length}건(아래 목록 확인 후 '이대로 발주확정')`);
+  if (skippedBuying.length) parts.push(`매입용 ${skippedBuying.length}건 제외`);
+  if (!candidates.length) parts.push("새로 확정할 발주서 없음");
+  parts.push(`발주서 파일 ${fileOrders.length}건`);
+  const ok = failed.length === 0;
+  return {
+    tabId,
+    result: {
+      ok,
+      error: ok ? "" : failed.join(" / "),
+      text: parts.join(" · "),
+      payload: {
+        file,
+        fileOrders: fileOrders.map(o => o.seq),
+        confirmed: confirmed.map(dailyOrderLine),
+        waiting: waiting.map(o => ({ seq: o.seq, line: dailyOrderLine(o) })),
+        skippedBuying: skippedBuying.map(dailyOrderLine),
+        autoConfirm: autoConfirm || confirmed.length > 0,
+        log,
+      },
+    },
+  };
+}
+
 async function dailyRun(run, steps) {
   regActive += 1; // 진행 중에는 확장 자동 새로고침을 미룬다
   let tabId = null;
@@ -130,6 +271,7 @@ async function dailyRun(run, steps) {
         if (step === "receipts") ({ tabId, result } = await dailyReceipts(run, tabId));
         else if (step === "supply") ({ tabId, result } = await dailySupply(run, tabId));
         else if (step === "settlement") ({ tabId, result } = await dailySettlement(run, tabId));
+        else if (step === "orders") ({ tabId, result } = await dailyOrders(run, tabId));
         else if (step === "wims") {
           tabId = await dailyOpenSupplier(run, "wims", tabId, WIMS_URL);
           result = await wimsSendAll({ tabId, settleMs: 20000, say: text => dailyTell(run, "wims", "working", text) });

@@ -324,6 +324,10 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
                   <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}`} className={styles.primaryPink}>
                     발주확정 및 쉽먼트생성 →
                   </Link>
+                  {/* 2026-12-19: 발주서가 다 나온 날짜에 누르면 발주확정 기록 + 송장파일 생성 + 한진 송장 자동 출력까지 자동으로 진행한다. */}
+                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}?autoStart=1`} className="softSageButton" style={{ display: "block", marginTop: "8px", textAlign: "center", textDecoration: "none", boxSizing: "border-box" }}>
+                    오늘 발주서 다 나왔어요 (자동 진행)
+                  </Link>
                   {/* 2026-10-02: 쉽먼트 생성 전이라 쉽먼트별 목록 대신 발주 SKU별 총수량을 본다. */}
                   <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}/sku-summary`} className={styles.taskButtonGrayWhite} style={{ marginTop: "8px" }}>
                     발주제품보기

@@ -17,6 +17,7 @@ import WarehouseRecheckCleanup from "@/app/wms/inbound/shipments/WarehouseRechec
  * - 항목마다 마지막으로 처리한 시각을 서버에 남겨 회사·집·모바일에서 같게 보인다(하기·바로가기를 누르거나 반영·정리를 마쳤을 때).
  * - 부품은 펼칠 때만 그려 화면을 열 때 느려지지 않는다.
  */
+type OrdersPayload = { file?: { base64?: string; templates?: Array<{ seq: string; base64: string }> } | null; fileOrders?: string[]; waiting?: Array<{ seq: string; line: string }> };
 type RoutineId = "supply-status" | "new-orders" | "receipts" | "sheet-cleanup" | "wims" | "settlement-inbound" | "domeggook-order";
 type SettlementInfo = { fileCount: number; firstDate: string; lastDate: string; uploadedAt: string } | null;
 const shortDate = (ymd: string) => ymd ? `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}` : "";
@@ -95,6 +96,8 @@ export default function DailyRoutine() {
     setRunKey(value => value + 1);
     setOpen("sheet-cleanup");
   }, [mark]);
+  // 2번: 처음 한 번은 확정할 발주서 목록만 보여 주고, '이대로 발주확정'을 누르면 확정(그다음부터 확장이 자동 확정).
+  const [ordersWaiting, setOrdersWaiting] = useState<Array<{ seq: string; line: string }>>([]);
   const autoRequestRef = useRef("");
   const autoRepliedRef = useRef(false);
   useEffect(() => {
@@ -113,7 +116,7 @@ export default function DailyRoutine() {
         setNote({ text: m.status === "finished" ? "업데이트를 마쳤습니다." : "업데이트 중 실패한 단계가 있습니다. 각 칸의 이유를 확인해 주세요.", error: m.status !== "finished" });
         return;
       }
-      const step = (m.step === "settlement" ? "settlement-inbound" : m.step === "supply" ? "supply-status" : m.step) as RoutineId;
+      const step = (m.step === "settlement" ? "settlement-inbound" : m.step === "supply" ? "supply-status" : m.step === "orders" ? "new-orders" : m.step) as RoutineId;
       // 1번은 확장이 읽은 전체 SKU를 드라이브에 파일로 저장한 뒤, 1번 칸을 열어 기존 '최신파일 확인'으로 자동 반영한다.
       const supplyRows = (m as { result?: { payload?: { rows?: unknown } } }).result?.payload?.rows;
       if (step === "supply-status" && m.status === "done" && Array.isArray(supplyRows)) {
@@ -128,6 +131,30 @@ export default function DailyRoutine() {
             setOpen("supply-status");
           })
           .catch(error => setAuto(current => ({ ...current, [step]: { status: "error", text: error instanceof Error ? error.message : "저장하지 못했습니다." } })));
+        return;
+      }
+      // 2번은 확장이 발주확정한 뒤 받은 발주서 zip을 서버가 드라이브에 저장·반영하고 발주묶음까지 만든다.
+      // 일부 확정이 실패해도 받은 파일은 반영한다(실패 이유는 함께 보여 줌).
+      const ordersPayload = (m as { result?: { payload?: OrdersPayload } }).result?.payload;
+      if (step === "new-orders" && (m.status === "done" || m.status === "error") && ordersPayload) {
+        setOrdersWaiting(ordersPayload.waiting || []);
+        const failText = m.status === "error" ? ` · 실패: ${m.text || ""}` : "";
+        if (!ordersPayload.file?.base64) {
+          setAuto(current => ({ ...current, [step]: { status: m.status === "done" ? "done" : "error", text: `${m.text || ""}${failText}` } }));
+          if (m.status === "done") mark(step);
+          return;
+        }
+        setAuto(current => ({ ...current, [step]: { status: "working", text: "발주서 파일 반영·발주묶음 만드는 중…" } }));
+        void fetch("/api/wms/purchase-orders-auto", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base64: ordersPayload.file.base64, purchaseOrderNumbers: ordersPayload.fileOrders || [], templates: ordersPayload.file.templates || [] }) })
+          .then(async response => {
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.ok) throw new Error(data.error || "발주서를 반영하지 못했습니다.");
+            const bundles = [...(data.created || []).map((t: string) => `새 묶음 ${t}`), ...(data.merged || []).map((t: string) => `합침 ${t}`)];
+            const text = `${m.text || ""} · 새 발주서 ${data.added}건 반영${bundles.length ? ` · ${bundles.join(", ")}` : " · 새로 묶을 발주서 없음"}${data.missing?.length ? ` · 못 읽은 발주서 ${data.missing.join(", ")}` : ""}${data.templatesSaved ? ` · 업로드 양식 ${data.templatesSaved}개 저장` : ""}${data.templateErrors?.length ? ` · 양식 저장 실패 ${data.templateErrors.join(", ")}` : ""}${failText}`;
+            setAuto(current => ({ ...current, [step]: { status: m.status === "done" ? "done" : "error", text } }));
+            if (m.status === "done") mark(step);
+          })
+          .catch(error => setAuto(current => ({ ...current, [step]: { status: "error", text: `${error instanceof Error ? error.message : "반영하지 못했습니다."}${failText}` } })));
         return;
       }
       // 6번은 확장이 읽어 온 표를 서버에 합친 뒤에 완료로 보여 준다.
@@ -152,9 +179,9 @@ export default function DailyRoutine() {
     return () => window.removeEventListener("message", onMessage);
   }, [mark]);
   // 확장에 보내는 단계 이름(6번은 'settlement')과 화면 칸 id
-  const AUTO_STEPS: Array<{ step: string; id: RoutineId }> = [{ step: "supply", id: "supply-status" }, { step: "receipts", id: "receipts" }, { step: "wims", id: "wims" }, { step: "settlement", id: "settlement-inbound" }];
+  const AUTO_STEPS: Array<{ step: string; id: RoutineId }> = [{ step: "supply", id: "supply-status" }, { step: "orders", id: "new-orders" }, { step: "receipts", id: "receipts" }, { step: "wims", id: "wims" }, { step: "settlement", id: "settlement-inbound" }];
   // 2026-12-18 사용자 요청: 오른쪽 위 '전체 업데이트'(매주 월요일)는 전부, 칸마다 '업데이트'는 그 칸만 실행한다.
-  const startAuto = useCallback((onlyIds?: RoutineId[]) => {
+  const startAuto = useCallback((onlyIds?: RoutineId[], options?: Record<string, unknown>) => {
     const targets = onlyIds?.length ? AUTO_STEPS.filter(item => onlyIds.includes(item.id)) : AUTO_STEPS;
     if (!targets.length) return;
     const requestId = `daily_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -164,7 +191,7 @@ export default function DailyRoutine() {
     setNote({ text: `${onlyIds?.length ? "업데이트" : "전체 업데이트"}를 시작합니다. 쿠팡 탭이 열리고 끝나면 이 화면으로 돌아옵니다.` });
     setAuto(Object.fromEntries(targets.map(item => [item.id, { status: "waiting", text: "차례를 기다리는 중" }])));
     // 2026-12-18 사용자 결정: 6번은 주 1회(월요일 정기 업데이트)라 누락 없게 항상 최근 31일 전부 읽는다(확장 기본값).
-    window.postMessage({ type: "NOIDB_DAILY_RUN", requestId, steps: targets.map(item => item.step) }, window.location.origin);
+    window.postMessage({ type: "NOIDB_DAILY_RUN", requestId, steps: targets.map(item => item.step), options }, window.location.origin);
     // 확장이 없거나 옛 버전이면 응답이 없다.
     window.setTimeout(() => {
       if (autoRequestRef.current !== requestId) return;
@@ -189,7 +216,7 @@ export default function DailyRoutine() {
     },
     {
       id: "new-orders", title: "신규발주서 다운로드·발주확정",
-      summary: "새로 나온 발주서를 받아 발주확정까지 진행합니다.",
+      summary: "'업데이트'를 누르면 쿠팡 새 발주서(매입용 제외)를 발주수량 그대로 확정하고, 발주서 파일을 받아 발주묶음까지 만듭니다. 쉽먼트는 하지 않습니다.",
       shortcut: "https://supplier.coupang.com/po-web/purchase/order/list",
       label: "발주서작업", siteLink: "/wms/logistics/new-orders",
     },
@@ -275,6 +302,13 @@ export default function DailyRoutine() {
                   </span>
                   {item.extra && <span style={{ display: "block", fontSize: 12, marginTop: 2, color: wmsColors.muted }}>{item.extra}</span>}
                   {auto[item.id] && <span role={auto[item.id]?.status === "error" ? "alert" : "status"} style={{ display: "block", fontSize: 12, marginTop: 2, fontWeight: 700, color: auto[item.id]?.status === "error" || auto[item.id]?.status === "login" ? "#a33" : "#3f574b" }}>자동: {auto[item.id]?.status === "done" ? "완료 · " : auto[item.id]?.status === "error" ? "실패 · " : ""}{auto[item.id]?.text}</span>}
+                  {item.id === "new-orders" && ordersWaiting.length > 0 && (
+                    <span style={{ display: "block", marginTop: 6, padding: "8px 10px", border: "1px solid #e5dace", borderRadius: 8, background: "#fff" }}>
+                      <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: wmsColors.ink }}>확정할 발주서 {ordersWaiting.length}건 (발주수량 그대로 확정, 되돌리기 어려움)</span>
+                      {ordersWaiting.map(order => <span key={order.seq} style={{ display: "block", fontSize: 12, color: wmsColors.muted }}>{order.line}</span>)}
+                      <button type="button" className="softSageButton" style={{ ...buttonStyle, width: "100%", marginTop: 6 }} disabled={autoRunning} onClick={() => { const seqs = ordersWaiting.map(order => order.seq); setOrdersWaiting([]); startAuto(["new-orders"], { approveSeqs: seqs }); }}>이대로 발주확정(다음부터 자동)</button>
+                    </span>
+                  )}
                   {canAuto && item.shortcut && auto[item.id]?.status === "error" && <a href={item.shortcut} target="_blank" rel="noreferrer" style={{ display: "inline-block", fontSize: 12, marginTop: 2, color: "#7a5a3a" }}>쿠팡 화면 직접 열기</a>}
                 </div>
                 <div className="routineActions" style={{ display: "grid", gridTemplateColumns: sideButton ? "1fr 1fr" : "1fr", gap: 6 }}>

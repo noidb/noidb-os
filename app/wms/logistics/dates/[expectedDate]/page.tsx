@@ -222,6 +222,21 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     window.setTimeout(() => autoOutputRef.current?.(), 0);
   }, [groups]);
 
+  // 2026-12-19: 작업센터 '오늘 발주서 다 나왔어요' 버튼이 '?autoStart=1'로 이 화면을 열면, 발주확정 기록 + 송장파일 생성을 자동으로 한 번 하고
+  // 이어서 한진 송장 자동 출력(hanjinauto:run)을 연다. 쉽먼트파일 생성은 한진 세부내역이 필요해 여기서 멈춘다(사용자가 3번 버튼).
+  const autoStartRef = useRef<(() => Promise<void>) | null>(null);
+  const autoStartStarted = useRef(false);
+  const [autoStartMessage, setAutoStartMessage] = useState<string | null>(null);
+  useEffect(() => {
+    if (autoStartStarted.current || !groups?.length || previewLoading || !preview) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("autoStart") !== "1") return;
+    autoStartStarted.current = true;
+    params.delete("autoStart");
+    window.history.replaceState(null, "", `${window.location.pathname}${params.size ? `?${params}` : ""}`);
+    window.setTimeout(() => void autoStartRef.current?.(), 0);
+  }, [groups, preview, previewLoading]);
+
   // 2026-11-05: 같은 입고예정일인데 아직 어떤 발주묶음에도 담기지 않은 발주서(나중에 추가로 나온 발주)를 찾아 경고한다.
   // 출력세트(송장·바코드·동봉내역서)는 이미 담긴 묶음만 쓰므로, 이런 발주는 말없이 빠진다(11/3 15:18 발주 2건이 11/6 출력세트에서 빠진 사례).
   const [missedOrders, setMissedOrders] = useState<SupplierHubPurchaseOrder[]>([]);
@@ -327,15 +342,15 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   }
 
   /** 2026-12-03: 합친 버튼. 이미 전부 확정이면 바로 송장파일을 만들고, 아니면 확인 창을 거쳐 확정 기록 뒤 이어서 만든다. */
-  async function handleConfirmAndGenerateInvoice() {
-    if (confirming || generatingInvoice || !preview?.canGenerate) return;
-    if (confirmedCount === purchaseOrderNumbers.length) { await handleGenerateInvoice(); return; }
+  async function handleConfirmAndGenerateInvoice(): Promise<boolean> {
+    if (confirming || generatingInvoice || !preview?.canGenerate) return false;
+    if (confirmedCount === purchaseOrderNumbers.length) return await handleGenerateInvoice();
     // 2026-12-17 버튼 이름이 '발주확정 기록 + 송장파일 생성'이라 확인 칸을 한 번 더 띄우지 않고 바로 기록 후 이어서 만든다(기록만 하는 단계라 되돌릴 수 있음).
-    if (confirming) return;
+    if (confirming) return false;
     setInvoiceChainRunning(true);
     try {
       const ok = await executeConfirmAll();
-      if (ok) await handleGenerateInvoice(true);
+      return ok ? await handleGenerateInvoice(true) : false;
     } finally {
       setInvoiceChainRunning(false);
     }
@@ -369,10 +384,10 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     return actual.size === purchaseOrderNumbers.length && purchaseOrderNumbers.every(po => actual.has(po));
   }
 
-  async function handleGenerateInvoice(justConfirmed = false) {
+  async function handleGenerateInvoice(justConfirmed = false): Promise<boolean> {
     // justConfirmed: 방금 확정을 기록했으면 화면 숫자(confirmedCount)가 아직 낡았으므로 확정 검사를 건너뛴다.
-    if (generatingInvoice || !preview?.canGenerate || (!justConfirmed && confirmedCount !== purchaseOrderNumbers.length)) return;
-    if (fixtureMode) { setInvoiceError("개발용 데이터에서는 실제 파일 생성 API를 호출하지 않습니다. ‘테스트 단계 기록 채우기’를 사용하세요."); return; }
+    if (generatingInvoice || !preview?.canGenerate || (!justConfirmed && confirmedCount !== purchaseOrderNumbers.length)) return false;
+    if (fixtureMode) { setInvoiceError("개발용 데이터에서는 실제 파일 생성 API를 호출하지 않습니다. ‘테스트 단계 기록 채우기’를 사용하세요."); return false; }
     const downloadTarget = reserveDownloadTarget();
     setGeneratingInvoice(true);
     setInvoiceError(null);
@@ -392,9 +407,11 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
       const now = new Date().toISOString();
       await updateAllGroups(group => ({ ...group, invoiceFileName: fileName, invoiceGeneratedAt: now, barcodeFileName: undefined, barcodeGeneratedAt: undefined, outputSetGeneratedAt: undefined, outputSetFiles: undefined, updatedAt: now }));
       setInvoiceMessage(`송장파일 생성 완료 · ${fileName}${driveSaved ? " · Drive 자동저장 완료" : ""} · 물류센터 ${fulfillmentCenters.length}곳 전체 포함`);
+      return true;
     } catch (error) {
       closeReservedDownloadTarget(downloadTarget);
       setInvoiceError(error instanceof Error ? error.message : "송장파일 생성 중 오류가 발생했습니다.");
+      return false;
     } finally {
       setGeneratingInvoice(false);
     }
@@ -764,6 +781,15 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     if (shipmentGeneratedForAll && !hasUnsavedShipmentNumbers) void handleGenerateOutputSet();
     else setOutputSetError("쉽먼트파일을 먼저 생성해야 출력세트를 자동으로 만들 수 있습니다.");
   };
+  autoStartRef.current = async () => {
+    if (invoiceGeneratedForAll) { setAutoStartMessage("송장파일은 이미 만들어져 있어요. 아래 2번의 '송장 자동 출력'을 눌러 주세요."); return; }
+    if (!preview?.canGenerate) { setAutoStartMessage("송장 생성 전 확인이 필요해서 자동으로 진행하지 못했어요. 2번의 안내를 확인해 주세요."); return; }
+    setAutoStartMessage("발주확정 기록 + 송장파일 생성 중…");
+    const ok = await handleConfirmAndGenerateInvoice();
+    if (!ok) { setAutoStartMessage("자동 진행이 중간에 멈췄어요. 아래 빨간 안내를 확인해 주세요."); return; }
+    setAutoStartMessage("송장파일을 만들었고 한진 송장 자동 출력을 열었어요. 출력이 끝나면 3번 '쉽먼트파일 생성'을 눌러 주세요.");
+    window.location.href = "hanjinauto:run";
+  };
   const barcodeGeneratedForAll = groups.every(group => group.barcodeFileName);
   const outputSetGeneratedForAll = groups.every(group => group.outputSetGeneratedAt);
 
@@ -796,6 +822,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
         {previewLoading || loadingGroups ? "확인 중..." : "새로고침"}
       </button>
 
+      {autoStartMessage && <p style={{ margin: "0 0 12px", padding: "10px", borderRadius: "8px", background: "#f0f7f3", fontSize: "13px", fontWeight: 700 }}>{autoStartMessage}</p>}
       <ShipmentWorkflowStepCard step={1} title="발주확정 기록" subtitle="Supplier Hub에서 이 날짜 전체를 검색·재업로드한 뒤, 여기서는 사실만 기록합니다." status={confirmedCount === purchaseOrderNumbers.length ? "done" : "current"}>
         <p style={{ fontSize: "12px", margin: "0 0 8px" }}>발주확정 {confirmedCount}/{purchaseOrderNumbers.length}건</p>
         <div style={{ margin: "0 0 8px" }}>
