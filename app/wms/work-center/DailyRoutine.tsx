@@ -203,6 +203,12 @@ export default function DailyRoutine() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 7번이 확장 연결을 새로 맺으려고 화면을 다시 불렀다면, 다시 불린 뒤 자동으로 7번을 이어서 시작한다.
+  useEffect(() => {
+    try {
+      if (window.sessionStorage.getItem("noidbDomeRetry") === "1") { setRunKey(value => value + 1); setOpen("domeggook-order"); }
+    } catch { /* 무시 */ }
+  }, []);
   // '새로고침'·'정리행 미리보기'를 다시 누르면 같은 칸을 처음부터 다시 실행한다(부품을 새로 그림).
   const [runKey, setRunKey] = useState(0);
   const items: Array<{ id: RoutineId; title: string; summary: string; label: string; rerun?: boolean; shortcut?: string; siteLink?: string; body?: ReactNode; onDo?: () => void; busy?: boolean; extra?: string }> = [
