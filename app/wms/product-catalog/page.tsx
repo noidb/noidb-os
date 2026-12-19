@@ -78,6 +78,30 @@ function isRocketPendingItem(item: ProductCatalogItem): item is RocketPendingIte
   return Boolean((item as Partial<RocketPendingItem>).rocketPending);
 }
 
+/** 2026-12-19 서버(구글드라이브 API)에서 모델명 폴더의 사진을 받아 LocalPhoto로 만든다(브라우저 폴더 검색 대체). */
+async function fetchDrivePhotos(modelName: string): Promise<LocalPhoto[]> {
+  const listing = await fetch(`/api/wms/photo-search-drive?model=${encodeURIComponent(modelName)}`, { signal: AbortSignal.timeout(25000) });
+  const data = await listing.json().catch(() => ({}));
+  if (!listing.ok) throw new Error(data?.error || `HTTP ${listing.status}`);
+  const entries = (data.photos || []) as { id: string; name: string; path: string }[];
+  const out: (LocalPhoto | null)[] = new Array(entries.length).fill(null);
+  let next = 0;
+  const worker = async () => {
+    while (next < entries.length) {
+      const index = next++;
+      const entry = entries[index];
+      try {
+        const response = await fetch(`/api/wms/photo-search-drive/file?id=${encodeURIComponent(entry.id)}`, { signal: AbortSignal.timeout(25000) });
+        if (!response.ok) continue;
+        const blob = await response.blob();
+        out[index] = { id: `구글드라이브/${entry.path}/${entry.name}`, name: entry.name, file: new File([blob], entry.name, { type: blob.type }), matchedBy: ["구글드라이브 서버 검색"] };
+      } catch { /* 한 장 실패는 건너뜀 */ }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, entries.length) }, worker));
+  return out.filter((photo): photo is LocalPhoto => Boolean(photo));
+}
+
 function quickGroupKey(item: RocketPendingItem): string {
   const model = clean(item.modelName);
   return model ? `model:${model}` : `product:${item.productName}`;
@@ -1017,9 +1041,24 @@ export default function ProductCatalogPage() {
       }
       const link = fetchLinkTable(modelName, relatedItems);
       setPhotoSearchStage("시작");
+      // 2026-12-19 브라우저가 G: 폴더를 훑다 멈추면(30초) 서버가 구글드라이브 API로 모델명 폴더 사진을 찾아 대신 보여 준다.
+      let found: LocalPhoto[]; let grouped = false; let level = 1; let hasFolders = false; let viaServer = false;
+      let localTimer: ReturnType<typeof setTimeout> | undefined;
+      const localSlow = new Promise<never>((_, reject) => { localTimer = setTimeout(() => reject(new Error(`브라우저 폴더 검색이 30초 넘게 끝나지 않았습니다(멈춘 단계: ${photoSearchStage}).`)), 30000); });
+      try {
+        ({ found, grouped, level, hasFolders } = await Promise.race([loadPhotoLevels(1, modelName, relatedItems, link, fresh), localSlow]));
+        clearTimeout(localTimer);
+      } catch (localError) {
+        clearTimeout(localTimer);
+        if (stopped()) return;
+        setPhotoSearchStage("구글드라이브 서버에서 사진 찾기");
+        console.error(`브라우저 사진검색 실패 ${modelName} (단계: ${photoSearchStage}), 서버 검색으로 대체:`, localError);
+        const fromServer = await fetchDrivePhotos(modelName).catch(serverError => { console.error("서버 사진검색 실패:", serverError); return [] as LocalPhoto[]; });
+        if (!fromServer.length) throw localError;
+        found = fromServer; viaServer = true;
+      }
       let slowTimer: ReturnType<typeof setTimeout> | undefined;
-      const slow = new Promise<never>((_, reject) => { slowTimer = setTimeout(() => reject(new Error(`사진검색이 60초 넘게 끝나지 않아 멈췄습니다(멈춘 단계: ${photoSearchStage}). 구글드라이브가 느리거나 폴더 연결이 끊겼을 수 있어요. 위쪽 '사진 원본 폴더 연결'로 폴더를 다시 선택한 뒤 다시 검색해 주세요.`)), 60000); });
-      const { found, grouped, level, hasFolders } = await Promise.race([loadPhotoLevels(1, modelName, relatedItems, link, fresh), slow]);
+      const slow = new Promise<never>((_, reject) => { slowTimer = setTimeout(() => reject(new Error(`사진 파일을 읽는 데 60초 넘게 걸려 멈췄습니다(멈춘 단계: ${photoSearchStage}). 위쪽 '사진 원본 폴더 연결'로 폴더를 다시 선택한 뒤 다시 검색해 주세요.`)), 60000); });
       const keepSelected = new Set((previous?.hits || []).filter(hit => hit.selected).map(hit => hit.id));
       const foundIds = new Set(found.map(hit => hit.id));
       const keptSelected = (previous?.hits || []).filter(hit => hit.selected && !foundIds.has(hit.id));
@@ -1029,7 +1068,7 @@ export default function ProductCatalogPage() {
       if (stopped()) return;
       const analysisId = hits.some(hit => hit.selected && hit.id === previous?.analysisId) ? previous!.analysisId : "";
       const recovered = found.some(photo => photo.matchedBy.includes("1차 · 이동된 모델 폴더"));
-      const note = recovered ? "폴더 통합 후 이동된 모델 폴더에서 사진을 찾았습니다. 제품DB의 확정 폴더 경로는 옛 경로입니다." : hasFolders && !found.length ? "1차 확정 폴더에서 사진을 찾지 못했습니다. 아래 버튼으로 범위를 넓혀 주세요." : undefined;
+      const note = viaServer ? "내 PC 폴더(G:)가 느려 구글드라이브 서버에서 모델명 폴더 사진을 대신 찾았습니다." : recovered ? "폴더 통합 후 이동된 모델 폴더에서 사진을 찾았습니다. 제품DB의 확정 폴더 경로는 옛 경로입니다." : hasFolders && !found.length ? "1차 확정 폴더에서 사진을 찾지 못했습니다. 아래 버튼으로 범위를 넓혀 주세요." : undefined;
       setPhotoStates(current => ({ ...current, [key]: { loading: false, hits, analysisId, level, grouped, hasFolders, hiddenIds: previous?.hiddenIds || [], visualGroups: previous?.visualGroups || {}, photoDecisions: previous?.photoDecisions || {}, source: recovered ? "1차 · 이동된 모델 폴더" : levelSource(level, hasFolders), note } }));
     } catch (cause) {
       if (stopped()) return;
