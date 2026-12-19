@@ -87,7 +87,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   let origin = "";
   try { origin = new URL(sender.url).origin; } catch { /* 무시 */ }
   if (!DOME_ALLOWED_ORIGINS.includes(origin) || !Number.isInteger(sender.tab?.id) || sender.frameId !== 0) { sendResponse({ accepted: false, error: "허용되지 않은 화면입니다." }); return false; }
-  if (message.type === "NOIDB_DOME_PING") { sendResponse({ ok: true, version: chrome.runtime.getManifest().version, steps: ["download"], running: !!domeRunning }); return false; }
+  if (message.type === "NOIDB_DOME_PING") { void globalThis.noidbSelfReloadCheck?.("ping"); sendResponse({ ok: true, version: chrome.runtime.getManifest().version, steps: ["download"], running: !!domeRunning }); return false; }
   if (typeof message.requestId !== "string" || message.step !== "download") { sendResponse({ accepted: false, error: "실행할 단계가 없습니다." }); return false; }
   if (domeRunning) { sendResponse({ accepted: false, error: "이미 도매꾹 처리가 진행 중입니다." }); return false; }
   domeRunning = { requestId: message.requestId, requesterTabId: sender.tab.id, step: message.step };

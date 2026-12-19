@@ -3,15 +3,19 @@ importScripts("weekly-core.js", "registration-background.js", "daily-auto-backgr
 const weeklyCore = globalThis.NOIDBWeeklyCore;
 // 1.5.0 자동 새로고침: 확장 폴더의 manifest.json 버전이 지금 실행 중인 버전과 다르면(새 파일로 교체됨) 스스로 다시 불러온다.
 // 쿠팡 자동 입력이 진행 중일 때는 끝난 뒤에 한다. 1분마다·크롬 시작 때·사이트에서 요청할 때 확인한다.
-async function selfReloadCheck() {
+async function selfReloadCheck(reason = "alarm") {
+  let note = "";
   try {
-    if (typeof regActive === "number" && regActive > 0) return false;
+    if (typeof regActive === "number" && regActive > 0) { note = "작업 중이라 건너뜀"; return false; }
     const res = await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" });
     const disk = await res.json();
-    if (disk?.version && disk.version !== chrome.runtime.getManifest().version) { chrome.runtime.reload(); return true; }
-  } catch { /* 파일을 쓰는 중이면 다음 확인 때 */ }
+    note = `디스크 ${disk?.version} / 실행 ${chrome.runtime.getManifest().version}`;
+    if (disk?.version && disk.version !== chrome.runtime.getManifest().version) { await chrome.storage.local.set({ noidbReloadLog: `${new Date().toISOString()} ${reason} 다시 시작: ${note}` }).catch(() => undefined); chrome.runtime.reload(); return true; }
+  } catch (error) { note = `확인 실패: ${String(error?.message || error)}`; /* 파일을 쓰는 중이면 다음 확인 때 */ }
+  finally { void chrome.storage.local.set({ noidbReloadCheck: `${new Date().toISOString()} ${reason} ${note}` }).catch(() => undefined); }
   return false;
 }
+globalThis.noidbSelfReloadCheck = selfReloadCheck;
 chrome.alarms?.create("noidb-self-reload", { periodInMinutes: 1 });
 chrome.alarms?.onAlarm.addListener(a => { if (a.name === "noidb-self-reload") void selfReloadCheck(); });
 chrome.runtime.onStartup?.addListener(() => void selfReloadCheck());

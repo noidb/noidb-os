@@ -302,7 +302,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   let origin = "";
   try { origin = new URL(sender.url).origin; } catch { /* 무시 */ }
   if (!DAILY_ALLOWED_ORIGINS.includes(origin) || !Number.isInteger(sender.tab?.id) || sender.frameId !== 0) { sendResponse({ accepted: false, error: "허용되지 않은 화면입니다." }); return false; }
-  if (message.type === "NOIDB_DAILY_PING") { sendResponse({ ok: true, version: chrome.runtime.getManifest().version, steps: DAILY_STEPS, running: dailyRunning ? { requestId: dailyRunning.requestId, step: dailyRunning.step } : null }); return false; }
+  if (message.type === "NOIDB_DAILY_PING") { void globalThis.noidbSelfReloadCheck?.("ping"); sendResponse({ ok: true, version: chrome.runtime.getManifest().version, steps: DAILY_STEPS, running: dailyRunning ? { requestId: dailyRunning.requestId, step: dailyRunning.step } : null }); return false; }
   const steps = Array.isArray(message.steps) ? message.steps.filter(s => DAILY_STEPS.includes(s)) : [];
   if (typeof message.requestId !== "string" || !steps.length) { sendResponse({ accepted: false, error: "실행할 단계가 없습니다." }); return false; }
   if (dailyRunning) { sendResponse({ accepted: false, error: "이미 자동 업데이트가 진행 중입니다." }); return false; }
