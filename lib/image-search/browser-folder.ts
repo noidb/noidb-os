@@ -461,6 +461,13 @@ const SAME_MODEL_PARENT_LABEL = "같은 모델번호 상위 폴더";
  */
 const INDEX_KEY = "tree-index-v1";
 const INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const INDEX_WAIT_MS = 20 * 1000;
+function waitOrNull<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve(null), ms);
+    promise.then(value => { clearTimeout(timer); resolve(value); }, () => { clearTimeout(timer); resolve(null); });
+  });
+}
 const INDEX_RETRY_AGE_MS = 10 * 60 * 1000;
 type TreeIndex = { rootName: string; builtAt: number; files: string[] };
 let memoryIndex: TreeIndex | null = null;
@@ -780,7 +787,15 @@ async function searchByProductName(root: FileSystemDirectoryHandle, index: TreeI
 export async function searchPhotoFolder(searchTerms: string[], existing: LocalPhoto[] = [], refresh = false, productNames: string[] = []): Promise<LocalPhoto[]> {
   const root = await connectedRoot();
   if (!searchTerms.some(term => term.trim())) return [];
-  let index = await treeIndex(root, refresh);
+  // 2026-12-19 전체 폴더 목록 만들기가 구글드라이브에서 몇 분 걸리거나 멈추면 검색이 끝없이 기다렸다.
+  // INDEX_WAIT_MS 안에 안 끝나면 모델 폴더만 바로 열어 보여 주고, 목록 만들기는 뒤에서 계속한다.
+  const quick = await waitOrNull(treeIndex(root, refresh), INDEX_WAIT_MS);
+  if (!quick) {
+    const direct = await openModelFolderDirect(searchTerms.filter(term => term.trim()), existing).catch(() => []);
+    if (direct.length) return direct;
+    throw new Error("사진 폴더 전체 목록을 만드는 중입니다(구글드라이브가 느려 몇 분 걸릴 수 있어요). 잠시 뒤 '다시 검색'을 눌러 주세요. 만드는 동안에도 화면은 그대로 쓸 수 있습니다.");
+  }
+  let index = quick;
   lastMissingPaths = [];
   let found = await searchTreeIndex(root, index, searchTerms, existing);
   // 2026-12-14 저장된 경로 목록이 묵어 이 모델 사진 경로가 여럿 사라졌으면(폴더 이동·이름 변경) 목록을 지금 새로 만들고 한 번 더 찾는다.
@@ -788,9 +803,16 @@ export async function searchPhotoFolder(searchTerms: string[], existing: LocalPh
   if (lastMissingPaths.length && !refresh) {
     const stale = lastMissingPaths;
     if (stale.length >= 5 || !found.length) {
-      index = await rebuildTreeIndex(root);
-      lastMissingPaths = [];
-      found = await searchTreeIndex(root, index, searchTerms, existing);
+      const rebuilt = await waitOrNull(rebuildTreeIndex(root), INDEX_WAIT_MS);
+      if (rebuilt) {
+        index = rebuilt;
+        lastMissingPaths = [];
+        found = await searchTreeIndex(root, index, searchTerms, existing);
+      } else {
+        lastMissingPaths = [];
+        const direct = await openModelFolderDirect(searchTerms.filter(term => term.trim()), existing).catch(() => []);
+        found = [...found, ...direct];
+      }
     } else {
       void rebuildTreeIndex(root).catch(() => {});
     }
