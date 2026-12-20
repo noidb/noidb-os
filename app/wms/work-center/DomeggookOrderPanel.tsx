@@ -240,7 +240,7 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
             <button type="button" className="softBeigeButton" style={small} disabled={busy} onClick={() => persistChecks(Object.fromEntries(orders.map(order => [order.orderNo, true])))}>전체 선택</button>
             <button type="button" className="softBeigeButton" style={small} disabled={busy} onClick={() => persistChecks(Object.fromEntries(orders.map(order => [order.orderNo, false])))}>전체 해제</button>
             <span style={{ color: "#6b5a3f" }}>{pickedCount}/{orders.length}건 선택</span>
-            <button type="button" className="softPinkButton" style={{ ...small, marginLeft: "auto" }} disabled={busy || !pickedCount} onClick={() => void startShip()}>발송처리</button>
+            <button type="button" className="softPinkButton" style={{ ...small, marginLeft: "auto" }} disabled={busy || !pickedCount} onClick={() => void startShip()}>체크한 주문 발송처리</button>
           </div>
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead><tr>{["", "주문번호", "받는분", "품목", "수량"].map(h => <th key={h} style={{ textAlign: "left", borderBottom: "1px solid #e5dace", padding: "3px 6px" }}>{h}</th>)}</tr></thead>
