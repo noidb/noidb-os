@@ -119,10 +119,44 @@ function isEarProduct(category: unknown) {
 }
 
 /**
+ * 2026-12-20 기준 사진의 상품 몸통 색과 배경 색을 #RRGGBB 숫자로 읽는다(저렴한 모델). "비슷한 색으로" 말 지시는 흰색·갈색 도는 회색 같은 차이가 그대로 통과해서,
+ * 숫자 목표를 지시문에 넣고 결과 색도 숫자로 비교한다. 실패하면 null(기존 방식 그대로).
+ */
+type ColorRead = { product: string; bg: string };
+async function readProductColors(imageUrl: string, apiKey: string): Promise<ColorRead | null> {
+  try {
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-4.1-mini",
+        max_output_tokens: 40,
+        input: [{ role: "user", content: [
+          { type: "input_text", text: "Measure the colors in this product photo. Answer exactly two lines. PRODUCT_HEX: the average color of the main body of the product for sale (for a pearl earring, the pearl body, averaging over the whole pearl and ignoring tiny specular highlights; ignore the metal post) as #RRGGBB. BG_HEX: the average color of the backdrop surface as #RRGGBB." },
+          { type: "input_image", image_url: imageUrl, detail: "low" },
+        ] }],
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
+    const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n") || "";
+    const product = text.match(/PRODUCT_HEX:\s*(#[0-9a-fA-F]{6})/)?.[1];
+    const bg = text.match(/BG_HEX:\s*(#[0-9a-fA-F]{6})/)?.[1];
+    return product && bg ? { product, bg } : null;
+  } catch { return null; }
+}
+function hexDistance(a: string, b: string) {
+  const v = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [v(a), v(b)];
+  return Math.sqrt(x.reduce((sum, n, i) => sum + (n - y[i]) ** 2, 0));
+}
+
+/**
  * 2026-12-11 편집 결과 점검(저렴한 모델, 사진 1장당 편집의 약 1%): 워터마크가 남았는지, 상품 모양이 원본과 달라졌는지 본다.
  * 읽기에 실패하면 빈 목록(경고 없음)이라 편집 자체에는 영향이 없다.
  */
-type EditCheck = { watermark: boolean; changed: boolean; pose: boolean; gender?: boolean; tattoo?: boolean; bg?: boolean };
+type EditCheck = { watermark: boolean; changed: boolean; pose: boolean; gender?: boolean; tattoo?: boolean; bg?: boolean; color?: boolean };
 
 async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey: string, wear = false, expectedColor = "", target = "product", colorRefUrl = "", bgRef = false): Promise<EditCheck> {
   try {
@@ -208,6 +242,7 @@ function checkWarnings(check: EditCheck) {
   if (check.watermark) warnings.push("워터마크 흔적이 남은 것 같습니다");
   if (check.changed) warnings.push("상품 모양이 원본과 달라진 것 같습니다");
   if (check.pose) warnings.push("구도(방향·시선·확대·자르는 위치)가 원본과 달라진 것 같습니다");
+  if (check.color) warnings.push("상품 색이 기준 사진과 다른 것 같습니다");
   if (check.bg) warnings.push("배경이 기준 사진과 다른 것 같습니다");
   if (check.gender) warnings.push("모델 성별이 원본과 달라진 것 같습니다");
   if (check.tattoo) warnings.push("문신이 남은 것 같습니다");
@@ -265,7 +300,7 @@ function promptFor(body: Record<string, unknown>) {
     const recolorTarget = recolorTargetNoun(body.category);
     // 2026-12-16 '같은 상품이에요' 체크: 기준(두 번째 사진)이 같은 상품이므로 상품 색감·밝기를 기준에 맞춘다. 색 변경(컬러 선택)이 있으면 그쪽이 우선이라 쓰지 않는다.
     const matchColor = body.matchProductColor === true && String(body.sectionKind || "product") !== "wear" && !productRecolor && !metalName;
-    const colorMatchRule = "PRODUCT COLOR MATCH (user-confirmed: the SECOND input image shows the SAME product, photographed with better lighting; this REPLACES the color part of the top priority rule and any product color lock): the true colors of this product are the colors seen in the SECOND image. The FIRST image only looks darker, duller, muddier, grayer or color-shifted because of poor lighting and camera. In the output, re-grade the product so its hue, saturation, brightness and metal shine match the product in the SECOND image: for example a dull dark brownish-red heart becomes the same bright clean red, and a dull pinkish or brassy metal becomes the same gold or rose gold as in the second image. Match each part of the product separately (stones, enamel, resin, fabric, metal parts). Everything else about the product stays exactly as in the FIRST image: shape, angle, size, position, crop, zoom, and the number and arrangement of pieces. Never copy the second image's angle, crop, composition or number of items.";
+    const colorMatchRule = "PRODUCT COLOR MATCH (user-confirmed: the SECOND input image shows the SAME product, photographed with better lighting; this REPLACES the color part of the top priority rule and any product color lock): the true colors of this product are the colors seen in the SECOND image. The FIRST image only looks darker, duller, muddier, grayer or color-shifted because of poor lighting and camera. In the output, re-grade the product so its hue, saturation, brightness and metal shine match the product in the SECOND image: for example a dull dark brownish-red heart becomes the same bright clean red, and a dull pinkish or brassy metal becomes the same gold or rose gold as in the second image. Match each part of the product separately (stones, enamel, resin, fabric, metal parts). Everything else about the product stays exactly as in the FIRST image: shape, angle, size, position, crop, zoom, and the number and arrangement of pieces. Never copy the second image's angle, crop, composition or number of items." + (body.matchHex ? ` MEASURED TARGET: the product body color in the SECOND image is about ${(body.matchHex as ColorRead).product}. The product body in the output must be this color (about ${(body.matchHex as ColorRead).product}) even if the product in the FIRST image is white, cream, brownish or any other color: recolor it to this target while keeping its shape, size and the shading and highlights of its surface. Do not leave it white or brown if the target is gray.` : "");
     const colorRule = productRecolor
       ? `\n\nPRODUCT COLOR CHANGE (requested by the user; this overrides every instruction to keep the product color). TARGET: ONLY the ${recolorTarget}. Recolor ONLY that one item to ${productRecolor}, evenly on every part of it, keeping its exact shape, silhouette, size, position, folds, shading, fur, boucle or knit texture and highlights; the result should look like the same item photographed in that color, with natural light and shadow, not darker overall. Keep small trims, stitching or details that are a different color from its main body in their own original color. EVERY OTHER ITEM keeps its exact original color: if the person also wears a hat, cap, scarf, gloves, bag, clothing or jewelry that is not the ${recolorTarget}, never recolor it (a black hat stays black). Do not change the model's skin, hair, clothing or the background because of this; all other instructions still apply.`
       : metalName
@@ -416,7 +451,7 @@ Visual direction: ${mood}. Keep a square 1:1 composition suitable for a Korean o
     // 2026-12-16 제품컷 '기준': 두 번째 입력 사진(완성된 다른 제품컷)의 배경·소품·조명·톤을 따른다. 상품은 첫 번째 사진 그대로.
     const hasStyleReference = body.hasStyleReference === true;
     const styleRefBlock = hasStyleReference
-      ? `\n\nSTYLE REFERENCE (user-chosen; this REPLACES the studio setting, props and visual-direction colors described elsewhere in this prompt, but never the product rules): the SECOND input image is an already finished product photo of the same shop. Make this photo look as if it was shot in the same studio, in the same session, with the same camera and lighting. Copy from the SECOND image ONLY the surroundings and photographic look: the backdrop and surface material, color and texture, the kind and color of props (a similar simple arrangement), the lighting direction and softness, the overall brightness and exposure, the contrast and shadow strength and shadow color, the white balance (warm or cool tone of the whites), and the sharpness, clarity and fine texture level. Where the first image is darker, dimmer, grayer, noisier, softer or color-tinted, correct it to match the second image's brightness, contrast, tone and crispness. ${matchColor ? "The SECOND image is a source of the product's COLOR AND BRIGHTNESS ONLY (see the PRODUCT COLOR MATCH rule): never copy or add its jewelry as an extra item, its shape, its angle, its composition or its crop; the product in the output must keep the shape, size, visible part and zoom of the FIRST image." : "The SECOND image is NEVER a source of the product: do not copy, add or merge its jewelry or any item for sale, its shape, its color, its metal, its composition or its crop; the product in the output must be exactly the product of the FIRST image (same shape, same color, same size, same visible part, same zoom)."} The NEIGHBOR CLEANUP rule still applies: erase every other product or item from the first photo, and fill that area with the second image's backdrop. The FRAMING LOCK still applies: a close-up stays the same close-up. The grounding surface and contact shadow follow the second image's surface. LAYOUT LOCK (as strict as the product rule): the SECOND image's product pose, rotation, tilt, direction of the posts or pins and the arrangement or positions of its pieces are IRRELEVANT and must never be copied. In the output every piece of the product keeps exactly the rotation, tilt, pin direction, mutual position and distance it has in the FIRST image, at the same place in the frame; do not rotate the product, do not turn it to a diagonal, do not move one piece closer to or farther from the other.`
+      ? `\n\nSTYLE REFERENCE (user-chosen; this REPLACES the studio setting, props and visual-direction colors described elsewhere in this prompt, but never the product rules): the SECOND input image is an already finished product photo of the same shop. Make this photo look as if it was shot in the same studio, in the same session, with the same camera and lighting. Copy from the SECOND image ONLY the surroundings and photographic look: the backdrop and surface material, color and texture, the kind and color of props (a similar simple arrangement), the lighting direction and softness, the overall brightness and exposure, the contrast and shadow strength and shadow color, the white balance (warm or cool tone of the whites), and the sharpness, clarity and fine texture level. Where the first image is darker, dimmer, grayer, noisier, softer or color-tinted, correct it to match the second image's brightness, contrast, tone and crispness. ${matchColor ? "The SECOND image is a source of the product's COLOR AND BRIGHTNESS ONLY (see the PRODUCT COLOR MATCH rule): never copy or add its jewelry as an extra item, its shape, its angle, its composition or its crop; the product in the output must keep the shape, size, visible part and zoom of the FIRST image." : "The SECOND image is NEVER a source of the product: do not copy, add or merge its jewelry or any item for sale, its shape, its color, its metal, its composition or its crop; the product in the output must be exactly the product of the FIRST image (same shape, same color, same size, same visible part, same zoom)."} The NEIGHBOR CLEANUP rule still applies: erase every other product or item from the first photo, and fill that area with the second image's backdrop. The FRAMING LOCK still applies: a close-up stays the same close-up. ${body.matchHex ? `The measured backdrop color of the SECOND image is about ${(body.matchHex as ColorRead).bg}: the output backdrop surface must have this color and brightness. ` : ""}The grounding surface and contact shadow follow the second image's surface. LAYOUT LOCK (as strict as the product rule): the SECOND image's product pose, rotation, tilt, direction of the posts or pins and the arrangement or positions of its pieces are IRRELEVANT and must never be copied. In the output every piece of the product keeps exactly the rotation, tilt, pin direction, mutual position and distance it has in the FIRST image, at the same place in the frame; do not rotate the product, do not turn it to a diagonal, do not move one piece closer to or farther from the other.`
       : "";
     const productExtra = productNote
       ? `\n\nUSER EXTRA REQUEST for this product photo (follow it, but it never overrides the product lock, the framing lock or the NEIGHBOR CLEANUP rule, and the NEIGHBOR CLEANUP rule is always applied in full even if this request does not mention it): "${productNote}"`
@@ -489,6 +524,8 @@ export async function POST(request: NextRequest) {
     body.matchProductColor = body.matchProductColor === true && body.hasStyleReference === true && body.sectionKind !== "wear" && (!body.color || String(body.color) === "original");
     const matchRef = body.matchProductColor === true ? references[1] : undefined;
     const styleRefImg = body.hasStyleReference === true ? references[1] : undefined;
+    const anchorColors: ColorRead | null = styleRefImg?.dataUrl && body.matchProductColor === true && kind === "quick-detail" ? await readProductColors(styleRefImg.dataUrl, apiKey) : null;
+    if (anchorColors) body.matchHex = anchorColors;
     if (kind !== "model-template" && !references.length) return NextResponse.json({ error: "생성에 사용할 승인 이미지나 제품 사진이 없습니다." }, { status: 400 });
     if (allReferences.some(item => (item.dataUrl?.length || 0) > 8_000_000)) return NextResponse.json({ error: "참고 사진 용량이 너무 큽니다." }, { status: 413 });
     let response: Response;
@@ -601,16 +638,24 @@ export async function POST(request: NextRequest) {
       const poseAsked = isWearEdit && (wantsPoseChange(body) || (body.poseVary === true && body.anchorUsed !== true));
       let check = await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || matchRef?.dataUrl || "", !!matchRef && !isWearEdit);
       if (poseAsked) check = { ...check, pose: false };
+      // 2026-12-20 기준 색을 숫자로 읽었으면 결과 상품 색도 숫자로 읽어 비교한다(거리 30 초과면 색이 다른 것).
+      const colorOff = async (url: string) => {
+        if (!anchorColors || isWearEdit) return false;
+        const got = await readProductColors(url, apiKey!);
+        return !!got && hexDistance(got.product, anchorColors.product) > 30;
+      };
+      if (anchorColors && !isWearEdit) check = { ...check, color: await colorOff(imageDataUrl) };
       // 2026-12-14 상품 색·모양이 바뀌었으면 1회 다시 편집하고, 다시 한 것이 괜찮을 때만 바꿔 쓴다(바뀐 사진만 편집 1번 추가 비용).
       // 착용컷은 구도(정면·측면·시선·자르는 위치·거리)가 바뀐 경우도 같은 방식으로 1회 다시 편집한다(참고 사진 없이).
       // 2026-12-17 성별 바뀜·문신 남음도 같은 1회 재편집에 합친다(횟수는 늘리지 않음).
-      if ((check.changed || check.pose || check.gender || check.tattoo || check.bg) && redoEdit && extraLeft > 0 && Date.now() - startedAt < 150000) {
+      if ((check.changed || check.pose || check.gender || check.tattoo || check.bg || check.color) && redoEdit && extraLeft > 0 && Date.now() - startedAt < 150000) {
         extraLeft -= 1;
         const redone = await (redoEdit as (dropRef?: boolean) => Promise<string | null>)(check.changed || check.pose);
         if (redone) {
           const droppedRef = !isWearEdit && !!matchRef && (check.changed || check.pose);
           const recheck = await checkEditedResult(references[0].dataUrl, redone, apiKey, isWearEdit, droppedRef ? "" : expectedColor, checkTarget, droppedRef ? "" : (colorRef?.dataUrl || matchRef?.dataUrl || ""), !droppedRef && !!matchRef && !isWearEdit);
           if (poseAsked) recheck.pose = false;
+          if (anchorColors && !droppedRef && !isWearEdit) recheck.color = await colorOff(redone);
           if (!recheck.changed && !recheck.gender && !(check.pose && recheck.pose) && !(check.tattoo && recheck.tattoo && !check.changed && !check.pose && !check.gender)) { imageDataUrl = redone; check = recheck; }
         }
       }
