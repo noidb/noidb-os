@@ -502,6 +502,32 @@ function cropForOcr(image: HTMLImageElement | HTMLCanvasElement, box: OcrBox, sc
   return canvas;
 }
 
+// 2026-12-20 크롬 메모리 부족 대책: 사진 칸에 넣는 사진은 긴 변 3000px 이하로 줄여서 읽는다(최종 사진은 1000~1600px라 화질 차이 없음).
+async function readPhotoFile(file: File): Promise<string> {
+  const MAX_SIDE = 3000;
+  try {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 1_500_000) return await readFile(file);
+    const bitmap = await createImageBitmap(file);
+    const long = Math.max(bitmap.width, bitmap.height);
+    if (long <= MAX_SIDE) { bitmap.close(); return await readFile(file); }
+    const scale = MAX_SIDE / long;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) { bitmap.close(); return await readFile(file); }
+    const png = file.type === "image/png";
+    if (!png) { ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const out = canvas.toDataURL(png ? "image/png" : "image/jpeg", 0.92);
+    canvas.width = 0; canvas.height = 0;
+    return out;
+  } catch { return await readFile(file); }
+}
+
 function readFile(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -524,6 +550,15 @@ function draftPreview(record: ProductDraftRecord): { image: string; title: strin
     || firstUrl(data.mainWear) || firstUrl(data.allOptions) || firstUrl(data.detailCut) || firstUrl(data.wear01) || firstUrl(data.wear02)
     || (Array.isArray(data.uploadPool) ? data.uploadPool.map(firstUrl).find(Boolean) : "") || "";
   return { image, title: typeof data.title === "string" ? data.title.trim() : "" };
+}
+
+function slimDraft(record: ProductDraftRecord): ProductDraftRecord {
+  if (!record?.data || (record.data as any).cloudOnly || (record.data as any).__slim) return record;
+  const info = draftPreview(record);
+  return { model: record.model, savedAt: record.savedAt, data: { title: info.title, photos: info.image ? [{ id: "preview", name: "preview", dataUrl: info.image }] : [], __slim: true } as any };
+}
+function slimDraftList(list: ListedProductDraft[]): ListedProductDraft[] {
+  return list.map(item => ({ ...slimDraft(item), ...(item.localCopy ? { localCopy: slimDraft(item.localCopy) } : {}) }));
 }
 
 /** 2026-12-17 대기목록(저장 당시)의 값과 지금 값을 비교해 달라진 항목을 '이름: 전 → 후' 줄로 돌려준다. 사진은 대기목록에 없어 비교하지 않는다. */
@@ -830,7 +865,10 @@ export default function Home() {
   const [quoteThumbs, setQuoteThumbs] = useState<Record<string, string>>({});
   const [quoteExpanded, setQuoteExpanded] = useState<Record<string, boolean>>({});
   const [quotePrevModels, setQuotePrevModels] = useState<string[]>([]);
-  const [drafts, setDrafts] = useState<ListedProductDraft[]>([]);
+  const [drafts, setDraftsFull] = useState<ListedProductDraft[]>([]);
+  // 2026-12-20 메모리 절약: 임시저장 목록 상태에는 사진 전체를 두지 않고 미리보기 한 장만 둔다(불러올 때 이 기기 저장소에서 전체를 다시 읽는다).
+  const setDrafts = (next: ListedProductDraft[] | ((current: ListedProductDraft[]) => ListedProductDraft[])) =>
+    setDraftsFull(current => slimDraftList(typeof next === "function" ? next(current) : next));
   const [showDrafts, setShowDrafts] = useState(false);
   const [draftStatus, setDraftStatus] = useState("");
   /** 2026-11-17 임시저장 목록에서 체크한 모델명(선택 삭제용). */
@@ -1650,7 +1688,7 @@ export default function Home() {
     const item: ProductPhoto = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       name: file.name,
-      dataUrl: await readFile(file),
+      dataUrl: await readPhotoFile(file),
     };
     const replaced = photos.length > 0;
     setPhotos([item]);
@@ -1809,7 +1847,7 @@ export default function Home() {
   const addSourcingFiles = async (fileList: FileList | File[]) => {
     const items: ProductPhoto[] = [];
     for (const file of Array.from(fileList).filter(isAccepted)) {
-      items.push({ id: `${Date.now()}-${Math.random()}`, name: file.name, dataUrl: await readFile(file) });
+      items.push({ id: `${Date.now()}-${Math.random()}`, name: file.name, dataUrl: await readPhotoFile(file) });
     }
     setSourcingImages(prev => [...prev, ...items]);
     setSourcingSaveStatus(`${items.length}장의 이미지를 추가했습니다.`);
@@ -2036,7 +2074,7 @@ export default function Home() {
   const addUploadPoolFiles = async (fileList: FileList | File[]) => {
     const items: SlotImage[] = [];
     for (const file of Array.from(fileList).filter(isAccepted)) {
-      items.push({ dataUrl: await readFile(file), fileName: file.name });
+      items.push({ dataUrl: await readPhotoFile(file), fileName: file.name });
     }
     setUploadPool(prev => [...prev, ...items]);
   };
@@ -2634,7 +2672,7 @@ export default function Home() {
 
   const slotFromFile = async (file: File): Promise<SlotImage | null> => {
     if (!isAccepted(file)) return null;
-    return { dataUrl: await readFile(file), fileName: file.name };
+    return { dataUrl: await readPhotoFile(file), fileName: file.name };
   };
 
   const setOptionThumb = (option: string, slot: SlotImage | null) => {
@@ -2698,7 +2736,7 @@ export default function Home() {
       setDetailMessage("JPG/JPEG/PNG 이미지를 선택해주세요.");
       return;
     }
-    const slot = { dataUrl: await readFile(file), fileName: file.name };
+    const slot = { dataUrl: await readPhotoFile(file), fileName: file.name };
     if (position === "header") setDetailHeader(slot);
     else setDetailFooter(slot);
     setDetailPreview("");
@@ -3220,11 +3258,16 @@ export default function Home() {
     } catch { /* 자동 저장 실패는 조용히 넘기고 다음 변경 때 다시 시도 */ }
     finally { draftSavingRef.current = false; }
   };
+  const openDraftFull = async (record: ProductDraftRecord) => {
+    if (!(record.data as any)?.__slim) { loadDraft(record); return; }
+    const full = (await listProductDrafts().catch(() => [])).find(row => row.model === record.model);
+    if (full) loadDraft(full); else setDraftStatus("이 기기 저장본을 읽지 못했습니다. 다시 눌러 주세요.");
+  };
   const autoSaveDraftRef = useRef(autoSaveDraft);
   autoSaveDraftRef.current = autoSaveDraft;
   useEffect(() => {
     if (!model.trim()) return;
-    const timer = window.setTimeout(() => { void autoSaveDraftRef.current(); }, 6000);
+    const timer = window.setTimeout(() => { void autoSaveDraftRef.current(); }, 15000);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model, product, analysis, photos, mainWear, allOptions, optionThumbs, variantThumbs, detailCut, wear01, wear02, customSlots,
@@ -4506,7 +4549,7 @@ export default function Home() {
                     return <span>{review.status === "approved" ? "검수완료" : "검수 대기 중"}</span>;
                   })()}
                 </div>
-                <button type="button" className="green" onClick={() => loadDraft(record.localCopy || record)}>{record.localCopy ? "이 기기 저장본 불러오기" : "불러오기"}</button>
+                <button type="button" className="green" onClick={() => void openDraftFull(record.localCopy || record)}>{record.localCopy ? "이 기기 저장본 불러오기" : "불러오기"}</button>
                 {record.localCopy && <button type="button" className="secondaryButton" onClick={() => loadDraft(record)}>다른 기기 기본정보 불러오기</button>}
                 <button type="button" className="removeButton" onClick={() => void removeDrafts([record.model])}>삭제</button>
               </div>
@@ -4807,7 +4850,7 @@ export default function Home() {
           <div className="sourcingImageGrid">
             {sourcingImages.map(item => (
               <div key={item.id} className="sourcingImageCard">
-                <img src={item.dataUrl} alt={item.name} onClick={() => setLightbox(item.dataUrl)} />
+                <img loading="lazy" decoding="async" src={item.dataUrl} alt={item.name} onClick={() => setLightbox(item.dataUrl)} />
                 <button type="button" onClick={() => setSourcingImages(prev => prev.filter(v => v.id !== item.id))}>삭제</button>
               </div>
             ))}
@@ -4905,7 +4948,7 @@ export default function Home() {
           <p className="note">이전에 저장한 색상 사진입니다. 사용할 옵션 칸으로 직접 끌어놓으세요.</p>
           <div className="uploadPool">{legacyColorThumbs.map(([color, slot]) => <div className="uploadPoolItem" key={color} draggable
             onDragStart={event => event.dataTransfer.setData("application/x-laura-slot-key", `legacy:${color}`)}>
-            <img src={slot!.dataUrl} alt={`이전 ${color} 사진`} /><span>이전 {color} 사진</span>
+            <img loading="lazy" decoding="async" src={slot!.dataUrl} alt={`이전 ${color} 사진`} /><span>이전 {color} 사진</span>
           </div>)}</div>
         </div>}
 
@@ -5118,7 +5161,7 @@ export default function Home() {
         <div className="detailBrandImages">
           <div className="detailBrandBlock">
             <strong>상단 로고 이미지</strong>
-            <img src={detailHeader?.dataUrl || DEFAULT_DETAIL_HEADER} alt="상단 로고 이미지" />
+            <img loading="lazy" decoding="async" src={detailHeader?.dataUrl || DEFAULT_DETAIL_HEADER} alt="상단 로고 이미지" />
             <label className="detailBrandUpload"
               onDragOver={event => event.preventDefault()}
               onDrop={event => { event.preventDefault(); void changeDetailBrandImage("header", event.dataTransfer.files?.[0]); }}>
@@ -5129,7 +5172,7 @@ export default function Home() {
           </div>
           <div className="detailBrandBlock">
             <strong>하단 로고·안내 이미지 (선택)</strong>
-            {detailFooter ? <img src={detailFooter.dataUrl} alt="하단 이미지" /> : <span>올리지 않으면 흰 여백으로 끝납니다.</span>}
+            {detailFooter ? <img loading="lazy" decoding="async" src={detailFooter.dataUrl} alt="하단 이미지" /> : <span>올리지 않으면 흰 여백으로 끝납니다.</span>}
             <label className="detailBrandUpload"
               onDragOver={event => event.preventDefault()}
               onDrop={event => { event.preventDefault(); void changeDetailBrandImage("footer", event.dataTransfer.files?.[0]); }}>
@@ -5170,7 +5213,7 @@ export default function Home() {
                 setDetailPreview("");
               }}
             >
-              <img src={item.dataUrl} alt={item.name} />
+              <img loading="lazy" decoding="async" src={item.dataUrl} alt={item.name} />
               <div className="detailItemInfo">
                 <strong>{item.name}</strong>
                 {(Boolean(item.caption) || captionOpenIds.includes(item.id)) && <textarea className="detailCaptionInput" rows={2} placeholder="이 사진 아래에 넣을 글 (비워 두면 사진만)"
@@ -5226,7 +5269,7 @@ export default function Home() {
             {detailShareUrl && <p className="detailMessage"><a href={detailShareUrl} target="_blank" rel="noopener noreferrer">{detailShareUrl}</a></p>}
             {detailShareError && <p className="error">{detailShareError}</p>}
             <div className="detailPreviewFrame">
-              <img src={detailPreview} alt="상세페이지" />
+              <img loading="lazy" decoding="async" src={detailPreview} alt="상세페이지" />
             </div>
           </div>
         )}
@@ -5546,7 +5589,7 @@ export default function Home() {
             {lightboxIndex >= 0 && lightboxList.length > 1 && (
               <button type="button" className="lightboxArrow lightboxPrev" aria-label="이전 사진" onClick={e => { e.stopPropagation(); lightboxStep(-1); }}>‹</button>
             )}
-            <img src={lightbox} alt="확대" onClick={e => e.stopPropagation()}
+            <img loading="lazy" decoding="async" src={lightbox} alt="확대" onClick={e => e.stopPropagation()}
               onLoad={e => {
                 const image = e.currentTarget;
                 setLightboxInfo(`${image.naturalWidth}×${image.naturalHeight}${lightbox.startsWith("data:") ? ` · ${formatBytes(dataUrlBytes(lightbox))}` : ""}`);
@@ -5746,7 +5789,7 @@ function AnalysisPhotoCard({ photo, dragging, onFiles, onCrop, onZoomView, onRem
         }}
         onPointerUp={() => { dragRef.current = null; }}
         onPointerCancel={() => { dragRef.current = null; }}>
-        <img src={photo.dataUrl} alt={photo.name} draggable={false}
+        <img loading="lazy" decoding="async" src={photo.dataUrl} alt={photo.name} draggable={false}
           style={{ transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.zoom})` }}
           onLoad={e => {
             const dims = { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight };
@@ -5802,7 +5845,7 @@ function PoolThumb({ src, alt, onOpen }: { src: string; alt: string; onOpen?: ()
   const low = info ? Math.max(info.w, info.h) < 1000 : false;
   return (
     <>
-      <img src={info?.thumb || undefined} alt={alt} className={onOpen ? "poolThumbImg" : undefined} onClick={onOpen}
+      <img loading="lazy" decoding="async" src={info?.thumb || undefined} alt={alt} className={onOpen ? "poolThumbImg" : undefined} onClick={onOpen}
         title={onOpen ? "누르면 원본을 크게 봅니다." : undefined} />
       {info && <small className={low ? "poolInfo poolInfoLow" : "poolInfo"} title={low ? "원본이 1000px보다 작아 1000×1000 결과로 늘려 쓰면 흐려집니다." : undefined}>
         {info.w}×{info.h} · {formatBytes(dataUrlBytes(src))}{low ? " · 화질 낮음" : ""}
@@ -5855,7 +5898,7 @@ function SlotCompareModal({ before, after, title, onClose }: { before: string; a
   const box = (label: string, src: string) => (
     <div className="slotCompareCol">
       <span className="slotCompareLabel">{label}</span>
-      <div className="slotCompareBox"><img src={src} alt={label} draggable={false} style={{ transform }} /></div>
+      <div className="slotCompareBox"><img loading="lazy" decoding="async" src={src} alt={label} draggable={false} style={{ transform }} /></div>
     </div>
   );
 

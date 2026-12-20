@@ -531,7 +531,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         preview: editedSections[0]?.dataUrl || originalSections[0]?.dataUrl || source,
       };
       void saveQuickDraft(draft).then(items => setDrafts(items)).catch(() => undefined);
-    }, 700);
+    }, 5000);
     return () => window.clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftsReady, draftId, source, sourceName, modelName, style, color, outfitNote, modelNote, poseVary, originalSections, editedSections, previousEdits, finalSections, sectionActions, result, scanSummary]);
@@ -1119,7 +1119,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
                 {done ? "편집 완료" : "선택"}
               </label>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={shown} alt={`사진 ${index + 1}`} title="누르면 크게 봅니다" style={{ cursor: "zoom-in" }} onClick={() => setZoomIndex(index)} />
+              <img loading="lazy" decoding="async" src={shown} alt={`사진 ${index + 1}`} title="누르면 크게 봅니다" style={{ cursor: "zoom-in" }} onClick={() => setZoomIndex(index)} />
               <button type="button" className={styles.kindToggle} disabled={editing} onClick={() => toggleSectionKind(section.id)}>{unsorted ? "직접 착용컷으로 지정" : section.kind === "wear" ? "착용컷 → 제품컷으로 변경" : "제품컷 → 착용컷으로 변경"}</button>
               <strong>{index + 1}. {unsorted ? "구분 전 · 자동 판정 예정" : section.kind === "wear" ? "착용컷" : "제품컷"}{done ? " · AI 완료" : ""}</strong>
               {unsorted && !done && <small style={{ minHeight: 0 }}>AI 편집을 시작할 때 자동으로 구분합니다.</small>}
@@ -1207,12 +1207,12 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
                   {compare && <div style={{ display: "grid", gap: 6, justifyItems: "center" }}>
                     <span style={labelStyle}>원본</span>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={section.dataUrl} alt={`사진 ${index + 1} 원본`} style={imgStyle} />
+                    <img loading="lazy" decoding="async" src={section.dataUrl} alt={`사진 ${index + 1} 원본`} style={imgStyle} />
                   </div>}
                   <div style={{ display: "grid", gap: 6, justifyItems: "center" }}>
                     {compare && <span style={labelStyle}>AI 편집본</span>}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={shown} alt={`사진 ${index + 1} 크게 보기`} style={imgStyle} />
+                    <img loading="lazy" decoding="async" src={shown} alt={`사진 ${index + 1} 크게 보기`} style={imgStyle} />
                   </div>
                 </div>
               );
@@ -1348,7 +1348,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
             return <div key={`${image.fileName}-${index}`}
               style={{ position: "relative", border: picked ? "3px solid #60766a" : "1px solid #d8d3cc", borderRadius: 8, background: "#fff", overflow: "hidden" }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={image.dataUrl} alt={image.fileName} title="누르면 크게 봅니다" onClick={() => setPoolZoomIndex(index)}
+              <img loading="lazy" decoding="async" src={image.dataUrl} alt={image.fileName} title="누르면 크게 봅니다" onClick={() => setPoolZoomIndex(index)}
                 style={{ display: "block", width: "100%", aspectRatio: "1 / 1", objectFit: "contain", cursor: "zoom-in" }} />
               <button type="button" title={picked ? "선택 해제" : "이 사진 선택"} onClick={togglePick}
                 style={{ position: "absolute", top: 4, left: 4, padding: 0, cursor: "pointer", background: picked ? "#60766a" : "rgba(255,255,255,0.92)", color: picked ? "#fff" : "#60766a", border: "2px solid #60766a", borderRadius: 999, minWidth: 24, height: 24, fontSize: 12, fontWeight: 800, display: "grid", placeItems: "center" }}>
@@ -1375,7 +1375,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           <button type="button" title="이전 사진" disabled={index === 0} style={{ ...navStyle, opacity: index === 0 ? 0.35 : 1 }} onClick={event => { event.stopPropagation(); setPoolZoomIndex(index - 1); }}>◀</button>
           <div onClick={event => event.stopPropagation()} style={{ display: "grid", gap: 8, justifyItems: "center", minWidth: 0 }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={image.dataUrl} alt={`사진 ${index + 1} 크게 보기`} style={{ maxWidth: "min(100%, calc(100vw - 160px))", maxHeight: "calc(100vh - 110px)", objectFit: "contain", borderRadius: 8, background: "#fff" }} />
+            <img loading="lazy" decoding="async" src={image.dataUrl} alt={`사진 ${index + 1} 크게 보기`} style={{ maxWidth: "min(100%, calc(100vw - 160px))", maxHeight: "calc(100vh - 110px)", objectFit: "contain", borderRadius: 8, background: "#fff" }} />
             <div style={{ display: "flex", alignItems: "center", gap: 12, color: "#fff", fontSize: 14, fontWeight: 700 }}>
               <span>{index + 1} / {poolImages.length}</span>
               {zoomCopyMessage && <span role="status">{zoomCopyMessage}</span>}
@@ -1452,7 +1452,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
             });
           }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={cut.dataUrl} alt="올린 상세페이지" draggable={false} />
+            <img loading="lazy" decoding="async" src={cut.dataUrl} alt="올린 상세페이지" draggable={false} />
             <div className="pageCutShade" style={{ top: 0, height: `${cut.top * 100}%` }} />
             <div className="pageCutShade" style={{ top: `${cut.bottom * 100}%`, bottom: 0 }} />
             {cut.holes.map((hole, index) => <div className="pageCutShade" key={index} style={{ top: `${hole.from * 100}%`, height: `${(hole.to - hole.from) * 100}%`, background: "rgba(225,29,72,.35)" }} />)}
