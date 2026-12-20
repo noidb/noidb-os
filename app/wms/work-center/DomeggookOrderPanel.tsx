@@ -56,10 +56,8 @@ export default function DomeggookOrderPanel({ onDone }: { onDone?: () => void })
             if (!data.orderCount) { setStage("end"); doneRef.current?.(); return; }
             if (data.problems && data.problems.length) { setStage("end"); setStatus("error"); setText("주문에 확인할 문제가 있어 한진 출력은 멈췄습니다. 위 내용을 확인해 주세요."); return; }
             ordersRef.current = (data.orders || []).map(order => order.orderNo);
-            let approved = false;
-            try { approved = window.localStorage.getItem("noidbDomeAutoPrintOk") === "1"; } catch { /* 무시 */ }
-            if (approved) startPrintRef.current();
-            else setStage("confirm");
+            // 크롬은 사용자가 직접 누르지 않은 hanjinauto: 링크 열기를 조용히 막으므로, 항상 버튼을 한 번 누르게 한다.
+            setStage("confirm");
           })
           .catch(error => { setStatus("error"); setText(error instanceof Error ? error.message : "주문을 처리하지 못했습니다."); });
       }
@@ -147,9 +145,14 @@ export default function DomeggookOrderPanel({ onDone }: { onDone?: () => void })
       <p role={status === "error" ? "alert" : "status"} style={{ margin: "0 0 8px", fontWeight: 700, color }}>{status === "working" ? "진행 중 · " : status === "done" ? "완료 · " : "실패 · "}{text}</p>
       {stage === "confirm" && (
         <div style={{ margin: "0 0 8px" }}>
-          <p style={{ margin: "0 0 6px", color: "#6b5a3f" }}>처음 한 번만 확인합니다. 아래 주문으로 한진 송장을 실제로 출력하고, 도매꾹에 송장번호를 넣어 발송처리까지 합니다. 이후부터는 이 확인 없이 자동으로 진행됩니다.</p>
+          <p style={{ margin: "0 0 6px", color: "#6b5a3f" }}>아래 버튼을 누르면 위 주문의 한진 송장을 실제로 출력하고, 도매꾹에 송장번호를 넣어 발송처리까지 합니다.</p>
           <button type="button" className="softSageButton" style={{ minHeight: 38, padding: "6px 14px", fontSize: 13 }} onClick={approveFirstPrint}>한진 출력·발송처리 시작</button>
         </div>
+      )}
+      {stage === "print" && (
+        <p style={{ margin: "0 0 8px" }}>
+          <a href="hanjinauto:run" style={{ color: "#3f574b", textDecoration: "underline" }}>한진 전용 크롬이 안 열리면 여기를 눌러 주세요</a>
+        </p>
       )}
       {debugText && <p style={{ margin: "0 0 8px", fontSize: 11, color: "#8a5a4b", wordBreak: "break-all" }}>{debugText}</p>}
       {result?.problems && result.problems.length > 0 && (
