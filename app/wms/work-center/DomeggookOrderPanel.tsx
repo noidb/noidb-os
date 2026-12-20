@@ -232,7 +232,7 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
   const color = status === "error" ? "#a33" : "#3f574b";
   const orders = saved?.orders || [];
   const pickedCount = orders.filter(order => checked[order.orderNo]).length;
-  const small = { minHeight: 34, padding: "4px 12px", fontSize: 13 } as const;
+  const small = { height: 36, minHeight: 36, padding: "0 14px", fontSize: 13, fontWeight: 800, lineHeight: 1, whiteSpace: "nowrap", boxSizing: "border-box" } as const;
   return (
     <div style={{ fontSize: 13 }}>
       {text && <p role={status === "error" ? "alert" : "status"} style={{ margin: "0 0 8px", fontWeight: 700, color }}>{status === "working" ? "진행 중 · " : status === "done" ? "완료 · " : status === "error" ? "실패 · " : ""}{text}</p>}
