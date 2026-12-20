@@ -254,12 +254,12 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
             <button type="button" className="softPinkButton" style={{ ...small, marginLeft: "auto" }} disabled={busy || !pickedCount} onClick={() => void startShip()}>체크한 주문 발송처리</button>
           </div>
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead><tr>{["", "주문번호", "받는분", "품목", "수량"].map(h => <th key={h} style={{ textAlign: "left", borderBottom: "1px solid #e5dace", padding: "3px 4px", whiteSpace: "nowrap" }}>{h}</th>)}</tr></thead>
+            <thead><tr>{["", "주문번호", "받는분", "품목", "수량", " "].map((h, index) => <th key={index} style={{ textAlign: "left", borderBottom: "1px solid #e5dace", padding: "4px 14px 4px 4px", whiteSpace: "nowrap", width: index === 5 ? "100%" : undefined }}>{h}</th>)}</tr></thead>
             <tbody>{orders.map(order => (
               <tr key={order.orderNo}>
                 <td style={{ padding: "3px 4px", verticalAlign: "top" }}><input type="checkbox" disabled={busy} checked={!!checked[order.orderNo]} onChange={event => persistChecks({ ...checked, [order.orderNo]: event.target.checked })} /></td>
-                <td style={{ padding: "3px 4px", whiteSpace: "nowrap", verticalAlign: "top" }}>{order.orderNo}</td><td style={{ padding: "3px 4px", whiteSpace: "nowrap", verticalAlign: "top" }}>{order.receiver}</td>
-                <td style={{ padding: "3px 4px", width: "100%", wordBreak: "keep-all", overflowWrap: "anywhere", verticalAlign: "top" }}>{order.itemName}</td><td style={{ padding: "3px 4px", whiteSpace: "nowrap", verticalAlign: "top" }}>{order.totalQuantity}</td>
+                <td style={{ padding: "5px 18px 5px 4px", whiteSpace: "nowrap", verticalAlign: "top" }}>{order.orderNo}</td><td style={{ padding: "5px 18px 5px 4px", whiteSpace: "nowrap", verticalAlign: "top", minWidth: "5.5em" }}>{order.receiver}</td>
+                <td style={{ padding: "5px 18px 5px 4px", wordBreak: "keep-all", overflowWrap: "anywhere", verticalAlign: "top" }}>{order.itemName}</td><td style={{ padding: "5px 14px 5px 4px", whiteSpace: "nowrap", verticalAlign: "top" }}>{order.totalQuantity}</td><td style={{ width: "100%" }} />
               </tr>
             ))}</tbody>
           </table>
