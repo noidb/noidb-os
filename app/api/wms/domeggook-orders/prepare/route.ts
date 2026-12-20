@@ -20,16 +20,21 @@ const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.s
 export async function POST(request: NextRequest) {
   if (!isSameOriginActionRequest(request)) return NextResponse.json({ ok: false, error: "사이트 화면에서 다시 진행해 주세요." }, { status: 403, headers });
   try {
-    const body = await request.json() as { csvBase64?: unknown; csvText?: unknown; sourceName?: unknown };
+    const body = await request.json() as { csvBase64?: unknown; csvText?: unknown; sourceName?: unknown; previewOnly?: unknown; onlyOrderNos?: unknown };
     const buffer = typeof body.csvBase64 === "string" && body.csvBase64
       ? Buffer.from(body.csvBase64, "base64")
       : typeof body.csvText === "string" ? Buffer.from(body.csvText, "utf8") : null;
     if (!buffer || !buffer.length) throw new Error("도매꾹 주문 파일 내용이 비어 있습니다.");
     if (buffer.length > 5 * 1024 * 1024) throw new Error("도매꾹 주문 파일이 너무 큽니다.");
     const lines = parseDomeggookOrderCsv(decodeDomeggookCsv(buffer));
-    const orders = groupDomeggookOrders(lines);
+    const previewOnly = body.previewOnly === true;
+    const only = Array.isArray(body.onlyOrderNos) ? new Set(body.onlyOrderNos.map(value => String(value))) : null;
+    const orders = groupDomeggookOrders(lines).filter(order => !only || only.has(String(order.orderNo)));
     if (!orders.length) return NextResponse.json({ ok: true, orderCount: 0, orders: [], problems: [], message: "처리할 도매꾹 주문이 없습니다." }, { headers });
     const problems = checkDomeggookOrders(orders);
+    const summary = orders.map(order => ({ orderNo: order.orderNo, receiver: order.receiver, itemName: order.itemName, totalQuantity: order.totalQuantity }));
+    // 주문 확인(미리보기)은 목록만 돌려주고 파일은 만들지 않는다. 한진 업로드 파일은 '발송처리'를 누를 때 체크한 주문만으로 만든다.
+    if (previewOnly) return NextResponse.json({ ok: true, orderCount: orders.length, lineCount: lines.length, orders: summary, problems }, { headers });
     const stamp = new Date(Date.now() + 9 * 3600_000).toISOString().replace(/[-:T]/g, "").slice(0, 12);
     const xlsx = await buildHanjinUploadXlsx(orders);
     const saveName = `한진택배_업로드_도매꾹_${stamp}_${orders.length}건.xlsx`;

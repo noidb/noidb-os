@@ -3,73 +3,66 @@
 import { useEffect, useRef, useState } from "react";
 
 /**
- * 2026-12-19 7번 '도매꾹 발주서 처리'. 확장(1.8.0+)이 도매꾹에서 주문 엑셀을 받아 오면 서버가 한진 업로드 파일을 만든다.
- * 흐름: 주문 받기 → 한진 업로드 파일 생성·드라이브 저장 → 한진 송장 자동 출력(PC 도우미, hanjinauto:run) → 한진 결과(송장번호)를 드라이브에서 읽기 → 송장 파일 생성 → 확장이 도매꾹에 송장 입력·발송처리.
- * 처음 한 번만 '한진 출력 시작'을 직접 누르고(실제 출력이라 확인), 그 뒤로는 자동으로 이어진다.
+ * 7번 '도매꾹 발주서 처리'. 두 버튼으로 나뉜다.
+ * ① 주문 확인: 확장이 도매꾹에서 주문 엑셀을 받아 오면 서버가 읽어 목록만 보여 준다(파일 안 만듦). 목록은 이 PC 브라우저에 기억한다.
+ * ② 발송처리: 체크한 주문만 한진 업로드 파일로 만들고 → 한진 송장 자동 출력(hanjinauto:run) → 송장번호를 드라이브에서 읽기 → 송장 파일 생성 → 확장이 도매꾹에 송장 입력·발송처리.
  */
+type OrderRow = { orderNo: string; receiver: string; itemName: string; totalQuantity: number };
 type Prepared = {
   ok: boolean; error?: string; orderCount?: number; lineCount?: number; message?: string;
-  orders?: Array<{ orderNo: string; receiver: string; itemName: string; totalQuantity: number }>;
-  problems?: string[]; fileName?: string; driveSaved?: boolean; driveFileName?: string; driveWarning?: string;
+  orders?: OrderRow[]; problems?: string[]; fileName?: string; driveSaved?: boolean; driveFileName?: string; driveWarning?: string;
 };
+type SavedList = { savedAt: string; csvBase64: string; orders: OrderRow[]; problems: string[]; unchecked: string[] };
+const STORE_KEY = "noidbDomeList";
 
-export default function DomeggookOrderPanel({ onDone }: { onDone?: () => void }) {
-  const [status, setStatus] = useState<"working" | "done" | "error">("working");
-  const [text, setText] = useState("도매꾹에 주문 엑셀을 요청합니다…");
-  const [result, setResult] = useState<Prepared | null>(null);
-  const [stage, setStage] = useState<"order" | "confirm" | "print" | "ship" | "end">("order");
+function loadSaved(): SavedList | null {
+  try { const raw = window.localStorage.getItem(STORE_KEY); return raw ? JSON.parse(raw) as SavedList : null; } catch { return null; }
+}
+
+export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: () => void; autoCheck?: boolean }) {
+  const [status, setStatus] = useState<"idle" | "working" | "done" | "error">("idle");
+  const [text, setText] = useState("");
+  const [saved, setSaved] = useState<SavedList | null>(null);
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [stage, setStage] = useState<"list" | "check" | "print" | "ship" | "end">("list");
   const [debugText, setDebugText] = useState("");
-  const ordersRef = useRef<string[]>([]);
-  const startPrintRef = useRef<() => void>(() => undefined);
+  const wantedRef = useRef<string[]>([]);
   const requestRef = useRef("");
   const ackRef = useRef(false);
+  const savedRef = useRef<SavedList | null>(null);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
+  const checkedRef = useRef<Record<string, boolean>>({});
+  checkedRef.current = checked;
 
-  useEffect(() => {
+  const applySaved = (value: SavedList | null) => {
+    savedRef.current = value;
+    setSaved(value);
+    const map: Record<string, boolean> = {};
+    (value?.orders || []).forEach(order => { map[order.orderNo] = !(value?.unchecked || []).includes(order.orderNo); });
+    setChecked(map);
+  };
+  const persistChecks = (map: Record<string, boolean>) => {
+    setChecked(map);
+    const current = savedRef.current;
+    if (!current) return;
+    const next = { ...current, unchecked: current.orders.filter(order => !map[order.orderNo]).map(order => order.orderNo) };
+    savedRef.current = next;
+    try { window.localStorage.setItem(STORE_KEY, JSON.stringify(next)); } catch { /* 무시 */ }
+  };
+
+  const startCheck = () => {
+    setStage("check"); setStatus("working"); setDebugText("");
+    setText("도매꾹에 주문 엑셀을 요청합니다…");
     const requestId = `dome_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     requestRef.current = requestId;
-    const onMessage = (event: MessageEvent) => {
-      if (event.source !== window || event.origin !== window.location.origin) return;
-      const m = event.data as { type?: string; requestId?: string; accepted?: boolean; error?: string; step?: string; status?: string; text?: string; result?: { csvBase64?: string; fileName?: string } };
-      if (!m || m.requestId !== requestRef.current) return;
-      if (m.type === "NOIDB_DOME_ACK") {
-        ackRef.current = true;
-        try { window.sessionStorage.removeItem("noidbDomeRetry"); } catch { /* 무시 */ }
-        if (!m.accepted) { setStatus("error"); setText(m.error || "확장이 시작하지 못했습니다."); }
-        return;
-      }
-      if (m.type !== "NOIDB_DOME_STATUS") return;
-      ackRef.current = true;
-      if (m.status === "working") { setText(m.text || ""); return; }
-      if (m.status === "error") { setStatus("error"); setText(m.text || "실패했습니다."); setStage("end"); return; }
-      if (m.status === "done" && m.step === "ship") { setStatus("done"); setText(m.text || "발송처리까지 마쳤습니다."); setStage("end"); doneRef.current?.(); return; }
-      if (m.status === "done" && m.result?.csvBase64) {
-        setText("주문을 읽고 한진 업로드 파일을 만드는 중…");
-        void fetch("/api/wms/domeggook-orders/prepare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ csvBase64: m.result.csvBase64, sourceName: m.result.fileName }) })
-          .then(async response => {
-            const data = await response.json().catch(() => ({})) as Prepared;
-            if (!response.ok || !data.ok) throw new Error(data.error || "주문을 처리하지 못했습니다.");
-            setResult(data);
-            setStatus("done");
-            setText(data.orderCount ? `주문 ${data.orderCount}건 확인 · 한진 업로드 파일 만듦` : (data.message || "처리할 주문이 없습니다."));
-            if (!data.orderCount) { setStage("end"); doneRef.current?.(); return; }
-            if (data.problems && data.problems.length) { setStage("end"); setStatus("error"); setText("주문에 확인할 문제가 있어 한진 출력은 멈췄습니다. 위 내용을 확인해 주세요."); return; }
-            ordersRef.current = (data.orders || []).map(order => order.orderNo);
-            // 크롬은 사용자가 직접 누르지 않은 hanjinauto: 링크 열기를 조용히 막으므로, 항상 버튼을 한 번 누르게 한다.
-            setStage("confirm");
-          })
-          .catch(error => { setStatus("error"); setText(error instanceof Error ? error.message : "주문을 처리하지 못했습니다."); });
-      }
-    };
-    window.addEventListener("message", onMessage);
+    ackRef.current = false;
     window.postMessage({ type: "NOIDB_DOME_RUN", requestId, step: "download" }, window.location.origin);
-    const timer = window.setTimeout(() => {
+    window.setTimeout(() => {
       if (ackRef.current) return;
-      // 응답이 없으면 기존 연결(NOIDB_DAILY_PING)으로 확장 버전을 물어 원인을 구분하고, 진단 내용을 자동 오류 기록으로 남긴다.
-      let pong: { version?: string; ok?: boolean } | null = null;
+      let pong: { version?: string } | null = null;
       const onPong = (event: MessageEvent) => {
-        if (event.source === window && event.origin === window.location.origin && (event.data as { type?: string })?.type === "NOIDB_DAILY_PONG") pong = event.data as { version?: string; ok?: boolean };
+        if (event.source === window && event.origin === window.location.origin && (event.data as { type?: string })?.type === "NOIDB_DAILY_PONG") pong = event.data as { version?: string };
       };
       window.addEventListener("message", onPong);
       window.postMessage({ type: "NOIDB_DAILY_PING" }, window.location.origin);
@@ -80,22 +73,18 @@ export default function DomeggookOrderPanel({ onDone }: { onDone?: () => void })
         const message = version
           ? `크롬 확장이 아직 옛 버전(${version})입니다. 1~2분 뒤 이 페이지를 Ctrl+F5로 새로고침하고 다시 눌러 주세요.`
           : "크롬 확장 'NOID-B 서플라이허브 연결'이 이 화면과 연결되어 있지 않습니다. 이 페이지를 Ctrl+F5로 새로고침한 뒤 다시 눌러 주세요.";
-        // 확장이 방금 새 버전으로 바뀌어 이 화면의 연결이 끊긴 경우가 대부분이다. 사용자가 새로고침하지 않아도 한 번 자동으로 다시 불러와 이어서 시작한다.
         try {
           if (!window.sessionStorage.getItem("noidbDomeRetry")) { window.sessionStorage.setItem("noidbDomeRetry", "1"); setText("확장 연결을 새로 맺는 중…"); window.location.reload(); return; }
         } catch { /* 저장소 없으면 안내만 */ }
-        setStatus("error");
-        setText(message);
+        setStatus("error"); setStage("list"); setText(message);
         void Promise.reject(new Error(`도매꾹 확장 진단: DOME 응답 없음, DAILY 응답 ${pong ? "있음(" + JSON.stringify(pong).slice(0, 120) + ")" : "전혀 없음"}`));
       }, 2500);
     }, 8000);
-    return () => { window.removeEventListener("message", onMessage); window.clearTimeout(timer); };
-  }, []);
+  };
 
   // 한진 PC 도우미를 열고(출력), 드라이브에 남는 송장번호 결과를 기다렸다가 도매꾹 발송처리까지 이어간다.
-  startPrintRef.current = () => {
-    setStage("print");
-    setStatus("working");
+  const startPrint = () => {
+    setStage("print"); setStatus("working");
     setText("한진 송장을 출력하는 중입니다. 한진 전용 크롬 창이 열리면 그대로 두세요(최대 15분 기다림)…");
     const since = new Date().toISOString();
     const link = document.createElement("a");
@@ -109,7 +98,7 @@ export default function DomeggookOrderPanel({ onDone }: { onDone?: () => void })
         .then((data: { ok?: boolean; pending?: boolean; error?: string; printOk?: boolean; note?: string; trackings?: Array<{ orderNo: string; trackingNo: string }>; debug?: unknown }) => {
           if (!data.ok || data.pending) return;
           window.clearInterval(timer);
-          const wanted = ordersRef.current;
+          const wanted = wantedRef.current;
           const got = (data.trackings || []).filter(item => wanted.includes(String(item.orderNo)));
           if (!data.printOk || got.length < wanted.length) {
             setStatus("error"); setStage("end");
@@ -134,42 +123,110 @@ export default function DomeggookOrderPanel({ onDone }: { onDone?: () => void })
         .catch(error => { window.clearInterval(timer); setStatus("error"); setStage("end"); setText(error instanceof Error ? error.message : "송장 처리에 실패했습니다."); });
     }, 6000);
   };
-  const approveFirstPrint = () => {
-    try { window.localStorage.setItem("noidbDomeAutoPrintOk", "1"); } catch { /* 무시 */ }
-    startPrintRef.current();
+
+  // ② 발송처리 버튼: 체크한 주문만 한진 업로드 파일로 만든 뒤 한진 출력을 연다.
+  const startShip = async () => {
+    const current = savedRef.current;
+    if (!current) return;
+    const picked = current.orders.filter(order => checkedRef.current[order.orderNo]).map(order => order.orderNo);
+    if (!picked.length) { setStatus("error"); setText("체크한 주문이 없습니다."); return; }
+    setStatus("working"); setStage("check"); setText("체크한 주문으로 한진 업로드 파일을 만드는 중…"); setDebugText("");
+    try {
+      const response = await fetch("/api/wms/domeggook-orders/prepare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ csvBase64: current.csvBase64, sourceName: `도매꾹주문_${current.savedAt.slice(0, 10)}.csv`, onlyOrderNos: picked }) });
+      const data = await response.json().catch(() => ({})) as Prepared;
+      if (!response.ok || !data.ok) throw new Error(data.error || "주문을 처리하지 못했습니다.");
+      if (data.problems && data.problems.length) { setStage("list"); setStatus("error"); setText(`체크한 주문에 확인할 문제가 있어 멈췄습니다: ${data.problems.join(" / ")}`); return; }
+      if (!data.driveSaved) { setStage("list"); setStatus("error"); setText(`드라이브에 한진 업로드 파일을 저장하지 못했습니다. ${data.driveWarning || ""}`); return; }
+      wantedRef.current = picked;
+      startPrint();
+    } catch (error) { setStage("list"); setStatus("error"); setText(error instanceof Error ? error.message : "주문을 처리하지 못했습니다."); }
   };
 
+  useEffect(() => {
+    applySaved(loadSaved());
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const m = event.data as { type?: string; requestId?: string; accepted?: boolean; error?: string; step?: string; status?: string; text?: string; result?: { csvBase64?: string; fileName?: string } };
+      if (!m || m.requestId !== requestRef.current) return;
+      if (m.type === "NOIDB_DOME_ACK") {
+        ackRef.current = true;
+        try { window.sessionStorage.removeItem("noidbDomeRetry"); } catch { /* 무시 */ }
+        if (!m.accepted) { setStatus("error"); setStage("list"); setText(m.error || "확장이 시작하지 못했습니다."); }
+        return;
+      }
+      if (m.type !== "NOIDB_DOME_STATUS") return;
+      ackRef.current = true;
+      if (m.status === "working") { setText(m.text || ""); return; }
+      if (m.status === "error") { setStatus("error"); setText(m.text || "실패했습니다."); setStage("end"); return; }
+      if (m.status === "done" && m.step === "ship") {
+        setStatus("done"); setText(m.text || "발송처리까지 마쳤습니다."); setStage("end");
+        try { window.localStorage.removeItem(STORE_KEY); } catch { /* 무시 */ }
+        applySaved(null);
+        doneRef.current?.();
+        return;
+      }
+      if (m.status === "done" && m.result?.csvBase64) {
+        const csvBase64 = m.result.csvBase64;
+        setText("주문을 읽는 중…");
+        void fetch("/api/wms/domeggook-orders/prepare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ csvBase64, previewOnly: true }) })
+          .then(async response => {
+            const data = await response.json().catch(() => ({})) as Prepared;
+            if (!response.ok || !data.ok) throw new Error(data.error || "주문을 처리하지 못했습니다.");
+            const previous = savedRef.current?.unchecked || [];
+            const next: SavedList = { savedAt: new Date().toISOString(), csvBase64, orders: data.orders || [], problems: data.problems || [], unchecked: previous.filter(no => (data.orders || []).some(order => order.orderNo === no)) };
+            try { window.localStorage.setItem(STORE_KEY, JSON.stringify(next)); } catch { /* 무시 */ }
+            applySaved(next);
+            setStage("list"); setStatus("done");
+            setText(data.orderCount ? `주문 ${data.orderCount}건을 가져왔습니다. 발송할 주문만 체크하고 '발송처리'를 누르세요.` : "처리할 주문이 없습니다.");
+          })
+          .catch(error => { setStatus("error"); setStage("list"); setText(error instanceof Error ? error.message : "주문을 처리하지 못했습니다."); });
+      }
+    };
+    window.addEventListener("message", onMessage);
+    if (autoCheck) startCheck();
+    return () => window.removeEventListener("message", onMessage);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const busy = stage !== "list" && stage !== "end";
   const color = status === "error" ? "#a33" : "#3f574b";
+  const orders = saved?.orders || [];
+  const pickedCount = orders.filter(order => checked[order.orderNo]).length;
+  const small = { minHeight: 34, padding: "4px 12px", fontSize: 13 } as const;
   return (
     <div style={{ fontSize: 13 }}>
-      <p role={status === "error" ? "alert" : "status"} style={{ margin: "0 0 8px", fontWeight: 700, color }}>{status === "working" ? "진행 중 · " : status === "done" ? "완료 · " : "실패 · "}{text}</p>
-      {stage === "confirm" && (
-        <div style={{ margin: "0 0 8px" }}>
-          <p style={{ margin: "0 0 6px", color: "#6b5a3f" }}>아래 버튼을 누르면 위 주문의 한진 송장을 실제로 출력하고, 도매꾹에 송장번호를 넣어 발송처리까지 합니다.</p>
-          <button type="button" className="softSageButton" style={{ minHeight: 38, padding: "6px 14px", fontSize: 13 }} onClick={approveFirstPrint}>한진 출력·발송처리 시작</button>
-        </div>
-      )}
+      {text && <p role={status === "error" ? "alert" : "status"} style={{ margin: "0 0 8px", fontWeight: 700, color }}>{status === "working" ? "진행 중 · " : status === "done" ? "완료 · " : status === "error" ? "실패 · " : ""}{text}</p>}
       {stage === "print" && (
         <p style={{ margin: "0 0 8px" }}>
           <a href="hanjinauto:run" style={{ color: "#3f574b", textDecoration: "underline" }}>한진 전용 크롬이 안 열리면 여기를 눌러 주세요</a>
         </p>
       )}
       {debugText && <p style={{ margin: "0 0 8px", fontSize: 11, color: "#8a5a4b", wordBreak: "break-all" }}>{debugText}</p>}
-      {result?.problems && result.problems.length > 0 && (
-        <ul style={{ margin: "0 0 8px", paddingLeft: 18, color: "#a33" }}>{result.problems.map(item => <li key={item}>{item}</li>)}</ul>
+      {saved?.problems && saved.problems.length > 0 && (
+        <ul style={{ margin: "0 0 8px", paddingLeft: 18, color: "#a33" }}>{saved.problems.map(item => <li key={item}>{item}</li>)}</ul>
       )}
-      {result?.orders && result.orders.length > 0 && (
-        <table style={{ width: "100%", borderCollapse: "collapse" }}>
-          <thead><tr>{["주문번호", "받는분", "품목", "수량"].map(h => <th key={h} style={{ textAlign: "left", borderBottom: "1px solid #e5dace", padding: "3px 6px" }}>{h}</th>)}</tr></thead>
-          <tbody>{result.orders.map(order => (
-            <tr key={order.orderNo}>
-              <td style={{ padding: "3px 6px" }}>{order.orderNo}</td><td style={{ padding: "3px 6px" }}>{order.receiver}</td>
-              <td style={{ padding: "3px 6px" }}>{order.itemName}</td><td style={{ padding: "3px 6px" }}>{order.totalQuantity}</td>
-            </tr>
-          ))}</tbody>
-        </table>
+      {orders.length > 0 && (
+        <>
+          <div style={{ display: "flex", gap: 8, margin: "0 0 8px", flexWrap: "wrap", alignItems: "center" }}>
+            <button type="button" className="softBeigeButton" style={small} disabled={busy} onClick={() => persistChecks(Object.fromEntries(orders.map(order => [order.orderNo, true])))}>전체 선택</button>
+            <button type="button" className="softBeigeButton" style={small} disabled={busy} onClick={() => persistChecks(Object.fromEntries(orders.map(order => [order.orderNo, false])))}>전체 해제</button>
+            <span style={{ color: "#6b5a3f" }}>{pickedCount}/{orders.length}건 선택</span>
+            <button type="button" className="softPinkButton" style={{ ...small, marginLeft: "auto" }} disabled={busy || !pickedCount} onClick={() => void startShip()}>발송처리</button>
+          </div>
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead><tr>{["", "주문번호", "받는분", "품목", "수량"].map(h => <th key={h} style={{ textAlign: "left", borderBottom: "1px solid #e5dace", padding: "3px 6px" }}>{h}</th>)}</tr></thead>
+            <tbody>{orders.map(order => (
+              <tr key={order.orderNo}>
+                <td style={{ padding: "3px 6px" }}><input type="checkbox" disabled={busy} checked={!!checked[order.orderNo]} onChange={event => persistChecks({ ...checked, [order.orderNo]: event.target.checked })} /></td>
+                <td style={{ padding: "3px 6px" }}>{order.orderNo}</td><td style={{ padding: "3px 6px" }}>{order.receiver}</td>
+                <td style={{ padding: "3px 6px" }}>{order.itemName}</td><td style={{ padding: "3px 6px" }}>{order.totalQuantity}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          <p style={{ margin: "6px 0 0", color: "#6b5a3f", fontSize: 12 }}>가져온 시각 {new Date(saved?.savedAt || Date.now()).toLocaleString("ko-KR")} · 위 '주문 확인'을 누를 때만 도매꾹에서 새로 가져옵니다.</p>
+        </>
       )}
-      {result?.fileName && <p style={{ margin: "8px 0 0", color: "#6b5a3f" }}>{result.driveSaved ? `드라이브 쿠팡외발주관리\\도매꾹에 저장: ${result.driveFileName || result.fileName}` : `드라이브 저장은 못 했습니다. ${result.driveWarning || ""}`}</p>}
+      {orders.length === 0 && !text && <p style={{ margin: 0, color: "#6b5a3f" }}>위 '주문 확인'을 누르면 도매꾹 주문을 가져옵니다.</p>}
     </div>
   );
 }

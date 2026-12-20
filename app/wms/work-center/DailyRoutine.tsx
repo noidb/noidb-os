@@ -206,11 +206,12 @@ export default function DailyRoutine() {
   // 7번이 확장 연결을 새로 맺으려고 화면을 다시 불렀다면, 다시 불린 뒤 자동으로 7번을 이어서 시작한다.
   useEffect(() => {
     try {
-      if (window.sessionStorage.getItem("noidbDomeRetry") === "1") { setRunKey(value => value + 1); setOpen("domeggook-order"); }
+      if (window.sessionStorage.getItem("noidbDomeRetry") === "1") { setDomeKey(value => value + 1); setOpen("domeggook-order"); }
     } catch { /* 무시 */ }
   }, []);
   // '새로고침'·'정리행 미리보기'를 다시 누르면 같은 칸을 처음부터 다시 실행한다(부품을 새로 그림).
   const [runKey, setRunKey] = useState(0);
+  const [domeKey, setDomeKey] = useState(0);
   const items: Array<{ id: RoutineId; title: string; summary: string; label: string; rerun?: boolean; shortcut?: string; siteLink?: string; body?: ReactNode; onDo?: () => void; busy?: boolean; extra?: string }> = [
     {
       id: "supply-status", title: "상품공급상태 최신파일 반영",
@@ -256,9 +257,9 @@ export default function DailyRoutine() {
     {
       // 2026-12-19 사용자 요청: 도매꾹 주문이 들어오면 누르는 7번. 도매꾹에서 주문 엑셀을 받아 한진 업로드 파일까지 만든다(한진 출력·송장 입력·발송처리는 이어서 추가).
       id: "domeggook-order", title: "도매꾹 발주서 처리",
-      summary: "도매꾹에 주문이 들어오면 누르세요. 주문 엑셀을 받아 한진 업로드 파일을 만듭니다.",
-      label: "처리 시작", rerun: true,
-      body: <DomeggookOrderPanel key={runKey} onDone={() => mark("domeggook-order")} />,
+      summary: "'주문 확인'으로 도매꾹 주문을 가져온 뒤, 발송할 주문만 체크하고 '발송처리'를 누르세요.",
+      label: "주문 확인", onDo: () => { setDomeKey(value => value + 1); setOpen("domeggook-order"); },
+      body: <DomeggookOrderPanel key={domeKey} autoCheck={domeKey > 0} onDone={() => mark("domeggook-order")} />,
     },
   ];
 
