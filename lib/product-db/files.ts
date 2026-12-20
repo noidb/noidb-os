@@ -40,11 +40,12 @@ export function buildSkuThumbFilenames(
   model: string,
   category: string,
   option: string,
-  sizesCsv: string
+  sizesCsv: string,
+  excludedOptions?: string[]
 ) {
   return buildSkuRows({
     model,
-    product: { category, colors: option, sizes: sizesCsv },
+    product: { category, colors: option, sizes: sizesCsv, excludedOptions },
   }).map(row => row.thumbFile);
 }
 
@@ -52,6 +53,7 @@ export type ImageOnlyInput = {
   category: string;
   model: string;
   sizesCsv: string;
+  excludedOptions?: string[];
   colorsCsv?: string;
   optionThumbs: Record<string, string>;
   /** 모델SKU별 사진이 명시되면 색상별 사진은 사용하지 않습니다. */
@@ -66,7 +68,7 @@ export function collectProductImageFiles(input: ImageOnlyInput): ProductDbFile[]
   const files: ProductDbFile[] = [];
   if (input.skuImages !== undefined) {
     const colors = input.colorsCsv ?? Object.keys(input.optionThumbs || {}).join(",");
-    const skus = colors ? buildSkuRows({ model: input.model, product: { category: input.category, colors, sizes: input.sizesCsv } }).map(row => row.sku) : Object.keys(input.skuImages || {});
+    const skus = colors ? buildSkuRows({ model: input.model, product: { category: input.category, colors, sizes: input.sizesCsv, excludedOptions: input.excludedOptions } }).map(row => row.sku) : Object.keys(input.skuImages || {});
     for (const sku of skus) {
       const dataUrl = input.skuImages?.[sku];
       if (sku.startsWith(input.model) && dataUrl?.startsWith("data:image/")) pushFlat(files, `${sku}.jpg`, dataUrlToBlob(dataUrl));
@@ -75,7 +77,7 @@ export function collectProductImageFiles(input: ImageOnlyInput): ProductDbFile[]
     for (const [option, dataUrl] of Object.entries(input.optionThumbs || {})) {
       if (!dataUrl?.startsWith("data:image/")) continue;
       const blob = dataUrlToBlob(dataUrl);
-      for (const filename of buildSkuThumbFilenames(input.model, input.category, option, input.sizesCsv)) {
+      for (const filename of buildSkuThumbFilenames(input.model, input.category, option, input.sizesCsv, input.excludedOptions)) {
         pushFlat(files, filename, blob);
       }
     }
@@ -337,7 +339,7 @@ export async function collectProductDbFiles(
 
   const options = Object.keys(input.optionThumbs || {});
   if (input.skuImages !== undefined) {
-    const skus = buildSkuRows({ model, product: { category, colors: input.product.colors || "", sizes: input.product.sizes || "" } });
+    const skus = buildSkuRows({ model, product: { category, colors: input.product.colors || "", sizes: input.product.sizes || "", excludedOptions: input.product.excludedOptions as unknown as string[] | undefined } });
     for (const sku of skus) {
       const dataUrl = input.skuImages?.[sku.sku];
       if (!dataUrl?.startsWith("data:image/")) {
@@ -357,7 +359,8 @@ export async function collectProductDbFiles(
         model,
         category,
         option,
-        input.product.sizes || ""
+        input.product.sizes || "",
+        input.product.excludedOptions as unknown as string[] | undefined
       )) {
         pushFlat(files, filename, blob);
         readyFiles.push(filename);

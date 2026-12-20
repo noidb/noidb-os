@@ -129,7 +129,7 @@ export function splitList(value: string) {
 
 export function buildSkuRows(payload: {
   model: string;
-  product: Pick<ExportPayload["product"], "category" | "colors" | "sizes"> & { colorCodes?: Record<string, string> };
+  product: Pick<ExportPayload["product"], "category" | "colors" | "sizes"> & { colorCodes?: Record<string, string>; excludedOptions?: string[] };
 }, options: { allowMissingCode?: boolean } = {}): SkuRow[] {
   const { product, model } = payload;
   // 2026-12-15 코드표에 없는 색상(한글)은 모델SKU·파일명을 만들지 않고 멈춘다. 화면 미리보기만 '??'로 표시한다.
@@ -141,6 +141,8 @@ export function buildSkuRows(payload: {
   // 모든 옵션이 같은 사이즈(예: 16~21cm 하나)면 붙이지 않는다(wb011425SI1621 같은 불필요한 꼬리 방지).
   const useSizeCombo = sizes.length >= 2;
   const sizeCodes = sizeOptionCodes(sizes);
+  // 없는 조합은 SKU 코드·번호는 그대로 두고 행만 뺀다.
+  const excluded = new Set(product.excludedOptions || []);
 
   const rows: SkuRow[] = [];
   for (const color of colors) {
@@ -148,6 +150,7 @@ export function buildSkuRows(payload: {
     if (useSizeCombo && sizes.length) {
       for (let sizeIndex = 0; sizeIndex < sizes.length; sizeIndex++) {
         const size = sizes[sizeIndex];
+        if (excluded.has(`${color}|${size}`)) continue;
         const sku = `${model}${code}${sizeCodes[sizeIndex]}`;
         rows.push({
           color,
@@ -160,6 +163,7 @@ export function buildSkuRows(payload: {
         });
       }
     } else {
+      if (excluded.has(`${color}|${sizes[0] || ""}`)) continue;
       const sku = `${model}${code}`;
       rows.push({
         color,

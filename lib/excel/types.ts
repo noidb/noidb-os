@@ -18,6 +18,8 @@ export type ExportProduct = {
   colorFamilies?: Record<string, string>;
   /** 2026-12-15 코드표에 없는 색상에 사용자가 정한 영문 약자(색상 이름 → 코드). 서버가 모델SKU를 만들 때 쓴다. */
   colorCodes?: Record<string, string>;
+  /** 2026-12-20 실제로 없는 옵션 조합("색상|사이즈"). 칸·모델SKU·시트·견적서·파일에서 뺀다. */
+  excludedOptions?: string[];
 };
 
 export type ExportPayload = {

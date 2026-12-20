@@ -78,6 +78,8 @@ type Product = {
   extraFields?: Record<string, string>;
   /** 색상옵션 → 쿠팡 색상계열(상품마다 고친 값) */
   colorFamilies?: Record<string, string>;
+  /** 2026-12-20 실제로 없는 옵션 조합("색상|사이즈"). 5번 칸·저장에서 뺀다. */
+  excludedOptions?: string[];
 };
 
 type Analysis = {
@@ -1316,7 +1318,7 @@ export default function Home() {
     } catch (error) {
       return { rows: [] as VariantOption[], error: error instanceof Error ? error.message : "색상과 사이즈를 확인해주세요.", missingCodes, codeError };
     }
-  }, [product.category, product.colors, product.sizes, userColorCodes]);
+  }, [product.category, product.colors, product.sizes, product.excludedOptions, userColorCodes]);
   const variants = variantOptions.rows;
   // 판매중지가 아닌 기존 모델은 일괄 저장 대신 '새 컬러만 추가'로 저장한다(batchSave 참고).
   const colorAddReady = batchMode === "actual" && modelDuplicate && !modelReregisterable && modelExistingSkus.length > 0;
@@ -4215,6 +4217,7 @@ export default function Home() {
         category: product.category,
         model,
         sizesCsv: product.sizes,
+        excludedOptions: product.excludedOptions,
         colorsCsv: product.colors,
         optionThumbs: {},
         skuImages: normalizedThumbs,
@@ -4959,8 +4962,23 @@ export default function Home() {
                   ? () => pushDetail(variant.label ? `${variant.label} 썸네일` : "썸네일", slotThumbs[variant.key]!.dataUrl)
                   : undefined
               }
+              removeLabel="이 조합 없음"
+              onRemoveSlot={!singleThumbMode && !slotThumbs[variant.key]?.dataUrl && variants.length > 1
+                ? () => setProduct(prev => ({ ...prev, excludedOptions: [...new Set([...(prev.excludedOptions || []), `${variant.color}|${variant.size}`])] }))
+                : undefined}
             />
           ))}
+          {(product.excludedOptions || []).length > 0 && (
+            <div className="slotHintShort" style={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <strong>없는 조합(저장에서 제외됨):</strong>
+              {(product.excludedOptions || []).map(item => (
+                <button key={item} type="button" className="softBeigeButton"
+                  onClick={() => setProduct(prev => ({ ...prev, excludedOptions: (prev.excludedOptions || []).filter(value => value !== item) }))}>
+                  {item.replace("|", " ")} 되돌리기
+                </button>
+              ))}
+            </div>
+          )}
 
           <ImageSlot
             slotKey="detail"
@@ -6231,6 +6249,7 @@ function ImageSlot({
   onReturnToPool,
   onSlotSwap,
   onRemoveSlot,
+  removeLabel,
   onCopy,
   aiEdit,
   coverSquare = false,
@@ -6251,6 +6270,7 @@ function ImageSlot({
   onReturnToPool?: (slot: SlotImage) => void;
   onSlotSwap?: (sourceKey: string, targetKey: string) => void;
   onRemoveSlot?: () => void;
+  removeLabel?: string;
   /** 이 칸의 사진을 다음 빈 칸에 복사한다(복사 버튼). */
   onCopy?: () => void;
   /** 2026-11-17 AI 선택 체크와 [AI 편집] 버튼. 편집 결과는 이 칸으로 돌아온다. */
@@ -6398,7 +6418,7 @@ function ImageSlot({
         {value && domeThumb && <button type="button" className={(domeThumb.selected ? "softSageButton" : "softBeigeButton") + " slotDomeThumb"} onClick={domeThumb.onToggle} title="도매꾹 썸네일로 쓸 사진을 한 장 지정합니다. 다시 누르면 해제됩니다. 도매꾹용 저장 때 모델명_썸네일.jpg로 저장됩니다.">{domeThumb.selected ? "✓ 도매꾹썸네일" : "도매꾹썸네일"}</button>}
         {value && onCopy && <button type="button" onClick={onCopy} title="같은 사진을 다음 빈 칸에 복사합니다. 복사본은 확대·위치를 따로 조절할 수 있습니다. (칸 위에서 Ctrl+C → 다른 칸 위에서 Ctrl+V도 됩니다)">복사</button>}
         {value && <button type="button" className="removeButton" onClick={() => { pendingFileRevision.current += 1; onReturnToPool?.(value); onChange(null); }} title="칸에서 빼서 위쪽 이미지 목록으로 되돌립니다.">삭제</button>}
-        {onRemoveSlot && <button type="button" className="removeButton" onClick={onRemoveSlot}>칸 삭제</button>}
+        {onRemoveSlot && <button type="button" className="removeButton" onClick={onRemoveSlot}>{removeLabel || "칸 삭제"}</button>}
       </div>
     </div>
   );
