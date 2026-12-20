@@ -122,18 +122,18 @@ function isEarProduct(category: unknown) {
  * 2026-12-11 편집 결과 점검(저렴한 모델, 사진 1장당 편집의 약 1%): 워터마크가 남았는지, 상품 모양이 원본과 달라졌는지 본다.
  * 읽기에 실패하면 빈 목록(경고 없음)이라 편집 자체에는 영향이 없다.
  */
-type EditCheck = { watermark: boolean; changed: boolean; pose: boolean; gender?: boolean; tattoo?: boolean };
+type EditCheck = { watermark: boolean; changed: boolean; pose: boolean; gender?: boolean; tattoo?: boolean; bg?: boolean };
 
-async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey: string, wear = false, expectedColor = "", target = "product", colorRefUrl = ""): Promise<EditCheck> {
+async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey: string, wear = false, expectedColor = "", target = "product", colorRefUrl = "", bgRef = false): Promise<EditCheck> {
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "gpt-4.1-mini",
-        max_output_tokens: 90,
+        max_output_tokens: 110,
         input: [{ role: "user", content: [
-          { type: "input_text", text: `Image 1 is the ORIGINAL product photo and image 2 is its AI-edited version. Answer exactly ${wear ? "five" : "three"} lines. Line 1: WATERMARK: yes if image 2 still shows any visible trace of an overlaid watermark, including very faint, low-contrast, semi-transparent ghost letters or shapes (for example a large faint 'NOID-B', 'O-B', 'N' or 'D' across the middle of the product or fabric), lighter or darker letter-shaped patches, shop name or logo text that is not physically part of the product. Look carefully at the center of the product and at plain fabric areas. Otherwise WATERMARK: no. ${expectedColor ? `Line 2: only the ${target} in image 2 was intentionally recolored to ${expectedColor}. PRODUCT: changed if its shape, edge line, size, texture, pattern or design clearly differs from image 1, or if its main color is NOT ${expectedColor} (for example far too dark or nearly black), or if any OTHER worn item that is not the ${target} (such as a hat, scarf or bag) changed color; otherwise PRODUCT: same. ` : `Line 2: PRODUCT: changed if the product itself (hat, jewelry or other item for sale) differs in shape, brim or edge line, size, the number of pearls, stones or pieces, the diameter of any pearl or stone or the size ratio between parts, the length of any post, bar, chain or drop, the spacing or angle between parts, color (for example orange turned beige or brown, or a clearly paler or different hue), pattern or design between image 1 and image 2, otherwise PRODUCT: same. `}Ignore differences in the model's face, hair, clothing and background.${wear ? " Line 3: POSE: changed if the person in image 2 clearly differs from image 1 in head orientation (for example frontal turned to a side, or side turned to frontal), gaze direction (looking at the camera versus looking away), camera distance or zoom, or where the photo crops the head and body (for example the top of the head is cut off in image 1 but fully visible in image 2, or image 1 is a full-body photo showing the body down to the knees, hem or feet but image 2 shows only the upper body cut at the waist or chest), or image 2 shows the eyes, nose or whole face or head of the person while image 1 does not show them (for example image 1 is a close-up of hands, a wrist or the chest cut below the mouth, but image 2 zooms out to show the face), or the hands and product are clearly smaller in the frame of image 2 than in image 1, otherwise POSE: same. Ignore face identity, hair color, clothing and background. Line 4: GENDER: changed if the person in image 2 is clearly a different gender than in image 1 (a man turned into a woman or a woman into a man), otherwise GENDER: same. Line 5: TATTOO: yes if any tattoo (ink drawing, lettering or pattern on the skin) is visible on the person's skin in image 2, otherwise TATTOO: no." : " Line 3: POSE: changed if image 2 shows the product at a clearly different zoom or crop than image 1: for example image 1 is a close-up or detail shot showing only part of the product (texture, a held edge) and image 2 shows the whole product, or parts of the product that were outside the frame in image 1 are now visible; otherwise POSE: same. Ignore background, props, lighting changes and other items beside the product that were erased and filled with background."}` },
+          { type: "input_text", text: `Image 1 is the ORIGINAL product photo and image 2 is its AI-edited version. Answer exactly ${wear ? "five" : "three"} lines. Line 1: WATERMARK: yes if image 2 still shows any visible trace of an overlaid watermark, including very faint, low-contrast, semi-transparent ghost letters or shapes (for example a large faint 'NOID-B', 'O-B', 'N' or 'D' across the middle of the product or fabric), lighter or darker letter-shaped patches, shop name or logo text that is not physically part of the product. Look carefully at the center of the product and at plain fabric areas. Otherwise WATERMARK: no. ${expectedColor ? `Line 2: only the ${target} in image 2 was intentionally recolored to ${expectedColor}. PRODUCT: changed if its shape, edge line, size, texture, pattern or design clearly differs from image 1, or if its main color is NOT ${expectedColor} (for example far too dark or nearly black), or if any OTHER worn item that is not the ${target} (such as a hat, scarf or bag) changed color; otherwise PRODUCT: same. ` : `Line 2: PRODUCT: changed if the product itself (hat, jewelry or other item for sale) differs in shape, brim or edge line, size, the number of pearls, stones or pieces, the diameter of any pearl or stone or the size ratio between parts, the length of any post, bar, chain or drop, the spacing or angle between parts, color (for example orange turned beige or brown, or a clearly paler or different hue), pattern or design between image 1 and image 2, otherwise PRODUCT: same. `}Ignore differences in the model's face, hair, clothing and background.${wear ? " Line 3: POSE: changed if the person in image 2 clearly differs from image 1 in head orientation (for example frontal turned to a side, or side turned to frontal), gaze direction (looking at the camera versus looking away), camera distance or zoom, or where the photo crops the head and body (for example the top of the head is cut off in image 1 but fully visible in image 2, or image 1 is a full-body photo showing the body down to the knees, hem or feet but image 2 shows only the upper body cut at the waist or chest), or image 2 shows the eyes, nose or whole face or head of the person while image 1 does not show them (for example image 1 is a close-up of hands, a wrist or the chest cut below the mouth, but image 2 zooms out to show the face), or the hands and product are clearly smaller in the frame of image 2 than in image 1, otherwise POSE: same. Ignore face identity, hair color, clothing and background. Line 4: GENDER: changed if the person in image 2 is clearly a different gender than in image 1 (a man turned into a woman or a woman into a man), otherwise GENDER: same. Line 5: TATTOO: yes if any tattoo (ink drawing, lettering or pattern on the skin) is visible on the person's skin in image 2, otherwise TATTOO: no." : " Line 3: POSE: changed if image 2 shows the product at a clearly different zoom or crop than image 1: for example image 1 is a close-up or detail shot showing only part of the product (texture, a held edge) and image 2 shows the whole product, or parts of the product that were outside the frame in image 1 are now visible, or the product is rotated or turned differently: the direction each post, pin or bar points in image 2 differs from image 1 by more than a few degrees, or the pieces (for example two earrings) sit at clearly different positions or in a different arrangement in the frame than in image 1; otherwise POSE: same. Ignore background, props, lighting changes and other items beside the product that were erased and filled with background."}${!wear && bgRef ? " Line 4: BACKGROUND: image 3 is the STYLE REFERENCE photo. BACKGROUND: different if the backdrop and surface of image 2 clearly differ from image 3 in material, pattern, brightness or tone (for example image 2 keeps a lace, patterned, busy or dark backdrop while image 3 is a plain bright one); otherwise BACKGROUND: same. Judge only the backdrop, not the product." : ""}` },
           { type: "input_image", image_url: originalUrl, detail: "low" },
           // 흐린 반투명 워터마크는 저해상도로 보면 안 보여서 편집본만 자세히(high) 본다.
           { type: "input_image", image_url: editedUrl, detail: "high" },
@@ -146,7 +146,7 @@ async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey:
     if (!response.ok) return { watermark: false, changed: false, pose: false };
     const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
     const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n") || "";
-    return { watermark: /WATERMARK:\s*yes/i.test(text), changed: /PRODUCT:\s*changed/i.test(text), pose: /POSE:\s*changed/i.test(text), gender: wear && /GENDER:\s*changed/i.test(text), tattoo: wear && /TATTOO:\s*yes/i.test(text) };
+    return { watermark: /WATERMARK:\s*yes/i.test(text), changed: /PRODUCT:\s*changed/i.test(text), pose: /POSE:\s*changed/i.test(text), gender: wear && /GENDER:\s*changed/i.test(text), tattoo: wear && /TATTOO:\s*yes/i.test(text), bg: !wear && bgRef && /BACKGROUND:\s*different/i.test(text) };
   } catch {
     return { watermark: false, changed: false, pose: false };
   }
@@ -208,6 +208,7 @@ function checkWarnings(check: EditCheck) {
   if (check.watermark) warnings.push("워터마크 흔적이 남은 것 같습니다");
   if (check.changed) warnings.push("상품 모양이 원본과 달라진 것 같습니다");
   if (check.pose) warnings.push("구도(방향·시선·확대·자르는 위치)가 원본과 달라진 것 같습니다");
+  if (check.bg) warnings.push("배경이 기준 사진과 다른 것 같습니다");
   if (check.gender) warnings.push("모델 성별이 원본과 달라진 것 같습니다");
   if (check.tattoo) warnings.push("문신이 남은 것 같습니다");
   return warnings;
@@ -415,7 +416,7 @@ Visual direction: ${mood}. Keep a square 1:1 composition suitable for a Korean o
     // 2026-12-16 제품컷 '기준': 두 번째 입력 사진(완성된 다른 제품컷)의 배경·소품·조명·톤을 따른다. 상품은 첫 번째 사진 그대로.
     const hasStyleReference = body.hasStyleReference === true;
     const styleRefBlock = hasStyleReference
-      ? `\n\nSTYLE REFERENCE (user-chosen; this REPLACES the studio setting, props and visual-direction colors described elsewhere in this prompt, but never the product rules): the SECOND input image is an already finished product photo of the same shop. Make this photo look as if it was shot in the same studio, in the same session, with the same camera and lighting. Copy from the SECOND image ONLY the surroundings and photographic look: the backdrop and surface material, color and texture, the kind and color of props (a similar simple arrangement), the lighting direction and softness, the overall brightness and exposure, the contrast and shadow strength and shadow color, the white balance (warm or cool tone of the whites), and the sharpness, clarity and fine texture level. Where the first image is darker, dimmer, grayer, noisier, softer or color-tinted, correct it to match the second image's brightness, contrast, tone and crispness. ${matchColor ? "The SECOND image is a source of the product's COLOR AND BRIGHTNESS ONLY (see the PRODUCT COLOR MATCH rule): never copy or add its jewelry as an extra item, its shape, its angle, its composition or its crop; the product in the output must keep the shape, size, visible part and zoom of the FIRST image." : "The SECOND image is NEVER a source of the product: do not copy, add or merge its jewelry or any item for sale, its shape, its color, its metal, its composition or its crop; the product in the output must be exactly the product of the FIRST image (same shape, same color, same size, same visible part, same zoom)."} The NEIGHBOR CLEANUP rule still applies: erase every other product or item from the first photo, and fill that area with the second image's backdrop. The FRAMING LOCK still applies: a close-up stays the same close-up. The grounding surface and contact shadow follow the second image's surface.`
+      ? `\n\nSTYLE REFERENCE (user-chosen; this REPLACES the studio setting, props and visual-direction colors described elsewhere in this prompt, but never the product rules): the SECOND input image is an already finished product photo of the same shop. Make this photo look as if it was shot in the same studio, in the same session, with the same camera and lighting. Copy from the SECOND image ONLY the surroundings and photographic look: the backdrop and surface material, color and texture, the kind and color of props (a similar simple arrangement), the lighting direction and softness, the overall brightness and exposure, the contrast and shadow strength and shadow color, the white balance (warm or cool tone of the whites), and the sharpness, clarity and fine texture level. Where the first image is darker, dimmer, grayer, noisier, softer or color-tinted, correct it to match the second image's brightness, contrast, tone and crispness. ${matchColor ? "The SECOND image is a source of the product's COLOR AND BRIGHTNESS ONLY (see the PRODUCT COLOR MATCH rule): never copy or add its jewelry as an extra item, its shape, its angle, its composition or its crop; the product in the output must keep the shape, size, visible part and zoom of the FIRST image." : "The SECOND image is NEVER a source of the product: do not copy, add or merge its jewelry or any item for sale, its shape, its color, its metal, its composition or its crop; the product in the output must be exactly the product of the FIRST image (same shape, same color, same size, same visible part, same zoom)."} The NEIGHBOR CLEANUP rule still applies: erase every other product or item from the first photo, and fill that area with the second image's backdrop. The FRAMING LOCK still applies: a close-up stays the same close-up. The grounding surface and contact shadow follow the second image's surface. LAYOUT LOCK (as strict as the product rule): the SECOND image's product pose, rotation, tilt, direction of the posts or pins and the arrangement or positions of its pieces are IRRELEVANT and must never be copied. In the output every piece of the product keeps exactly the rotation, tilt, pin direction, mutual position and distance it has in the FIRST image, at the same place in the frame; do not rotate the product, do not turn it to a diagonal, do not move one piece closer to or farther from the other.`
       : "";
     const productExtra = productNote
       ? `\n\nUSER EXTRA REQUEST for this product photo (follow it, but it never overrides the product lock, the framing lock or the NEIGHBOR CLEANUP rule, and the NEIGHBOR CLEANUP rule is always applied in full even if this request does not mention it): "${productNote}"`
@@ -487,10 +488,11 @@ export async function POST(request: NextRequest) {
     // 2026-12-16 '같은 상품이에요' 체크는 기준 사진이 실제로 보내질 때, 컬러 변경이 없을 때만 쓴다.
     body.matchProductColor = body.matchProductColor === true && body.hasStyleReference === true && body.sectionKind !== "wear" && (!body.color || String(body.color) === "original");
     const matchRef = body.matchProductColor === true ? references[1] : undefined;
+    const styleRefImg = body.hasStyleReference === true ? references[1] : undefined;
     if (kind !== "model-template" && !references.length) return NextResponse.json({ error: "생성에 사용할 승인 이미지나 제품 사진이 없습니다." }, { status: 400 });
     if (allReferences.some(item => (item.dataUrl?.length || 0) > 8_000_000)) return NextResponse.json({ error: "참고 사진 용량이 너무 큽니다." }, { status: 413 });
     let response: Response;
-    let redoEdit: (() => Promise<string | null>) | null = null;
+    let redoEdit: ((dropRef?: boolean) => Promise<string | null>) | null = null;
     // 2026-12-17 절약 모드: 결과를 1024px로 만들어 1장 비용을 약 30% 줄인다(추가 편집도 같은 크기).
     const editSize = kind === "quick-detail" && body.saveMode !== true ? "1536x1536" : "1024x1024";
     const spend: Spend = { usd: 0, edits: 0 };
@@ -547,9 +549,11 @@ export async function POST(request: NextRequest) {
         form.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), `reference-${index + 1}.jpg`);
       });
       response = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form });
-      redoEdit = async () => {
+      redoEdit = async (dropRef = false) => {
         // 2026-12-14 상품 색·모양이 바뀌었을 때 1회 다시 편집. 착용컷은 두 번째 참고 사진(다른 색 옵션일 수 있음)을 빼고 원본만 보낸다.
-        const retryBody = { ...body, hasLookReference: false, hasStyleReference: body.matchProductColor === true };
+        // 2026-12-20 기준 사진은 재편집에도 항상 보낸다(배경·색 맞춤). 단 모양·각도가 바뀐 경우는 기준 사진의 배치를 베끼는 것이 원인일 수 있어 기준 없이 다시 한다(모양 우선).
+        const keepStyle = !dropRef && body.hasStyleReference === true && !!styleRefImg;
+        const retryBody = { ...body, hasLookReference: false, hasStyleReference: keepStyle, matchProductColor: keepStyle && body.matchProductColor === true };
         const retry = new FormData();
         retry.append("model", "gpt-image-2");
         retry.append("size", editSize);
@@ -562,8 +566,8 @@ export async function POST(request: NextRequest) {
           const faceParsed = parseDataUrl(faceRef.dataUrl);
           retry.append("image[]", new Blob([faceParsed.buffer], { type: faceParsed.mime }), "model-face.jpg");
         }
-        if (matchRef?.dataUrl) {
-          const styleParsed = parseDataUrl(matchRef.dataUrl);
+        if (keepStyle && styleRefImg?.dataUrl) {
+          const styleParsed = parseDataUrl(styleRefImg.dataUrl);
           retry.append("image[]", new Blob([styleParsed.buffer], { type: styleParsed.mime }), "style-reference.jpg");
         }
         if (colorRef?.dataUrl) {
@@ -595,16 +599,17 @@ export async function POST(request: NextRequest) {
     if (kind === "quick-detail" && references[0]?.dataUrl) {
       // 2026-12-16 모델 요청에 포즈를 적은 착용컷은 구도(POSE) 점검을 무시한다(요청대로 바뀐 것이므로 재편집·경고 안 함).
       const poseAsked = isWearEdit && (wantsPoseChange(body) || (body.poseVary === true && body.anchorUsed !== true));
-      let check = await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || matchRef?.dataUrl || "");
+      let check = await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || matchRef?.dataUrl || "", !!matchRef && !isWearEdit);
       if (poseAsked) check = { ...check, pose: false };
       // 2026-12-14 상품 색·모양이 바뀌었으면 1회 다시 편집하고, 다시 한 것이 괜찮을 때만 바꿔 쓴다(바뀐 사진만 편집 1번 추가 비용).
       // 착용컷은 구도(정면·측면·시선·자르는 위치·거리)가 바뀐 경우도 같은 방식으로 1회 다시 편집한다(참고 사진 없이).
       // 2026-12-17 성별 바뀜·문신 남음도 같은 1회 재편집에 합친다(횟수는 늘리지 않음).
-      if ((check.changed || check.pose || check.gender || check.tattoo) && redoEdit && extraLeft > 0 && Date.now() - startedAt < 150000) {
+      if ((check.changed || check.pose || check.gender || check.tattoo || check.bg) && redoEdit && extraLeft > 0 && Date.now() - startedAt < 150000) {
         extraLeft -= 1;
-        const redone = await (redoEdit as () => Promise<string | null>)();
+        const redone = await (redoEdit as (dropRef?: boolean) => Promise<string | null>)(check.changed || check.pose);
         if (redone) {
-          const recheck = await checkEditedResult(references[0].dataUrl, redone, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || matchRef?.dataUrl || "");
+          const droppedRef = !isWearEdit && !!matchRef && (check.changed || check.pose);
+          const recheck = await checkEditedResult(references[0].dataUrl, redone, apiKey, isWearEdit, droppedRef ? "" : expectedColor, checkTarget, droppedRef ? "" : (colorRef?.dataUrl || matchRef?.dataUrl || ""), !droppedRef && !!matchRef && !isWearEdit);
           if (poseAsked) recheck.pose = false;
           if (!recheck.changed && !recheck.gender && !(check.pose && recheck.pose) && !(check.tattoo && recheck.tattoo && !check.changed && !check.pose && !check.gender)) { imageDataUrl = redone; check = recheck; }
         }
@@ -633,7 +638,7 @@ export async function POST(request: NextRequest) {
         extraLeft -= 1;
         const cleaned = await cleanupWatermark(imageDataUrl, editSize, apiKey, spend);
         if (cleaned) {
-          const recheck = await checkEditedResult(references[0].dataUrl, cleaned, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || matchRef?.dataUrl || "");
+          const recheck = await checkEditedResult(references[0].dataUrl, cleaned, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || matchRef?.dataUrl || "", !!matchRef && !isWearEdit);
           // 다시 다듬다가 상품 모양이 바뀌었다고 나오면 첫 결과를 그대로 쓴다.
           if (poseAsked) recheck.pose = false;
           if (!recheck.changed && !recheck.pose && !recheck.gender) { imageDataUrl = cleaned; check = recheck; }

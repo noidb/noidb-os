@@ -371,7 +371,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   // 2026-12-16 제품컷 '기준': 완성된 다른 제품컷의 배경·소품·조명·톤을 따라 하게 한다(착용컷 기준 얼굴과 별개, 임시저장에는 저장 안 함).
   const [productAnchorId, setProductAnchorId] = useState("");
   // 2026-12-16 제품컷 기준이 같은 상품일 때 상품 색·밝기도 기준에 맞춘다(기본 꺼짐, 임시저장 안 함).
-  const [matchProductColor, setMatchProductColor] = useState(false);
+  const [matchProductColor, setMatchProductColor] = useState(true);
   // 2026-12-16 아직 제품컷/착용컷을 구분하기 전인 사진을 '기준'으로 정한 경우: AI 편집을 시작할 때 구분 결과에 따라 착용컷 기준·제품컷 기준으로 나뉜다.
   const [unsortedAnchorId, setUnsortedAnchorId] = useState("");
   const [pickedPool, setPickedPool] = useState<string[]>([]);
