@@ -60,16 +60,53 @@ function waitForTransaction(transaction: IDBTransaction) {
   });
 }
 
+/**
+ * 2026-12-20 메모리 절약: 목록 화면에는 사진 데이터 없이 장수만 가진 '가벼운 사본'을 쓴다.
+ * 사진 칸은 id만 남기고 dataUrl을 비운다(장수 표시용). 불러오기를 누를 때 getQuickDraft로 전체를 읽는다.
+ */
+export function lightQuickDraft(draft: QuickDetailDraft): QuickDetailDraft {
+  const hollow = (list: QuickDetailSection[]) => list.map(item => ({ ...item, dataUrl: "" }));
+  return {
+    ...draft,
+    source: "", preview: "", headerUrl: "", footerUrl: "",
+    originalSections: hollow(draft.originalSections), editedSections: hollow(draft.editedSections),
+    finalSections: [], previousEdits: undefined,
+    result: draft.result ? { ...draft.result, dataUrl: "" } : null,
+  };
+}
+
+/** 저장소에서 한 건씩만 읽어 가벼운 사본으로 바꾼다(전체를 한꺼번에 메모리에 올리지 않는다). */
 export async function listQuickDrafts() {
   const db = await openDatabase();
   try {
-    const transaction = db.transaction(STORE_NAME, "readonly");
-    const request = transaction.objectStore(STORE_NAME).getAll();
-    const drafts = await new Promise<QuickDetailDraft[]>((resolve, reject) => {
-      request.onsuccess = () => resolve(request.result as QuickDetailDraft[]);
+    const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+      const request = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).getAllKeys();
+      request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error || new Error("임시저장 목록을 읽지 못했습니다."));
     });
-    return drafts.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+    const out: QuickDetailDraft[] = [];
+    for (const key of keys) {
+      const row = await new Promise<QuickDetailDraft | undefined>((resolve, reject) => {
+        const request = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(key);
+        request.onsuccess = () => resolve(request.result as QuickDetailDraft | undefined);
+        request.onerror = () => reject(request.error || new Error("임시저장 목록을 읽지 못했습니다."));
+      });
+      if (row) out.push(lightQuickDraft(row));
+    }
+    return out.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+  } finally {
+    db.close();
+  }
+}
+
+export async function getQuickDraft(id: string): Promise<QuickDetailDraft | null> {
+  const db = await openDatabase();
+  try {
+    return await new Promise<QuickDetailDraft | null>((resolve, reject) => {
+      const request = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(id);
+      request.onsuccess = () => resolve((request.result as QuickDetailDraft | undefined) || null);
+      request.onerror = () => reject(request.error || new Error("임시저장을 읽지 못했습니다."));
+    });
   } finally {
     db.close();
   }
@@ -86,16 +123,23 @@ export async function deleteQuickDraft(id: string) {
   }
 }
 
-export async function saveQuickDraft(draft: QuickDetailDraft) {
+/** 저장하고, 개수 제한 때문에 지운 작업 id 목록을 돌려준다. 개수가 한도 이하면 다른 작업은 읽지 않는다. */
+export async function saveQuickDraft(draft: QuickDetailDraft): Promise<string[]> {
   const db = await openDatabase();
+  let count = 0;
   try {
     const transaction = db.transaction(STORE_NAME, "readwrite");
-    transaction.objectStore(STORE_NAME).put(draft);
+    const store = transaction.objectStore(STORE_NAME);
+    store.put(draft);
+    const keysRequest = store.getAllKeys();
+    keysRequest.onsuccess = () => { count = keysRequest.result.length; };
     await waitForTransaction(transaction);
   } finally {
     db.close();
   }
+  if (count <= MAX_QUICK_DRAFTS) return [];
   const drafts = await listQuickDrafts();
-  await Promise.all(drafts.slice(MAX_QUICK_DRAFTS).map(item => deleteQuickDraft(item.id)));
-  return listQuickDrafts();
+  const removed = drafts.slice(MAX_QUICK_DRAFTS).map(item => item.id);
+  await Promise.all(removed.map(id => deleteQuickDraft(id)));
+  return removed;
 }

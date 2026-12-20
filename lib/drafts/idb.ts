@@ -65,13 +65,42 @@ function migrateLegacyDraftDb() {
   return legacyMigration;
 }
 
-export async function listProductDrafts(): Promise<ProductDraftRecord[]> {
+/**
+ * 2026-12-20 메모리 절약: 예전에는 getAll()로 임시저장·'저장 당시 화면'·이전 보관본(모두 사진 포함)을 한꺼번에 메모리에 올렸다.
+ * 이제 이름표(키)만 먼저 읽고, 필요한 건만 한 건씩 읽는다. slim을 주면 한 건 읽을 때마다 가벼운 사본으로 바꿔 전체 사진을 쌓아 두지 않는다.
+ */
+async function listDraftKeys(db: IDBDatabase): Promise<string[]> {
+  const keys = await requestResult(db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).getAllKeys());
+  return keys.map(String);
+}
+
+export async function listProductDrafts(slim?: (record: ProductDraftRecord) => ProductDraftRecord): Promise<ProductDraftRecord[]> {
   await migrateLegacyDraftDb();
   const db = await openDraftDb();
-  const tx = db.transaction(STORE_NAME, "readonly");
-  const rows = await requestResult(tx.objectStore(STORE_NAME).getAll());
-  db.close();
-  return (rows as ProductDraftRecord[]).filter(row => !isSnapshotKey(row.model)).sort((a, b) => b.savedAt - a.savedAt);
+  try {
+    const out: ProductDraftRecord[] = [];
+    for (const key of (await listDraftKeys(db)).filter(key => !isSnapshotKey(key))) {
+      const row = await requestResult(db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(key)) as ProductDraftRecord | undefined;
+      if (row) out.push(slim ? slim(row) : row);
+    }
+    return out.sort((a, b) => b.savedAt - a.savedAt);
+  } finally {
+    db.close();
+  }
+}
+
+/** 모델명 하나의 임시저장만 읽는다(대소문자·앞뒤 공백 무시). 없으면 null. */
+export async function getProductDraft(model: string): Promise<ProductDraftRecord | null> {
+  await migrateLegacyDraftDb();
+  const db = await openDraftDb();
+  try {
+    const wanted = model.trim().toLowerCase();
+    const key = (await listDraftKeys(db)).filter(item => !isSnapshotKey(item)).find(item => item === model) || (await listDraftKeys(db)).filter(item => !isSnapshotKey(item)).find(item => item.trim().toLowerCase() === wanted);
+    if (!key) return null;
+    return (await requestResult(db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(key)) as ProductDraftRecord | undefined) || null;
+  } finally {
+    db.close();
+  }
 }
 
 export async function saveProductDraft(record: ProductDraftRecord) {
@@ -85,11 +114,25 @@ export async function saveProductDraft(record: ProductDraftRecord) {
   });
   const store = tx.objectStore(STORE_NAME);
   await requestResult(store.put(record));
-  const rows = (await requestResult(store.getAll()) as ProductDraftRecord[])
-    .filter(row => !isSnapshotKey(row.model))
-    .sort((a, b) => b.savedAt - a.savedAt);
-  for (const old of rows.slice(MAX_DRAFTS)) {
-    await requestResult(store.delete(old.model));
+  // 개수가 한도를 넘을 때만 오래된 것을 찾는다(저장할 때마다 모든 사진을 읽던 부분 제거).
+  const draftKeys = (await requestResult(store.getAllKeys())).map(String).filter(key => !isSnapshotKey(key));
+  if (draftKeys.length > MAX_DRAFTS) {
+    const dated: { model: string; savedAt: number }[] = [];
+    await new Promise<void>((resolve, reject) => {
+      const cursorRequest = store.openCursor();
+      cursorRequest.onsuccess = () => {
+        const cursor = cursorRequest.result;
+        if (!cursor) { resolve(); return; }
+        const value = cursor.value as ProductDraftRecord;
+        if (!isSnapshotKey(value.model)) dated.push({ model: value.model, savedAt: value.savedAt });
+        cursor.continue();
+      };
+      cursorRequest.onerror = () => reject(cursorRequest.error);
+    });
+    dated.sort((a, b) => b.savedAt - a.savedAt);
+    for (const old of dated.slice(MAX_DRAFTS)) {
+      await requestResult(store.delete(old.model));
+    }
   }
   await done;
   db.close();

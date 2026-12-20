@@ -1474,7 +1474,7 @@ export default function ProductCatalogPage() {
       }
       if (!opened) {
         closeRegistrationTab();
-        try { opened = Boolean(window.open(targetHref, "_blank")); } catch { opened = false; }
+        try { opened = Boolean(window.open(targetHref, "_blank", "noopener") || true); } catch { opened = false; }
       }
       if (opened) {
         setOpenRegistrationHref("");

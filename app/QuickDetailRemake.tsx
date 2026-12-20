@@ -4,7 +4,7 @@ import { ChangeEvent, ClipboardEvent, DragEvent, useEffect, useMemo, useRef, use
 import { createPortal } from "react-dom";
 import { extendToSquareCanvas } from "@/lib/thumbnail/fit";
 import { readImageFile, shrinkForUpload, splitDetailPage, type QuickDetailColor, type QuickDetailSection, type QuickDetailStyle } from "@/lib/image-generator/quick-detail";
-import { deleteQuickDraft, listQuickDrafts, MAX_QUICK_DRAFTS, saveQuickDraft, type QuickDetailDraft } from "@/lib/image-generator/quick-drafts";
+import { deleteQuickDraft, getQuickDraft, lightQuickDraft, listQuickDrafts, MAX_QUICK_DRAFTS, saveQuickDraft, type QuickDetailDraft } from "@/lib/image-generator/quick-drafts";
 import styles from "./quick-detail.module.css";
 
 const STYLE_OPTIONS: Array<{ value: QuickDetailStyle; title: string; description: string }> = [
@@ -530,7 +530,10 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         style, color, outfitNote, modelNote, poseVary, originalSections, editedSections, previousEdits, finalSections, sectionActions, result, scanSummary,
         preview: editedSections[0]?.dataUrl || originalSections[0]?.dataUrl || source,
       };
-      void saveQuickDraft(draft).then(items => setDrafts(items)).catch(() => undefined);
+      void saveQuickDraft(draft).then(removed => {
+        const light = lightQuickDraft(draft);
+        setDrafts(current => [light, ...current.filter(item => item.id !== light.id && !removed.includes(item.id))].sort((a, b) => b.savedAt.localeCompare(a.savedAt)));
+      }).catch(() => undefined);
     }, 5000);
     return () => window.clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1042,7 +1045,9 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     abortRef.current?.abort();
   }
 
-  function restoreDraft(draft: QuickDetailDraft) {
+  async function restoreDraft(light: QuickDetailDraft) {
+    const draft = light.id === draftId && originalSections.length ? light : await getQuickDraft(light.id);
+    if (!draft) { setMessage("임시저장 작업을 읽지 못했습니다. 다시 눌러 주세요."); return; }
     // 불러온 사진·안내 문구가 화면 위쪽에 있어, 눌러도 반응이 없는 것처럼 보이지 않게 위로 올려 보여 준다.
     panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     if (draft.id === draftId && originalSections.length) {
@@ -1174,7 +1179,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {drafts.map(draft => (
             <span key={draft.id} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #d8d3cc", borderRadius: 8, background: draft.id === draftId ? "#e3ede6" : "#f4f1ec", fontSize: 12 }}>
-              <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => restoreDraft(draft)}>{draft.modelName || "이름 없는 작업"} · {draft.originalSections.length}장 · AI {draft.editedSections.length}장{draft.result ? " · 완성" : ""}{draft.id === draftId ? " · 열려 있음" : ""}</button>
+              <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void restoreDraft(draft)}>{draft.modelName || "이름 없는 작업"} · {draft.originalSections.length}장 · AI {draft.editedSections.length}장{draft.result ? " · 완성" : ""}{draft.id === draftId ? " · 열려 있음" : ""}</button>
               <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void removeDraft(draft.id)}>삭제</button>
             </span>
           ))}

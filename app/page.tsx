@@ -37,7 +37,7 @@ import { normalizeCoupangImage } from "@/lib/image/normalize-coupang";
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { assertFolderExists, loadPreparedDetail, loadPreparedPhotos, recordedPhotoPaths, type PreparedDetail } from "@/lib/image-search/browser-folder";
 import { brushToSourceFrac, canvasToSource, cropQuality, defaultFitAdjust, extendToSquareCanvas, fitToWhiteCanvas, drawSquareCrop, makePreviewSource, maxZoomForQuality, removeBlemishes, renderSquareCrop, sharpenAmount, sourceToCanvas, type BlemishStroke, type FitAdjust, type SquareCrop } from "@/lib/thumbnail/fit";
-import { archiveQuotePrevious, deleteProductDraft, deleteQuoteSnapshots, getQuotePrevious, getQuoteSnapshot, listProductDrafts, listQuotePreviousModels, saveProductDraft, saveQuoteSnapshot, type ProductDraftRecord } from "@/lib/drafts/idb";
+import { archiveQuotePrevious, deleteProductDraft, deleteQuoteSnapshots, getQuotePrevious, getQuoteSnapshot, getProductDraft, listProductDrafts, listQuotePreviousModels, saveProductDraft, saveQuoteSnapshot, type ProductDraftRecord } from "@/lib/drafts/idb";
 import { mergeProductDrafts, readDraftResponse, type ListedProductDraft } from "@/lib/drafts/records";
 import { ensureNoidbActionSession } from "@/lib/wms/noidb-action-session-client";
 import { submitReview } from "@/lib/review/client";
@@ -2467,7 +2467,7 @@ export default function Home() {
     if (batchBusy) { show("전체 파일 저장이 진행 중이에요. 저장이 끝난 뒤에 눌러 주세요. (저장 도중에 화면을 바꾸면 다른 모델 정보가 섞일 수 있어요.)"); return; }
     try {
       const snapshot = previous ? await getQuotePrevious(modelName) : await getQuoteSnapshot(modelName);
-      const fallback = snapshot || previous ? null : (await listProductDrafts().catch(() => [])).find(row => row.model.trim().toLowerCase() === modelName.trim().toLowerCase()) || null;
+      const fallback = snapshot || previous ? null : await getProductDraft(modelName).catch(() => null);
       const target = snapshot || fallback;
       if (!target) {
         show(`${modelName}: ${previous ? "이전 보관본" : "저장 당시 화면도 임시저장도"} 이 컴퓨터에서 찾지 못해 화면을 바꾸지 않았어요. 다른 컴퓨터에서 저장한 상품이면 그 컴퓨터에서 눌러 주세요.`);
@@ -2944,7 +2944,7 @@ export default function Home() {
   const refreshDrafts = async () => {
     const revision = ++draftRefreshRef.current;
     const results = await Promise.allSettled([
-      listProductDrafts().then(local => {
+      listProductDrafts(slimDraft).then(local => {
         if (revision === draftRefreshRef.current) setDrafts(current => mergeProductDrafts(current, local));
         return local;
       }),
@@ -3037,7 +3037,7 @@ export default function Home() {
     }
     const revision = ++draftRefreshRef.current;
     setDrafts(current => mergeProductDrafts(current, [record]));
-    void listProductDrafts().then(local => {
+    void listProductDrafts(slimDraft).then(local => {
       if (revision === draftRefreshRef.current) setDrafts(current => mergeProductDrafts(current, local));
     }).catch(() => undefined);
     if (revealList) setShowDrafts(true);
@@ -3209,7 +3209,7 @@ export default function Home() {
       localStorage.removeItem(PHOTO_SELECT_RETURN_KEY);
     } catch { /* 저장공간을 못 쓰면 되살릴 작업도 없다 */ }
     if (!draftModel) return false;
-    const record = (await listProductDrafts().catch(() => [])).find(row => row.model === draftModel);
+    const record = await getProductDraft(draftModel).catch(() => null);
     if (!record) return false;
     const data = record.data as any;
     const expected = expectedModel.trim().toLowerCase();
@@ -3226,7 +3226,7 @@ export default function Home() {
     let last = "";
     try { last = localStorage.getItem(LAST_OPEN_MODEL_KEY) || ""; } catch { return; }
     if (!last) return;
-    const record = (await listProductDrafts().catch(() => [])).find(row => row.model === last);
+    const record = await getProductDraft(last).catch(() => null);
     if (!record) return;
     loadDraft(record);
     setDraftStatus(`${record.model} 마지막 작업을 이어서 열었습니다. (새 상품은 위의 '전체 초기화')`);
@@ -3260,7 +3260,7 @@ export default function Home() {
   };
   const openDraftFull = async (record: ProductDraftRecord) => {
     if (!(record.data as any)?.__slim) { loadDraft(record); return; }
-    const full = (await listProductDrafts().catch(() => [])).find(row => row.model === record.model);
+    const full = await getProductDraft(record.model).catch(() => null);
     if (full) loadDraft(full); else setDraftStatus("이 기기 저장본을 읽지 못했습니다. 다시 눌러 주세요.");
   };
   const autoSaveDraftRef = useRef(autoSaveDraft);
@@ -3287,7 +3287,7 @@ export default function Home() {
     if (!open) return;
     try { window.history.replaceState(null, "", window.location.pathname); } catch { /* 주소를 못 바꿔도 동작 */ }
     void (async () => {
-      const record = (await listProductDrafts().catch(() => [])).find(row => row.model === open);
+      const record = await getProductDraft(open).catch(() => null);
       if (!record) { setDraftStatus(`${open} 임시저장을 이 기기에서 찾지 못했습니다. 검수 화면에서 다시 열어주세요.`); return; }
       loadDraft(record);
       setDraftStatus(`${open} 검수 요청 내용을 불러왔습니다. 사진까지 그대로 들어 있습니다.`);
