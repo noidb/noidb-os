@@ -263,10 +263,10 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
               </tr>
             ))}</tbody>
           </table>
-          <p style={{ margin: "6px 0 0", color: "#6b5a3f", fontSize: 12 }}>가져온 시각 {new Date(saved?.savedAt || Date.now()).toLocaleString("ko-KR")} · 위 '새로고침'은 새 주문이 있을 때만 다시 가져옵니다.</p>
+          <p style={{ margin: "6px 0 0", color: "#6b5a3f", fontSize: 12 }}>가져온 시각 {new Date(saved?.savedAt || Date.now()).toLocaleString("ko-KR")} · 위 '발주가져오기'는 새 주문이 있을 때만 다시 가져옵니다.</p>
         </>
       )}
-      {orders.length === 0 && !text && <p style={{ margin: 0, color: "#6b5a3f" }}>위 '새로고침'을 누르면 도매꾹 주문을 가져옵니다.</p>}
+      {orders.length === 0 && !text && <p style={{ margin: 0, color: "#6b5a3f" }}>위 '발주가져오기'를 누르면 도매꾹 주문을 가져옵니다.</p>}
     </div>
   );
 }
