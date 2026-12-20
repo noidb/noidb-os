@@ -257,8 +257,8 @@ export default function DailyRoutine() {
     {
       // 2026-12-19 사용자 요청: 도매꾹 주문이 들어오면 누르는 7번. 도매꾹에서 주문 엑셀을 받아 한진 업로드 파일까지 만든다(한진 출력·송장 입력·발송처리는 이어서 추가).
       id: "domeggook-order", title: "도매꾹 발주서 처리",
-      summary: "'주문 확인'으로 도매꾹 주문을 가져온 뒤, 발송할 주문만 체크하고 '발송처리'를 누르세요.",
-      label: "주문 확인", onDo: () => { setDomeKey(value => value + 1); setOpen("domeggook-order"); },
+      summary: "가져온 주문은 계속 남아 있습니다. '새로고침'은 새 주문이 있을 때만 다시 가져옵니다. 발송할 주문만 체크하고 '발송처리'를 누르세요.",
+      label: "새로고침", onDo: () => { setDomeKey(value => value + 1); setOpen("domeggook-order"); },
       body: <DomeggookOrderPanel key={domeKey} autoCheck={domeKey > 0} onDone={() => mark("domeggook-order")} />,
     },
   ];

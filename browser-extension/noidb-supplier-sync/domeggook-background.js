@@ -70,6 +70,21 @@ async function domeDownload(run) {
 }
 
 /** 3단계: 도매꾹 발송·발주 화면에서 송장 엑셀일괄입력으로 송장번호를 넣고 발송처리까지 한다. */
+async function domePeek(run) {
+  const tab = await chrome.tabs.create({ url: DOME_LIST_URL, active: false });
+  try {
+    await regWaitTab(tab.id);
+    const info = await chrome.tabs.get(tab.id).catch(() => null);
+    if (/login|member/i.test(info?.url || "") && !/\/sc\//.test(info?.url || "")) throw new Error("도매꾹 로그인이 풀려 있습니다. 도매꾹에 로그인한 뒤 다시 눌러 주세요.");
+    await domeTell(run, "peek", "working", "도매꾹에 새 주문이 있는지 보는 중…");
+    const res = await domeAsk(tab.id, { type: "NOIDB_DOME_PEEK" });
+    if (!res?.ok) throw new Error(res?.error || "도매꾹 화면을 읽지 못했습니다.");
+    return { ok: true, text: "확인 완료", orderNos: res.orderNos || [] };
+  } finally {
+    await chrome.tabs.remove(tab.id).catch(() => undefined);
+  }
+}
+
 async function domeShip(run) {
   const { sellDeliveryBase64, fileName, orderNos } = run.options || {};
   if (!sellDeliveryBase64 || !Array.isArray(orderNos) || !orderNos.length) throw new Error("송장 파일 정보가 없습니다.");
@@ -97,6 +112,7 @@ async function domeRun(run) {
   let result;
   try {
     if (run.step === "download") result = await domeDownload(run);
+    else if (run.step === "peek") result = await domePeek(run);
     else if (run.step === "ship") result = await domeShip(run);
     else result = { ok: false, error: "모르는 단계입니다." };
   } catch (error) {
@@ -112,8 +128,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   let origin = "";
   try { origin = new URL(sender.url).origin; } catch { /* 무시 */ }
   if (!DOME_ALLOWED_ORIGINS.includes(origin) || !Number.isInteger(sender.tab?.id) || sender.frameId !== 0) { sendResponse({ accepted: false, error: "허용되지 않은 화면입니다." }); return false; }
-  if (message.type === "NOIDB_DOME_PING") { void globalThis.noidbSelfReloadCheck?.("ping"); sendResponse({ ok: true, version: chrome.runtime.getManifest().version, steps: ["download", "ship"], running: !!domeRunning }); return false; }
-  if (typeof message.requestId !== "string" || !["download", "ship"].includes(message.step)) { sendResponse({ accepted: false, error: "실행할 단계가 없습니다." }); return false; }
+  if (message.type === "NOIDB_DOME_PING") { void globalThis.noidbSelfReloadCheck?.("ping"); sendResponse({ ok: true, version: chrome.runtime.getManifest().version, steps: ["download", "ship", "peek"], running: !!domeRunning }); return false; }
+  if (typeof message.requestId !== "string" || !["download", "ship", "peek"].includes(message.step)) { sendResponse({ accepted: false, error: "실행할 단계가 없습니다." }); return false; }
   if (domeRunning) { sendResponse({ accepted: false, error: "이미 도매꾹 처리가 진행 중입니다." }); return false; }
   domeRunning = { requestId: message.requestId, requesterTabId: sender.tab.id, step: message.step, options: message.options && typeof message.options === "object" ? message.options : {} };
   sendResponse({ accepted: true });

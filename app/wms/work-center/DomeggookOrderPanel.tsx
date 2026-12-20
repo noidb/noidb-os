@@ -82,6 +82,20 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
     }, 8000);
   };
 
+  // 새로고침: 저장된 목록이 있으면 도매꾹 화면의 주문번호만 훑어 새 주문이 있을 때만 엑셀을 새로 받는다.
+  const startRefresh = () => {
+    if (!savedRef.current || !savedRef.current.orders.length) { startCheck(); return; }
+    setStage("check"); setStatus("working"); setDebugText(""); setText("도매꾹에 새 주문이 있는지 확인합니다…");
+    const requestId = `dome_peek_${Date.now()}`;
+    requestRef.current = requestId;
+    ackRef.current = false;
+    window.postMessage({ type: "NOIDB_DOME_RUN", requestId, step: "peek" }, window.location.origin);
+    window.setTimeout(() => {
+      if (ackRef.current) return;
+      setStage("list"); setStatus("error"); setText("확장이 응답하지 않습니다. 페이지를 Ctrl+F5로 새로고침한 뒤 다시 눌러 주세요.");
+    }, 8000);
+  };
+
   // 한진 PC 도우미를 열고(출력), 드라이브에 남는 송장번호 결과를 기다렸다가 도매꾹 발송처리까지 이어간다.
   const startPrint = () => {
     setStage("print"); setStatus("working");
@@ -151,13 +165,28 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
       if (m.type === "NOIDB_DOME_ACK") {
         ackRef.current = true;
         try { window.sessionStorage.removeItem("noidbDomeRetry"); } catch { /* 무시 */ }
-        if (!m.accepted) { setStatus("error"); setStage("list"); setText(m.error || "확장이 시작하지 못했습니다."); }
+        if (!m.accepted) {
+          // 옛 확장(1.8.3 이하)은 새 주문 확인 단계를 몰라서, 그때는 예전처럼 목록을 새로 받는다.
+          if (/실행할 단계/.test(m.error || "") && requestRef.current.startsWith("dome_peek_")) { startCheck(); return; }
+          setStatus("error"); setStage("list"); setText(m.error || "확장이 시작하지 못했습니다.");
+        }
         return;
       }
       if (m.type !== "NOIDB_DOME_STATUS") return;
       ackRef.current = true;
       if (m.status === "working") { setText(m.text || ""); return; }
       if (m.status === "error") { setStatus("error"); setText(m.text || "실패했습니다."); setStage("end"); return; }
+      if (m.status === "done" && m.step === "peek") {
+        const seen = ((m.result as { orderNos?: string[] } | undefined)?.orderNos || []).map(String);
+        const known = (savedRef.current?.orders || []).map(order => order.orderNo);
+        const fresh = seen.filter(no => !known.includes(no));
+        setStage("list");
+        if (fresh.length) { setText(`새 주문 ${fresh.length}건이 있어 목록을 새로 가져옵니다…`); startCheck(); return; }
+        setStatus("done");
+        const gone = known.filter(no => !seen.includes(no));
+        setText(gone.length ? `새 주문은 없습니다. (도매꾹 대기 목록에 안 보이는 주문 ${gone.length}건: ${gone.join(", ")} — 이미 발송됐는지 확인하세요)` : "변경사항이 없습니다. 기존 목록 그대로입니다.");
+        return;
+      }
       if (m.status === "done" && m.step === "ship") {
         setStatus("done"); setText(m.text || "발송처리까지 마쳤습니다."); setStage("end");
         try { window.localStorage.removeItem(STORE_KEY); } catch { /* 무시 */ }
@@ -183,7 +212,7 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
       }
     };
     window.addEventListener("message", onMessage);
-    if (autoCheck) startCheck();
+    if (autoCheck) startRefresh();
     return () => window.removeEventListener("message", onMessage);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -223,10 +252,10 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
               </tr>
             ))}</tbody>
           </table>
-          <p style={{ margin: "6px 0 0", color: "#6b5a3f", fontSize: 12 }}>가져온 시각 {new Date(saved?.savedAt || Date.now()).toLocaleString("ko-KR")} · 위 '주문 확인'을 누를 때만 도매꾹에서 새로 가져옵니다.</p>
+          <p style={{ margin: "6px 0 0", color: "#6b5a3f", fontSize: 12 }}>가져온 시각 {new Date(saved?.savedAt || Date.now()).toLocaleString("ko-KR")} · 위 '새로고침'은 새 주문이 있을 때만 다시 가져옵니다.</p>
         </>
       )}
-      {orders.length === 0 && !text && <p style={{ margin: 0, color: "#6b5a3f" }}>위 '주문 확인'을 누르면 도매꾹 주문을 가져옵니다.</p>}
+      {orders.length === 0 && !text && <p style={{ margin: 0, color: "#6b5a3f" }}>위 '새로고침'을 누르면 도매꾹 주문을 가져옵니다.</p>}
     </div>
   );
 }

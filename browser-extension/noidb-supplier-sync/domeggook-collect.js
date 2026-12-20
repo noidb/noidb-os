@@ -25,6 +25,17 @@
     return { ok: true };
   }
 
+  // 발주·발송 화면에 보이는 주문번호만 읽는다(엑셀 요청 없이 변경 여부 확인용).
+  async function peekOrders() {
+    const ready = await until(() => /발주|발송|주문/.test(document.body?.innerText || "") && document.readyState === "complete", 20000);
+    if (!ready) return { ok: false, error: "도매꾹 발주·발송 화면을 읽지 못했습니다." };
+    await sleep(1500);
+    const bodyText = document.body.innerText || "";
+    if (/로그인/.test(bodyText) && !/발송처리/.test(bodyText)) return { ok: false, error: "도매꾹 로그인이 풀려 있습니다." };
+    const nos = [...new Set((bodyText.match(/(?<![\d-])[6-9]\d{7}(?![\d-])/g) || []))];
+    return { ok: true, orderNos: nos };
+  }
+
   async function readList() {
     // 표는 화면을 연 뒤 따로 채워진다. 파일 줄이나 '없음' 안내가 나타날 때까지 기다린다.
     await until(() => document.querySelectorAll("table tr").length > 6 || document.querySelector("a[href*='scExcelList']"), 15000);
@@ -104,6 +115,7 @@
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === "NOIDB_DOME_REQUEST_XLS") { requestXls().then(sendResponse, e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
+    if (message?.type === "NOIDB_DOME_PEEK") { peekOrders().then(sendResponse, e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
     if (message?.type === "NOIDB_DOME_READ_LIST") { readList().then(sendResponse, e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
     if (message?.type === "NOIDB_DOME_UPLOAD_INVOICE") { uploadInvoiceFile(message).then(sendResponse, e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
     if (message?.type === "NOIDB_DOME_SHIP") { shipOrders(message).then(sendResponse, e => sendResponse({ ok: false, error: String(e?.message || e) })); return true; }
