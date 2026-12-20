@@ -186,6 +186,51 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
     Save-DomeResult ($res.map.Count -gt 0) $res.map ($(if ($res.map.Count -gt 0) { '' } else { '송장번호를 화면에서 찾지 못했습니다.' })) $res.debug
   }
 
+
+  [void](Cdp 'Page.bringToFront' @{})
+  [void](Cdp 'DOM.enable' @{})
+
+  # 3) go to the new print screen
+  $path = Js 'location.pathname'
+  Log "page: $path"
+  if ($path -ne '/release/listup-improvement') {
+    $menuF = '[...document.querySelectorAll("a")].find(e=>vis(e)&&T(e)==="출고관리")'
+    $hasMenu = $null
+    Notify '한진에 로그인이 안 되어 있으면 한진 전용 크롬에서 로그인해 주세요. 로그인하면 자동으로 이어갑니다(최대 3분).'
+    for ($i = 0; $i -lt 360 -and -not $hasMenu; $i++) { $hasMenu = Pt $menuF; if (-not $hasMenu) { Start-Sleep -Milliseconds 500 } }
+    if (-not $hasMenu) { throw "한진 메뉴가 보이지 않습니다. 로그인되어 있는지 확인해 주세요." }
+    $subF = '[...document.querySelectorAll("a")].find(e=>vis(e)&&T(e)==="출력자료등록(신규)")'
+    $shown = $false
+    for ($try = 0; $try -lt 4 -and -not $shown; $try++) {
+      $p = Pt $menuF
+      if ($p) {
+        if ($try -eq 0) { Mouse $p.x $p.y }
+        else { [void](Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = ($p.x + 4); y = ($p.y + 3) }); Start-Sleep -Milliseconds 200; [void](Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = $p.x; y = $p.y }) }
+      }
+      for ($i = 0; $i -lt 6; $i++) { Start-Sleep -Milliseconds 500; if (Pt $subF) { $shown = $true; break } }
+    }
+    if (-not $shown) { throw "출력자료등록(신규) 메뉴가 열리지 않았습니다." }
+    Click '[...document.querySelectorAll("a")].find(e=>vis(e)&&T(e)==="출력자료등록(신규)")' '출력자료등록(신규)'
+    for ($i = 0; $i -lt 20; $i++) { Start-Sleep -Milliseconds 500; if ((Js 'location.pathname') -eq '/release/listup-improvement') { break } }
+    if ((Js 'location.pathname') -ne '/release/listup-improvement') { throw "신규 출력 화면으로 이동하지 못했습니다." }
+  }
+  WaitFor (Btn '엑셀파일로 일괄등록') '엑셀파일로 일괄등록 버튼' 15
+  Start-Sleep -Milliseconds 800
+
+  # 4) form = Coupang [fixed] or Hanjin-basic (Domeggook)
+  $form = Js ('(()=>{const e=' + (Sel '양식을 선택하세요.') + ';return e?e.querySelector("input").value:null})()')
+  if ($form -ne $formName) {
+    Click (Sel '양식을 선택하세요.') '양식 선택'
+    Start-Sleep -Milliseconds 500
+    Click (Item $formName) $formName
+    Start-Sleep -Milliseconds 700
+  }
+  $form = Js ('(()=>{const e=' + (Sel '양식을 선택하세요.') + ';return e?e.querySelector("input").value:null})()')
+  Log "form: $form"
+  if ($form -ne $formName) { throw "양식이 '$formName'으로 선택되지 않았습니다(현재: $form)." }
+
+  # 5) skip-rows = 1
+  $skipFinder = '(()=>{const D=[...document.querySelectorAll("dt")].find(e=>T(e).replace(/\s/g,"")==="행생략");if(!D)return null;return D.parentElement.querySelector(".el-select")})()'
   $skip = Js ('(()=>{const e=' + $skipFinder + ';return e?e.querySelector("input").value:null})()')
   Log "skip rows: $skip"
   if ($skip -ne '1') {
