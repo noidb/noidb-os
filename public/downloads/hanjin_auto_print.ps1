@@ -156,7 +156,7 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
     $tm = [regex]::Matches($body, '(?<![\d-])[1-9]\d{3}-\d{4}-\d{4}(?![\d-])')
     $om = [regex]::Matches($body, '출고번호\s*[:：]?\s*(\d{7,9})')
     if ($found.Count -eq 0 -and $tm.Count -gt 0 -and $om.Count -gt 0) { $found[[string]$om[0].Groups[1].Value] = ($tm[0].Value -replace '-', '') }
-    $debug = @{ tables = @($tables | Select-Object -First 4 | ForEach-Object { @{ head = @($_.head | Select-Object -First 2); rows = @($_.rows | Select-Object -First 3) } }); pageText = $body.Substring(0, [Math]::Min(1200, $body.Length)) }
+    $debug = @{ tables = @($tables | Select-Object -First 4 | ForEach-Object { @{ head = @($_.head | Select-Object -First 2); rows = @($_.rows | Select-Object -First 3) } }); pageText = $body.Substring([Math]::Min(250, $body.Length), [Math]::Min(2500, [Math]::Max(0, $body.Length - 250))) }
     return @{ map = $found; debug = $debug }
   }
   function Save-DomeResult($ok, $map, $note, $debug) {
@@ -174,8 +174,20 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
       # close the instant-print dialog first, otherwise the router change is hidden behind it
       [void](Js '(()=>{const b=[...document.querySelectorAll(".el-dialog__headerbtn,.el-dialog__close")].find(e=>e.offsetParent!==null);if(b){b.click();return 1}return 0})()')
       Start-Sleep -Seconds 2
-      [void](Js '(()=>{const app=document.querySelector("#app")||document.body.firstElementChild;app.__vue__.$router.push("/release/reprint");return 1})()')
-      Start-Sleep -Seconds 5
+      $menuF2 = '[...document.querySelectorAll("a")].find(e=>vis(e)&&T(e)==="출고관리")'
+      $subF2 = '[...document.querySelectorAll("a")].find(e=>vis(e)&&/재출력/.test(T(e))&&!/즉시/.test(T(e)))'
+      $shown2 = $false
+      for ($try = 0; $try -lt 4 -and -not $shown2; $try++) {
+        $p2 = Pt $menuF2
+        if ($p2) {
+          if ($try -eq 0) { Mouse $p2.x $p2.y }
+          else { [void](Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = ($p2.x + 4); y = ($p2.y + 3) }); Start-Sleep -Milliseconds 200; [void](Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = $p2.x; y = $p2.y }) }
+        }
+        for ($i = 0; $i -lt 6; $i++) { Start-Sleep -Milliseconds 500; if (Pt $subF2) { $shown2 = $true; break } }
+      }
+      if ($shown2) { Click $subF2 '재출력 메뉴'; Start-Sleep -Seconds 5 }
+      else { Log "재출력 메뉴를 찾지 못해 주소 이동을 시도합니다."; [void](Js '(()=>{const app=document.querySelector("#app")||document.body.firstElementChild;app.__vue__.$router.push("/release/reprint");return 1})()'); Start-Sleep -Seconds 5 }
+      Log ("page: " + (Js 'location.pathname'))
       $sb = Pt (Btn '검색')
       if ($sb) { Mouse $sb.x $sb.y; Start-Sleep -Seconds 5 }
       $res = Get-Trackings
