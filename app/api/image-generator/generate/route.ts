@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { categoryProfile } from "@/lib/image-generator/category-profiles";
+import { recolorPearls, type NormCircle } from "@/lib/image-generator/pearl-recolor";
 
 export const runtime = "nodejs";
 // 2026-12-14 워터마크가 남으면 1회 다시 다듬기 때문에 시간이 더 걸릴 수 있다(120→300초).
@@ -146,6 +147,34 @@ async function readProductColors(imageUrl: string, apiKey: string): Promise<Colo
     return product && bg ? { product, bg } : null;
   } catch { return null; }
 }
+/** 2026-12-20 진주(둥근 구슬) 위치를 대략의 원(가로 폭 대비 비율)으로 읽는다. 후보정 때 가장자리 선으로 다시 맞춘다. */
+async function locatePearls(imageUrl: string, apiKey: string): Promise<NormCircle[]> {
+  try {
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-4.1-mini",
+        max_output_tokens: 120,
+        input: [{ role: "user", content: [
+          { type: "input_text", text: "Find every round pearl or round bead body of the product in this photo (not the metal post, not the background). For each one answer one line: CIRCLE: cx, cy, r where cx is the center x as a fraction of the image width (0 to 1), cy is the center y as a fraction of the image height (0 to 1), and r is the radius as a fraction of the image width. At most 8 lines. If there is no round pearl, answer NONE." },
+          { type: "input_image", image_url: imageUrl, detail: "high" },
+        ] }],
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) return [];
+    const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
+    const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n") || "";
+    const circles: NormCircle[] = [];
+    for (const m of text.matchAll(/CIRCLE:\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)/g)) {
+      const [cx, cy, r] = [Number(m[1]), Number(m[2]), Number(m[3])];
+      if (cx > 0 && cx < 1 && cy > 0 && cy < 1 && r > 0.02 && r < 0.35) circles.push({ cx, cy, r });
+    }
+    return circles.slice(0, 8);
+  } catch { return []; }
+}
+
 function hexDistance(a: string, b: string) {
   const v = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   const [x, y] = [v(a), v(b)];
@@ -658,6 +687,19 @@ export async function POST(request: NextRequest) {
           if (anchorColors && !isWearEdit) recheck.color = await colorOff(redone);
           if (!recheck.changed && !recheck.gender && !(check.pose && recheck.pose) && !(check.tattoo && recheck.tattoo && !check.changed && !check.pose && !check.gender)) { imageDataUrl = redone; check = recheck; }
         }
+      }
+      // 2026-12-20 재편집까지 했는데도 상품 색이 기준과 다르면 진주 영역에 색만 코드로 옮긴다(모양·배경은 건드리지 않음, 영역이 불확실하면 건너뜀).
+      if (anchorColors && !isWearEdit && check.color && !check.changed) {
+        try {
+          const circles = await locatePearls(imageDataUrl, apiKey!);
+          if (circles.length) {
+            const fixed = await recolorPearls(parseDataUrl(imageDataUrl).buffer, circles, anchorColors.product);
+            if (fixed && fixed.applied > 0) {
+              const fixedUrl = `data:image/jpeg;base64,${fixed.buffer.toString("base64")}`;
+              if (!(await colorOff(fixedUrl))) { imageDataUrl = fixedUrl; check = { ...check, color: false }; }
+            }
+          }
+        } catch { /* 후보정 실패 시 편집 결과 그대로 */ }
       }
       // 2026-12-17 착용컷 얼굴이 원본과 같은 사람으로 남았으면(옆모습·클로즈업은 구도 고정 때문에 자주 그렇다) 얼굴만 다시 그리는 2차 편집 1회.
       // 상품(귀걸이)·구도가 바뀌거나 얼굴이 그래도 같으면 1차 결과를 그대로 쓰고 안내 문구를 띄운다. 사진 1장당 점검 2회+편집 1회가 추가될 수 있다.
