@@ -157,7 +157,18 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
   };
 
   useEffect(() => {
-    applySaved(loadSaved());
+    const first = loadSaved();
+    applySaved(first);
+    // 저장해 둔 주문 파일로 목록 글자(상품명 등)만 다시 만든다. 도매꾹에서 새로 받지 않는다.
+    if (first?.csvBase64) {
+      void fetch("/api/wms/domeggook-orders/prepare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ csvBase64: first.csvBase64, previewOnly: true }) })
+        .then(response => response.json())
+        .then((data: Prepared) => {
+          if (!data.ok || !data.orders || !savedRef.current) return;
+          const next = { ...savedRef.current, orders: data.orders, problems: data.problems || [] };
+          savedRef.current = next; setSaved(next);
+        }).catch(() => undefined);
+    }
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window || event.origin !== window.location.origin) return;
       const m = event.data as { type?: string; requestId?: string; accepted?: boolean; error?: string; step?: string; status?: string; text?: string; result?: { csvBase64?: string; fileName?: string } };
@@ -243,12 +254,12 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
             <button type="button" className="softPinkButton" style={{ ...small, marginLeft: "auto" }} disabled={busy || !pickedCount} onClick={() => void startShip()}>체크한 주문 발송처리</button>
           </div>
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead><tr>{["", "주문번호", "받는분", "품목", "수량"].map(h => <th key={h} style={{ textAlign: "left", borderBottom: "1px solid #e5dace", padding: "3px 6px" }}>{h}</th>)}</tr></thead>
+            <thead><tr>{["", "주문번호", "받는분", "품목", "수량"].map(h => <th key={h} style={{ textAlign: "left", borderBottom: "1px solid #e5dace", padding: "3px 4px", whiteSpace: "nowrap" }}>{h}</th>)}</tr></thead>
             <tbody>{orders.map(order => (
               <tr key={order.orderNo}>
-                <td style={{ padding: "3px 6px" }}><input type="checkbox" disabled={busy} checked={!!checked[order.orderNo]} onChange={event => persistChecks({ ...checked, [order.orderNo]: event.target.checked })} /></td>
-                <td style={{ padding: "3px 6px" }}>{order.orderNo}</td><td style={{ padding: "3px 6px" }}>{order.receiver}</td>
-                <td style={{ padding: "3px 6px" }}>{order.itemName}</td><td style={{ padding: "3px 6px" }}>{order.totalQuantity}</td>
+                <td style={{ padding: "3px 4px", verticalAlign: "top" }}><input type="checkbox" disabled={busy} checked={!!checked[order.orderNo]} onChange={event => persistChecks({ ...checked, [order.orderNo]: event.target.checked })} /></td>
+                <td style={{ padding: "3px 4px", whiteSpace: "nowrap", verticalAlign: "top" }}>{order.orderNo}</td><td style={{ padding: "3px 4px", whiteSpace: "nowrap", verticalAlign: "top" }}>{order.receiver}</td>
+                <td style={{ padding: "3px 4px", width: "100%", wordBreak: "keep-all", overflowWrap: "anywhere", verticalAlign: "top" }}>{order.itemName}</td><td style={{ padding: "3px 4px", whiteSpace: "nowrap", verticalAlign: "top" }}>{order.totalQuantity}</td>
               </tr>
             ))}</tbody>
           </table>

@@ -32,6 +32,7 @@ export type DomeggookOrder = {
   mobile: string;
   request: string;
   itemName: string;
+  fullItemName: string;
   totalQuantity: number;
   lines: DomeggookOrderLine[];
 };
@@ -121,10 +122,11 @@ export function groupDomeggookOrders(lines: DomeggookOrderLine[]): DomeggookOrde
     const totalQuantity = group.reduce((sum, line) => sum + line.quantity, 0);
     const options = group.map(line => shortOption(line.option, line.quantity)).join("/");
     const base = first.productName || first.modelName;
-    const itemName = `${base} ${options}`.slice(0, MAX_ITEM_NAME);
+    const fullItemName = `${base} ${options}`;
+    const itemName = fullItemName.slice(0, MAX_ITEM_NAME);
     return {
       orderNo, receiver: first.receiver, address: first.address, zip: first.zip, phone: first.phone, mobile: first.mobile, request: first.request,
-      itemName, totalQuantity, lines: group,
+      itemName, fullItemName, totalQuantity, lines: group,
     };
   });
 }

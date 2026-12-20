@@ -13,6 +13,7 @@ function Log($m) {
 }
 function Notify($text) {
   if ($DryRun) { return }
+  if ($mode -eq 'dome') { return }
   try { [void](New-Object -ComObject WScript.Shell).Popup($text, 10, 'NOID-B 한진 자동 출력', 64) } catch {}
 }
 $created = $false
