@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
       const orderNo = String(item?.orderNo ?? "").trim();
       const trackingNo = String(item?.trackingNo ?? "").replace(/\D/g, "");
       if (!/^\d{5,}$/.test(orderNo)) throw new Error(`주문번호를 확인해 주세요: ${orderNo || "비어 있음"}`);
-      if (trackingNo.length < 8) throw new Error(`주문 ${orderNo}의 송장번호가 올바르지 않습니다.`);
+      if (!/^[1-9]\d{11}$/.test(trackingNo)) throw new Error(`주문 ${orderNo}의 송장번호(한진 12자리)가 올바르지 않습니다: ${trackingNo}`);
       map.set(orderNo, trackingNo);
     }
     const rows = [...map.entries()].map(([orderNo, trackingNo]) => ({ orderNo, trackingNo }));

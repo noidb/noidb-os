@@ -23,6 +23,13 @@ $MaxAgeHours = 3
 
 try {
   Log ("=== start (DryRun={0}) ===" -f $DryRun)
+  # make sure the OK-button watcher for the Windows print dialog is running (single instance, downloaded fresh)
+  try {
+    $wd = Join-Path $env:LOCALAPPDATA 'NoidbHanjin'
+    $wf = Join-Path $wd 'hanjin_ok_watcher.ps1'
+    try { Invoke-WebRequest -UseBasicParsing 'https://noidb-os.vercel.app/downloads/hanjin_ok_watcher.ps1' -OutFile ($wf + '.new') -TimeoutSec 15; if ((Get-Item ($wf + '.new')).Length -gt 1000) { Move-Item ($wf + '.new') $wf -Force } } catch {}
+    if (Test-Path $wf) { Start-Process powershell.exe -ArgumentList @('-NoProfile','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',$wf) -WindowStyle Hidden; Log 'ok watcher started' }
+  } catch { Log ('watcher start failed: ' + $_.Exception.Message) }
 
   # 1) newest invoice upload file (safety: must be recent). Coupang file or Domeggook file: the newer one wins.
   $DomeDir = 'G:\내 드라이브\쿠팡외발주관리\도매꾹'
@@ -138,7 +145,8 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
       foreach ($row in @($t.rows)) {
         $cells = @($row)
         $order = $cells | Where-Object { $_ -match '^\d{7,9}$' } | Select-Object -First 1
-        $track = $cells | Where-Object { $_ -match '^\d{10,12}$' -and $_ -ne $order } | Select-Object -First 1
+        $track = $cells | Where-Object { $_ -match '^[1-9]\d{3}-?\d{4}-?\d{4}$' -and $_ -ne $order } | Select-Object -First 1
+        if ($track) { $track = ($track -replace '-', '') }
         if ($order -and $track) { $found[[string]$order] = [string]$track }
       }
     }
@@ -243,7 +251,7 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
   if (-not $pre) { Click $cb '전체 선택'; Start-Sleep -Milliseconds 700 }
   $checked = Js ('(()=>{const e=' + $cb + ';return e?e.classList.contains("is-checked"):false})()')
   if (-not $checked) { throw "목록 전체 선택이 되지 않았습니다." }
-  if ($mode -ne 'dome') {
+  if ($true) {
     Click (Sel '운임타입') '운임타입'
     Start-Sleep -Milliseconds 500
     $items = Js '[...document.querySelectorAll(".el-select-dropdown__item")].filter(vis).map(T).join(" / ")'
@@ -257,7 +265,6 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
     $ok = Pt (Btn '확인')
     if ($ok) { Click (Btn '확인') '안내 확인' ; Start-Sleep -Seconds 1 }
   }
-  else { Start-Sleep -Seconds 2; $ok = Pt (Btn '확인'); if ($ok) { Click (Btn '확인') '안내 확인'; Start-Sleep -Seconds 1 } }
 
   # 8) web instant print
   Click (Btn '웹 즉시출력') '웹 즉시출력'
