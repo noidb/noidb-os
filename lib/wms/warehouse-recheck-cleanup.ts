@@ -91,7 +91,10 @@ export const REREG_EXTRA_HEADERS = ["기존 현재상태", "기록일", "진행�
 export function planReregistrationTab(reregRows: string[][], productDb: string[][], storage: string[][] | null) {
   const headers = (reregRows[0] || []).map(value => String(value ?? ""));
   const pdHeaders = (productDb[0] || []).map(value => String(value ?? ""));
-  const has = (list: string[], name: string) => list.some(header => squash(header) === squash(name));
+  // 2026-12-20: 제품DB 열 이름이 바뀌어도(현재고→창고재고, 재고현황→쿠팡재고) 같은 열로 본다. 이름만 달라서 탭을 통째로 다시 만들던 사고 방지.
+  const ALIAS: Record<string, string> = { "현재고": "창고재고", "재고현황": "쿠팡재고" };
+  const canon = (value: string) => { const k = squash(value); return ALIAS[k] || k; };
+  const has = (list: string[], name: string) => list.some(header => canon(header) === canon(name));
   const needsRebuild = headers.length > 0 && pdHeaders.length > 0 && pdHeaders.some(header => header && !has(headers, header));
   const skuCol = find(headers, "SKU ID", "SKUID");
   const pdSku = find(pdHeaders, "SKU ID", "SKUID");
@@ -111,7 +114,7 @@ export function planReregistrationTab(reregRows: string[][], productDb: string[]
       const full = id ? fullBySku.get(id) : undefined;
       if (full) filled++;
       rows.push(newHeaders.map(header => {
-        const own = headers.findIndex(value => squash(value) === squash(header));
+        const own = headers.findIndex(value => canon(value) === canon(header));
         const ownValue = own >= 0 ? String(row[own] ?? "") : "";
         if (REREG_EXTRA_HEADERS.some(extra => squash(extra) === squash(header))) return ownValue;
         const src = full ? full.headers.findIndex(value => squash(value) === squash(header)) : -1;
