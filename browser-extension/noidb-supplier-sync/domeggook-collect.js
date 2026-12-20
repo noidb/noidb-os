@@ -85,7 +85,28 @@
     if (!submit) return { ok: false, error: "송장 파일은 올렸지만 등록 버튼을 찾지 못했습니다.", buttons: buttonTexts(target.doc), pageText: text(target.doc.body).slice(0, 300) };
     submit.click();
     await sleep(4000);
-    const resultText = allDocs().map(doc => text(doc.body)).join(" | ").slice(0, 600);
+    // 파일의 택배사 이름이 도매꾹 목록과 안 맞아 '직접입력'으로 들어오는 경우가 있어, 줄마다 '한진택배'를 직접 고르고 '송장정보수정처리'로 저장한다.
+    let fixed = 0;
+    for (const doc of allDocs()) {
+      for (const select of doc.querySelectorAll("select")) {
+        const option = [...select.options].find(o => text(o) === "한진택배");
+        if (!option || select.value === option.value) continue;
+        if (!/직접입력/.test(text(select.options[select.selectedIndex] || select))) continue;
+        select.value = option.value;
+        select.dispatchEvent(new (doc.defaultView || window).Event("change", { bubbles: true }));
+        fixed++;
+      }
+    }
+    let saved = "";
+    if (fixed) {
+      await sleep(800);
+      for (const doc of allDocs()) {
+        const save = [...doc.querySelectorAll("button,a,input[type=button]")].filter(visible).find(el => /송장정보수정처리/.test(text(el) || el.value || ""));
+        if (save) { save.click(); saved = "송장정보수정처리"; break; }
+      }
+      await sleep(3000);
+    }
+    const resultText = (`택배사 보정 ${fixed}건 ${saved} | ` + allDocs().map(doc => text(doc.body)).join(" | ")).slice(0, 600);
     return { ok: true, clicked: text(submit), resultText };
   }
   async function shipOrders({ orderNos }) {
