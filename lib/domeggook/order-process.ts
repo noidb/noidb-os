@@ -120,7 +120,7 @@ export function groupDomeggookOrders(lines: DomeggookOrderLine[]): DomeggookOrde
     const first = group[0];
     const totalQuantity = group.reduce((sum, line) => sum + line.quantity, 0);
     const options = group.map(line => shortOption(line.option, line.quantity)).join("/");
-    const base = first.modelName || first.productName;
+    const base = first.productName || first.modelName;
     const itemName = `${base} ${options}`.slice(0, MAX_ITEM_NAME);
     return {
       orderNo, receiver: first.receiver, address: first.address, zip: first.zip, phone: first.phone, mobile: first.mobile, request: first.request,
