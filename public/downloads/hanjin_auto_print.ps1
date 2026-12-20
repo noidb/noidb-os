@@ -9,6 +9,7 @@ function Log($m) {
   $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m
   Write-Host $line
   try { [IO.File]::AppendAllText($log, $line + "`r`n", [Text.Encoding]::UTF8) } catch {}
+  try { [IO.File]::AppendAllText('G:\내 드라이브\쿠팡외발주관리\도매꾹\한진자동출력로그.txt', (Get-Date -Format 'MM-dd ') + $line + "`r`n", [Text.Encoding]::UTF8) } catch {}
 }
 function Notify($text) {
   if ($DryRun) { return }
@@ -277,6 +278,7 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
 }
 catch {
   Log ("STOP: " + $_.Exception.Message)
+  if ($mode -eq 'dome') { try { Save-DomeResult $false @{} ("STOP: " + $_.Exception.Message) $null } catch {} }
   Notify ("자동 출력이 멈췄습니다: " + $_.Exception.Message)
   Write-Host ""
   Write-Host ("멈춤: " + $_.Exception.Message) -ForegroundColor Yellow
