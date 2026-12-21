@@ -1068,8 +1068,7 @@ export default function Home() {
     if (!model) return;
     let active = true;
     void (async () => {
-      const prepared = await loadPreparedPhotos(model).catch(() => []);
-      if (!active) return;
+      // 2026-12-21 사진(용량 큼)을 읽는 동안 기본정보 칸이 비어 보이지 않게, 기본정보 채우기를 먼저 하고 사진은 마지막에 읽는다.
       const letters = model.match(/^([wmu])([a-z]+?)\d/);
       const gender = letters?.[1] === "m" ? "남성" : letters?.[1] === "u" ? "남녀공용" : "여성";
       const category = (productOptionsSnapshot?.categories || BUILTIN_CATEGORIES).find(item => item.letter === letters?.[2])?.name || DEFAULT_PRODUCT.category;
@@ -1143,6 +1142,8 @@ export default function Home() {
           setMessage(`${model}는 이미 등록된 모델이라 제품DB의 모델명·상품명·사이즈·치수·가격을 채웠습니다. 3번에서 확인해주세요.`);
         }
       } catch { /* DB 조회 실패는 기존처럼 빈 칸으로 시작 */ }
+      const prepared = await loadPreparedPhotos(model).catch(() => []);
+      if (!active) return;
       if (!prepared.length) { setPhotoMessage(`${model} 사진을 찾지 못했습니다. 사진선택 화면에서 다시 보내주세요.`); return; }
       setPhotos([{ id: prepared[0].id, name: prepared[0].name, dataUrl: prepared[0].dataUrl }]);
       setUploadPool(prepared.map(photo => ({ dataUrl: photo.dataUrl, fileName: photo.name })));
