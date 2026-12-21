@@ -1248,9 +1248,9 @@ export default function Home() {
                 dimension: prev.dimension || String(sheetRow.dimension || "").trim(),
                 cost: prev.cost || String(sheetRow.costVatIncluded || ""),
                 price: prev.price || String(sheetRow.salePrice || ""),
-                coupangTitle: prev.coupangTitle || String(sheetRow.productName || "").split(",")[0].trim(),
+                coupangTitle: String(sheetRow.productName || "").split(",")[0].trim() || prev.coupangTitle,
               }));
-              setMessage(`${requestedModel}: 시트에 있는 사이즈·치수·가격을 채웠습니다. 3번에서 확인해주세요.`);
+              setReregisterOldTitle(String(sheetRow.productName || "").split(",")[0].trim()); setMessage(`${requestedModel}: 시트에 있는 상품명·사이즈·치수·가격을 채웠습니다. 3번에서 확인해주세요.`);
             }
           } catch { /* 조회 실패는 기존처럼 둔다 */ }
         }
