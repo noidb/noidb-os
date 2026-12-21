@@ -21,11 +21,11 @@ export async function GET(request: Request) {
     if (modelParam) {
       const [dbResult, modelTabs] = await Promise.all([fetchProductCatalog({ includePending: true }), fetchSpreadsheetTabs()]);
       const modelTitles = modelTabs.map(tab => tab.title);
-      const tabNames = [pickLowPerformanceTab(modelTitles), OTHER_REREGISTRATION_TAB, STOPPED_TAB].filter((title): title is string => Boolean(title) && modelTitles.includes(title!));
+      const tabNames = ["재고과다", pickLowPerformanceTab(modelTitles), OTHER_REREGISTRATION_TAB, STOPPED_TAB].filter((title): title is string => Boolean(title) && modelTitles.includes(title!));
       const doneItems = (await Promise.all(tabNames.map(title => fetchCatalogItemsFromTab(title, { includeDone: true })))).flat();
       const same = (item: { modelName?: string; modelSku?: string }) => String(item.modelName || "").trim().toLowerCase() === modelParam
         || String(item.modelSku || "").trim().toLowerCase().startsWith(modelParam);
-      // 제품DB 줄을 먼저(최신), 없으면 옛 SKU 탭 줄.
+      // 제품DB 줄을 먼저(최신), 없으면 재고과다 탭·옛 SKU 탭 줄(재고과다 탭이 맨 앞).
       const fromDb = dbResult.items.filter(same);
       return NextResponse.json({ configured: dbResult.configured, items: fromDb.length ? fromDb : doneItems.filter(same) }, { headers: { "Cache-Control": "no-store" } });
     }
