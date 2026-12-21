@@ -4818,7 +4818,7 @@ export default function Home() {
           <Field label="원가 (부가세포함)">
             <input inputMode="numeric" value={product.cost} onChange={e => { setCostExVatInput(""); update("cost", e.target.value); }} />
           </Field>
-          <Field label="판매가">
+          <Field label="쿠팡 판매가">
             <input inputMode="numeric" value={product.price} onChange={e => update("price", e.target.value)} />
           </Field>
           <Field label="도매매 판매가">
