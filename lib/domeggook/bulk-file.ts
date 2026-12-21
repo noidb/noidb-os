@@ -184,7 +184,7 @@ export function buildDomeggookRow(input: DomeggookModelInput): string[] {
     "주문옵션 / 재고 초기값": DOMEGGOOK_FIXED.stock,
     "과세유형": "과세",
     "배송방법": "택배",
-    "배송준비기간": "2",
+    "배송준비기간": "1", // 도매꾹 양식: 일수 0~21 (0=당일출고, 1=익일출고)
     "도매꾹 / 배송비부과기준": DOMEGGOOK_FIXED.shippingRule,
     "도매꾹 / 배송금액": DOMEGGOOK_FIXED.shippingAmount,
     "도매매 / 배송비부과기준": DOMEGGOOK_FIXED.shippingRule,
