@@ -177,7 +177,7 @@ export default function DomeggookBulkPanel() {
                 {ready.map(m => (
                   <li key={m.model}>
                     {m.model} · {m.title} · 색상 {m.colors.join(", ") || "없음"}
-                    {m.categoryText && <div style={{ color: "var(--brand-sage-dark)", fontSize: 13 }}>· {m.categoryText}</div>}
+                    {m.categoryText && <div style={{ color: "var(--brand-ink)", fontSize: 13 }}>· {m.categoryText}</div>}
                     {m.categoryDetails && (
                       <form key={m.categoryDetails.key + m.categoryDetails.material + m.categoryDetails.weight + m.categoryDetails.volume} style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 13, margin: "3px 0" }}
                         onSubmit={e => { e.preventDefault(); void saveDetails(`model:${m.model}`, e.currentTarget); }}>
@@ -187,7 +187,7 @@ export default function DomeggookBulkPanel() {
                         <button className="secondaryButton" type="submit" disabled={!!busy} style={{ padding: "4px 10px", fontSize: 13 }}>이 상품 값 저장</button>
                       </form>
                     )}
-                    {m.notes.map(note => <div key={note} style={{ color: "var(--brand-bronze)", fontSize: 13 }}>· {note}</div>)}
+                    {m.notes.map(note => <div key={note} style={{ color: "var(--brand-ink)", fontSize: 13 }}>· {note}</div>)}
                   </li>
                 ))}
               </ul>
@@ -238,7 +238,7 @@ export default function DomeggookBulkPanel() {
             <p className="dangerAlert">통합 파일을 드라이브에 저장하지 못해 다운로드로 대신 받았습니다(이유: {result.combined.error || "알 수 없음"}). 브라우저 다운로드 폴더를 확인해 주세요.</p>
           ) : (
             <div style={{ padding: 10, border: "1px solid var(--brand-sand)", borderRadius: 10, background: "#fffaf2", margin: "6px 0" }}>
-              <div style={{ fontSize: 16, fontWeight: 700, color: "var(--brand-sage-dark)" }}>자동 저장됨 ✓ (직접 저장하지 않아도 됩니다)</div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: "var(--brand-ink)" }}>자동 저장됨 ✓ (직접 저장하지 않아도 됩니다)</div>
               <div style={{ fontSize: 15, margin: "4px 0 8px", wordBreak: "break-all" }}>{fullPath(result.combined.folder, result.combined.name)}</div>
               <CopyPathButton text={fullPath(result.combined.folder, result.combined.name)} />
               <OpenFolderLinkButton folder={result.combined.folder} />
