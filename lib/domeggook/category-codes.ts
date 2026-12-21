@@ -43,6 +43,10 @@ export const DEFAULT_VOLUME = "20 x 20 x 5";
 export const DEFAULT_WEIGHT = "150g";
 export const DEFAULT_MATERIAL = "폴리에스터";
 
+export function normalizeVolume(v: string) {
+  return v.replace(/\s+/g, "").replace(/[X×]/g, "x");
+}
+
 export type CategoryDetails = Record<string, { material?: string; weight?: string; volume?: string }>;
 
 /** 소재·무게·부피 입력 검사. 문제가 있으면 안내 글, 없으면 빈 글자. */

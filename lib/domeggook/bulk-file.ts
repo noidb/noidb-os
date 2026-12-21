@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import type { DomeggookCategoryInfo } from "./category-codes";
+import { normalizeVolume, type DomeggookCategoryInfo } from "./category-codes";
 import { resolveMinComplyPrice } from "./min-price";
 
 /**
@@ -160,7 +160,7 @@ export function buildDomeggookRow(input: DomeggookModelInput): string[] {
     "제조사": DOMEGGOOK_FIXED.maker,
     "안전인증정보": "N",
     "성인인증필요여부": "N",
-    "부피": category.volume,
+    "부피": normalizeVolume(category.volume),
     "무게": category.weight,
     "공급사상품코드": input.model,
     "대표이미지": driveImageUrl(input.thumbnailId),
@@ -192,7 +192,7 @@ export function buildDomeggookRow(input: DomeggookModelInput): string[] {
     "묶음배송 설정": DOMEGGOOK_FIXED.addressCode,
     "반품배송지": DOMEGGOOK_FIXED.addressCode,
     "반품배송금액": DOMEGGOOK_FIXED.shippingFee,
-    "무료배송시 왕복부과": "N",
+    "무료배송시 왕복부과": "Y",
     "상품등록기간": "365",
     "즉시진열여부": "Y",
   };
