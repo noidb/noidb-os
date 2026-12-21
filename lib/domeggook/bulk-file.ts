@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
 import type { DomeggookCategoryInfo } from "./category-codes";
+import { resolveMinComplyPrice } from "./min-price";
 
 /**
  * 2026-12-15 도매꾹 대량등록(엑셀 업로드) 파일 만들기.
@@ -33,7 +34,6 @@ export const DOMEGGOOK_FIXED = {
   shippingRule: "선결제:수량별비례",
   shippingAmount: "50:3000\n50:3000",
   addressCode: "SA0049372",
-  minDomemaePrice: "9900",
   care: "세탁 시 손세탁 권장, 직사광선 피하기",
   warranty: "제품 이상 시 공정거래위원회 고시 소비자분쟁해결기준에 의거 보상",
   afterService: "노이드비 고객센터 (도매꾹 1대1 문의로 접수)",
@@ -109,6 +109,8 @@ export type DomeggookModelInput = {
   colors: string[];
   wholesalePrice: string;
   domemaePrice: string;
+  /** 도매매 최저판매준수가격(시트 '최저판매준수가격' 칸, 비면 도매매가×3 자동) */
+  minComplyPrice?: string;
   /** 대표이미지(모델명_썸네일.jpg) 드라이브 파일 ID */
   thumbnailId: string;
   /** 상세 조각(모델명_01~NN.jpg) 드라이브 파일 ID, 순서대로 */
@@ -133,6 +135,8 @@ export function buildDomeggookRow(input: DomeggookModelInput): string[] {
   if (!wholesale) throw new Error(`${input.model}: 도매꾹 판매가 형식이 올바르지 않습니다(${input.wholesalePrice}).`);
   const domemae = domemaePrice(input.domemaePrice);
   if (!domemae) throw new Error(`${input.model}: 도매매 판매가가 비어 있습니다.`);
+  const minComply = resolveMinComplyPrice(input.minComplyPrice, input.domemaePrice);
+  if (!minComply) throw new Error(`${input.model}: 최저판매준수가격을 정할 수 없습니다(도매매 판매가 확인).`);
   const { keywords } = domeggookKeywords(input.tags, title);
   const th = 'style="border:1px solid #ddd;padding:6px;background:#f5f5f5;width:30%"';
   const td = 'style="border:1px solid #ddd;padding:6px"';
@@ -170,7 +174,7 @@ export function buildDomeggookRow(input: DomeggookModelInput): string[] {
     "도매꾹 / 배수단위판매": "N",
     "도매꾹 / 가격흥정 허용": "N",
     "도매매 / 판매단가": domemae,
-    "도매매 / 최저판매준수가격": DOMEGGOOK_FIXED.minDomemaePrice,
+    "도매매 / 최저판매준수가격": minComply,
     "주문옵션 / 사용여부": "Y",
     "주문옵션 / 유형": "조합형",
     "주문옵션 / 옵션명": "색상",

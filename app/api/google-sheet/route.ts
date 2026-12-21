@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildSkuRows, dimensionText, parseNumber, supplierLabel, supplyPrice } from "@/lib/excel/common";
 import type { ExportPayload } from "@/lib/excel/types";
+import { resolveMinComplyPrice } from "@/lib/domeggook/min-price";
 import { appendSheetRows, ensureHiddenSheet, ensureSheetColumns, fetchSheetRows, fetchSpreadsheetTabs, isWmsGoogleSheetsConfigured, updateSheetCells } from "@/lib/wms/google-sheets";
 
 export const runtime = "nodejs";
@@ -47,7 +48,7 @@ function productDbRow(values: {
 const OVERSTOCK_TAB = "재고과다";
 const OVERSTOCK_LOG_TAB = "재고과다_덮어쓰기기록";
 const OVERSTOCK_LOG_HEADERS = ["기록시각", "모델명", "모델SKU", "행번호", "칸", "이전 값", "새 값"];
-const OVERSTOCK_NUMBER_COLUMNS = ["원가(부가세포함)", "쿠팡 판매가", "공급가", "마진", "도매매 판매가"];
+const OVERSTOCK_NUMBER_COLUMNS = ["원가(부가세포함)", "쿠팡 판매가", "공급가", "마진", "도매매 판매가", "최저판매준수가격"];
 
 function sameOverstockValue(name: string, before: string, after: string) {
   if (OVERSTOCK_NUMBER_COLUMNS.includes(name)) {
@@ -214,6 +215,8 @@ export async function POST(req: NextRequest) {
         "창고번호": row[6], "이미지": row[8], "상품명": row[9], "색상": row[10], "주얼리사이즈": row[11], "치수": row[12],
         "원가(부가세포함)": row[13], "쿠팡 판매가": row[14], "공급가": row[15], "제품링크": row[17], "마진": row[18],
         "제조국명": "중국", "도매꾹 판매가": wholesalePrice, "도매매 판매가": domemaePrice,
+        // 2026-12-21 직접 입력값이 없으면 도매매가×3(100원 올림)
+        "최저판매준수가격": resolveMinComplyPrice((payload.product as { minComplyPrice?: string }).minComplyPrice, domemaePrice) || "",
         // 2026-12-15 도매꾹 등록파일 만들기에서 키워드로 쓴다(없으면 상품명 단어로 채움).
         "검색태그": String(payload.tags || "").trim(),
       }));
@@ -239,7 +242,7 @@ export async function POST(req: NextRequest) {
         }
       }
       // 재고과다 탭에 '검색태그' 칸이 없으면 맨 끝에 머리글만 추가한다(Apps Script는 있는 머리글에만 씀).
-      if (isWmsGoogleSheetsConfigured()) await ensureOverstockHeader("검색태그");
+      if (isWmsGoogleSheetsConfigured()) { await ensureOverstockHeader("검색태그"); await ensureOverstockHeader("최저판매준수가격"); }
       const calledOverstock = await callWebhook({
         secret: process.env.GOOGLE_SHEETS_WEBHOOK_SECRET || "",
         action: "saveOverstock",

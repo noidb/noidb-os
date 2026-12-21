@@ -194,7 +194,7 @@ async function checkModels(): Promise<{ checks: ModelCheck[]; skipped: { sku: st
         check.imageIds = [thumb.id, ...details.map(d => d.id)];
         check.input = {
           model, category, categoryInfo: resolved.info, title, tags, dimension, colors,
-          wholesalePrice: pick("도매꾹 판매가"), domemaePrice: pick("도매매 판매가"),
+          wholesalePrice: pick("도매꾹 판매가"), domemaePrice: pick("도매매 판매가"), minComplyPrice: pick("최저판매준수가격"),
           thumbnailId: thumb.id, detailIds: details.map(d => d.id),
         };
         try { buildDomeggookRow(check.input); } catch (error) { check.problems.push(error instanceof Error ? error.message : String(error)); }

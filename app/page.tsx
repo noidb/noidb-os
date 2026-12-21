@@ -28,6 +28,7 @@ import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileEx
 import { dataUrlToBlob } from "@/lib/product-db/files";
 import { runBundleRegistration, readRegisteredModels, clearRegisteredModel } from "@/lib/supplier/bundle-register";
 import { backupModelFiles, diffModelFiles, DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, recordedOutsideFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
+import { autoMinComplyPrice } from "@/lib/domeggook/min-price";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
 import { buildProductDbZip } from "@/lib/product-db/zip";
 import { compressImageDataUrl } from "@/lib/image/compress";
@@ -74,6 +75,8 @@ type Product = {
   wholesalePrice?: string;
   /** 도매꾹용 저장 때 구글시트 재고과다 탭 '도매매 판매가'(AL열)에 넣는 값(숫자만) */
   domemaePrice?: string;
+  /** 도매매 최저판매준수가격 직접 입력(숫자만). 비우면 도매매가×3(100원 올림) 자동 */
+  minComplyPrice?: string;
   /** 카테고리 전용 쿠팡 양식 칸(칸 이름 → 이 상품만의 값) */
   extraFields?: Record<string, string>;
   /** 색상옵션 → 쿠팡 색상계열(상품마다 고친 값) */
@@ -4828,6 +4831,11 @@ export default function Home() {
                 // 도매꾹 판매가를 직접 고치지 않았을 때(이전 자동값 그대로이거나 비어 있을 때)만 자동으로 바꿈
                 if (!currentWholesale || currentWholesale === prevAuto) update("wholesalePrice", wholesaleFromDomemae(digits));
               }} />
+          </Field>
+          <Field label="최저판매준수가격 (비우면 도매매가×3 자동)">
+            <input inputMode="numeric" value={product.minComplyPrice ?? ""} placeholder={autoMinComplyPrice(product.domemaePrice ?? DEFAULT_DOMEMAE_PRICE) ?? ""}
+              onChange={e => update("minComplyPrice", e.target.value.replace(/[^\d]/g, ""))} />
+            <small style={{ color: "#6b7280" }}>도매꾹 등록파일의 '최저판매준수가격'에 들어갑니다. 지금 자동값: {autoMinComplyPrice(product.domemaePrice ?? DEFAULT_DOMEMAE_PRICE) ?? "-"}원</small>
           </Field>
           <Field label="도매꾹 판매가 (도매매가 넣으면 자동)">
             <input value={product.wholesalePrice ?? DEFAULT_WHOLESALE_PRICE} placeholder={wholesaleFromDomemae(product.domemaePrice ?? DEFAULT_DOMEMAE_PRICE) || DEFAULT_WHOLESALE_PRICE}
