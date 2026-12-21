@@ -159,7 +159,7 @@ export default function DomeggookBulkPanel() {
   };
 
   return (
-    <div className="detailMessage" style={{ marginTop: 12, padding: 12, border: "1px solid #e5d3b3", borderRadius: 10, background: "#fffaf2" }}>
+    <div className="detailMessage" style={{ marginTop: 12, padding: 12, border: "1px solid var(--brand-sand)", borderRadius: 10, background: "#fffaf2" }}>
       <strong>도매꾹 대량등록 파일</strong>
       <p style={{ margin: "6px 0" }}>재고과다 탭에서 현재상태가 &apos;도매꾹 파일생성&apos;인 상품을 모두 모아 도매꾹 업로드용 엑셀을 만듭니다. 먼저 점검 결과를 보여 드리고, 확인을 누르면 만듭니다.</p>
       <button className="secondaryButton" type="button" style={{ padding: "14px 24px", minHeight: 48, borderRadius: 12, cursor: busy ? "default" : "pointer" }} disabled={!!busy} onClick={() => void preview()}>
@@ -177,7 +177,7 @@ export default function DomeggookBulkPanel() {
                 {ready.map(m => (
                   <li key={m.model}>
                     {m.model} · {m.title} · 색상 {m.colors.join(", ") || "없음"}
-                    {m.categoryText && <div style={{ color: "#355e3b", fontSize: 13 }}>· {m.categoryText}</div>}
+                    {m.categoryText && <div style={{ color: "var(--brand-sage-dark)", fontSize: 13 }}>· {m.categoryText}</div>}
                     {m.categoryDetails && (
                       <form key={m.categoryDetails.key + m.categoryDetails.material + m.categoryDetails.weight + m.categoryDetails.volume} style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 13, margin: "3px 0" }}
                         onSubmit={e => { e.preventDefault(); void saveDetails(`model:${m.model}`, e.currentTarget); }}>
@@ -187,7 +187,7 @@ export default function DomeggookBulkPanel() {
                         <button className="secondaryButton" type="submit" disabled={!!busy} style={{ padding: "4px 10px", fontSize: 13 }}>이 상품 값 저장</button>
                       </form>
                     )}
-                    {m.notes.map(note => <div key={note} style={{ color: "#8a6d3b", fontSize: 13 }}>· {note}</div>)}
+                    {m.notes.map(note => <div key={note} style={{ color: "var(--brand-bronze)", fontSize: 13 }}>· {note}</div>)}
                   </li>
                 ))}
               </ul>
@@ -200,7 +200,7 @@ export default function DomeggookBulkPanel() {
                 {blocked.map(m => (
                   <li key={m.model}>
                     {m.model} · {m.title}
-                    {m.problems.map(problem => <div key={problem} style={{ color: "#b42318", fontSize: 13 }}>· {problem}</div>)}
+                    {m.problems.map(problem => <div key={problem} style={{ color: "var(--brand-clay)", fontSize: 13 }}>· {problem}</div>)}
                     {m.categoryChoice && m.categoryChoice.candidates.length > 0 && (
                       <div style={{ marginTop: 4, display: "grid", gap: 4 }}>
                         {m.categoryChoice.candidates.map(candidate => (
@@ -237,8 +237,8 @@ export default function DomeggookBulkPanel() {
           {result.combined.saved === false ? (
             <p className="dangerAlert">통합 파일을 드라이브에 저장하지 못해 다운로드로 대신 받았습니다(이유: {result.combined.error || "알 수 없음"}). 브라우저 다운로드 폴더를 확인해 주세요.</p>
           ) : (
-            <div style={{ padding: 10, border: "1px solid #b7d8bd", borderRadius: 10, background: "#f1faf3", margin: "6px 0" }}>
-              <div style={{ fontSize: 16, fontWeight: 700, color: "#1f6b34" }}>자동 저장됨 ✓ (직접 저장하지 않아도 됩니다)</div>
+            <div style={{ padding: 10, border: "1px solid var(--brand-sand)", borderRadius: 10, background: "#fffaf2", margin: "6px 0" }}>
+              <div style={{ fontSize: 16, fontWeight: 700, color: "var(--brand-sage-dark)" }}>자동 저장됨 ✓ (직접 저장하지 않아도 됩니다)</div>
               <div style={{ fontSize: 15, margin: "4px 0 8px", wordBreak: "break-all" }}>{fullPath(result.combined.folder, result.combined.name)}</div>
               <CopyPathButton text={fullPath(result.combined.folder, result.combined.name)} />
               <OpenFolderLinkButton folder={result.combined.folder} />
