@@ -1234,6 +1234,26 @@ export default function Home() {
           warehouse: String(first.warehouseNumber || ""),
           keyword: "", searchTags: "", replacementSku: "",
         });
+        // 2026-12-21 Wing 등록검토(로켓 미등록) 카드로 연 모델은 Wing 자료에 사이즈·치수·가격이 없다. 시트(제품DB·재고과다·옛 SKU 탭)에 그 모델 줄이 있으면 빈 칸만 채운다.
+        if (rocketModel) {
+          try {
+            const lookup = await fetch(`/api/wms/product-registration-catalog?model=${encodeURIComponent(requestedModel.toLowerCase())}`, { cache: "no-store" });
+            const found = lookup.ok ? await lookup.json() : null;
+            const sheetRow = Array.isArray(found?.items) ? found.items[0] : null;
+            if (active && sheetRow) {
+              setProduct(prev => ({
+                ...prev,
+                supplier: prev.supplier || String(sheetRow.vendorName || ""),
+                sizes: String(sheetRow.jewelrySize || "").trim() || prev.sizes,
+                dimension: prev.dimension || String(sheetRow.dimension || "").trim(),
+                cost: prev.cost || String(sheetRow.costVatIncluded || ""),
+                price: prev.price || String(sheetRow.salePrice || ""),
+                coupangTitle: prev.coupangTitle || String(sheetRow.productName || "").split(",")[0].trim(),
+              }));
+              setMessage(`${requestedModel}: 시트에 있는 사이즈·치수·가격을 채웠습니다. 3번에서 확인해주세요.`);
+            }
+          } catch { /* 조회 실패는 기존처럼 둔다 */ }
+        }
         const selectedPhotos = await loadPreparedPhotos(requestedModel).catch(() => []);
         if (!active) return;
         if (selectedPhotos.length) {
