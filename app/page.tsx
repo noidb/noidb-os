@@ -1111,6 +1111,38 @@ export default function Home() {
         if (info.problems.length) notes.push(`상품정보 파일 형식 확인 필요: ${info.problems.join(" ")}`);
         setMessage(notes.join(" "));
       }
+      // 2026-12-21 이미 쿠팡에 등록된 모델(제품DB·옛 SKU 탭에 줄이 있음)이 신상품 폴더로 열린 경우: 모델명·상품명·사이즈·치수·원가·판매가를 DB값으로 채운다.
+      // 상품정보.txt에 적은 값이 있으면 그 값이 우선이다.
+      try {
+        const lookup = await fetch(`/api/wms/product-registration-catalog?model=${encodeURIComponent(model)}`, { cache: "no-store" });
+        const found = lookup.ok ? await lookup.json() : null;
+        const rows: any[] = Array.isArray(found?.items) ? found.items : [];
+        if (active && rows.length) {
+          const first = rows[0];
+          const colorList = [...new Set(rows.map((item: any) => {
+            const label = String(item.optionLabel || "").split("|").pop()?.trim() || "";
+            return label === String(item.modelSku || "").trim() ? "" : label.replace(/^\[색상\]\s*/, "").replace(/\s*\d+(?:\.\d+)?\s*호\s*$/u, "").trim();
+          }).filter(Boolean))];
+          const dbGender = String(first.gender || "") === "공용" ? "남녀공용" : String(first.gender || "");
+          setProduct(prev => ({
+            ...prev,
+            supplier: info?.supplier ? prev.supplier : String(first.vendorName || prev.supplier),
+            category: titleParts?.category ? prev.category : String(first.category || prev.category),
+            gender: titleParts?.gender ? prev.gender : (dbGender || prev.gender),
+            modelName: model,
+            colors: colorList.length ? colorList.join(",") : prev.colors,
+            sizes: String(first.jewelrySize || "").trim() || prev.sizes,
+            coupangTitle: info?.titleText ? prev.coupangTitle : (String(first.productName || "").split(",")[0].trim() || prev.coupangTitle),
+            dimension: info?.dimension ? prev.dimension : (String(first.dimension || "").trim() || prev.dimension),
+            cost: info?.costExVat || info?.costIncVat ? prev.cost : (String(first.costVatIncluded || "") || prev.cost),
+            price: info?.price ? prev.price : (String(first.salePrice || "") || prev.price),
+            warehouse: String(first.warehouseNumber || "") || prev.warehouse,
+          }));
+          setReregisterOldTitle(String(first.productName || "").split(",")[0].trim());
+          setReregisterModelName(model);
+          setMessage(`${model}는 이미 등록된 모델이라 제품DB의 모델명·상품명·사이즈·치수·가격을 채웠습니다. 3번에서 확인해주세요.`);
+        }
+      } catch { /* DB 조회 실패는 기존처럼 빈 칸으로 시작 */ }
       if (!prepared.length) { setPhotoMessage(`${model} 사진을 찾지 못했습니다. 사진선택 화면에서 다시 보내주세요.`); return; }
       setPhotos([{ id: prepared[0].id, name: prepared[0].name, dataUrl: prepared[0].dataUrl }]);
       setUploadPool(prepared.map(photo => ({ dataUrl: photo.dataUrl, fileName: photo.name })));

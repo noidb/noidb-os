@@ -13,8 +13,22 @@ export const dynamic = "force-dynamic";
  * 그 탭의 줄도 함께 보낸다(sourceTab = 탭 이름). 같은 모델의 제품DB 줄과 한 묶음으로 보여 재등록할 수 있다.
  * 제품DB 줄 중 실적저조SKU 탭에서 아직 끝나지 않은 SKU는 재등록구분을 '재등록SKU탭'으로 채운다(예전 방식 유지).
  */
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    // 2026-12-21 ?model=wh011301 : 그 모델의 제품DB 줄 + 옛 SKU 탭 줄(재등록 완료 줄 포함)만 읽기 전용으로 돌려준다.
+    // 사진선택에서 '신상품 폴더'로 열린 모델(이미 쿠팡에 등록돼 있는데 목록에는 안 잡힌 모델)의 상품명·사이즈·치수를 채우는 데 쓴다.
+    const modelParam = new URL(request.url).searchParams.get("model")?.trim().toLowerCase() || "";
+    if (modelParam) {
+      const [dbResult, modelTabs] = await Promise.all([fetchProductCatalog({ includePending: true }), fetchSpreadsheetTabs()]);
+      const modelTitles = modelTabs.map(tab => tab.title);
+      const tabNames = [pickLowPerformanceTab(modelTitles), OTHER_REREGISTRATION_TAB, STOPPED_TAB].filter((title): title is string => Boolean(title) && modelTitles.includes(title!));
+      const doneItems = (await Promise.all(tabNames.map(title => fetchCatalogItemsFromTab(title, { includeDone: true })))).flat();
+      const same = (item: { modelName?: string; modelSku?: string }) => String(item.modelName || "").trim().toLowerCase() === modelParam
+        || String(item.modelSku || "").trim().toLowerCase().startsWith(modelParam);
+      // 제품DB 줄을 먼저(최신), 없으면 옛 SKU 탭 줄.
+      const fromDb = dbResult.items.filter(same);
+      return NextResponse.json({ configured: dbResult.configured, items: fromDb.length ? fromDb : doneItems.filter(same) }, { headers: { "Cache-Control": "no-store" } });
+    }
     const [result, pending, tabs] = await Promise.all([
       fetchProductCatalog({ includePending: true }),
       loadPendingReregistrationSkuIds(),

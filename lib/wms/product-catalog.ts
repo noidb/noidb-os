@@ -178,10 +178,10 @@ export type CatalogItemWithTab = ProductCatalogItem & { sourceTab?: string };
  * 옛 SKU 탭(실적저조SKU·그 외 재등록SKU·판매중지SKU)의 줄을 제품DB와 같은 방식으로 읽는다.
  * 탭 열은 제품DB 열과 같다. 진행상태가 '완료'이거나 새 SKU ID가 적힌 줄(재등록 끝남)은 뺀다.
  */
-export async function fetchCatalogItemsFromTab(title: string): Promise<CatalogItemWithTab[]> {
+export async function fetchCatalogItemsFromTab(title: string, options: { includeDone?: boolean } = {}): Promise<CatalogItemWithTab[]> {
   const rows = await fetchSheetRows(title, { valueRenderOption: "FORMULA" });
   return rowsToObjects(rows)
-    .filter(row => !String(row["진행상태"] ?? "").includes("완료") && !String(row["새 SKU ID"] ?? "").trim())
+    .filter(row => options.includeDone || (!String(row["진행상태"] ?? "").includes("완료") && !String(row["새 SKU ID"] ?? "").trim()))
     .map(row => ({ ...mapCatalogRow(row), sourceTab: title }))
     .filter(hasCatalogIdentity);
 }
