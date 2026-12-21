@@ -1439,11 +1439,13 @@ export default function ProductCatalogPage() {
     setPreparing(modelName);
     setFolderMessage("");
     try {
-      await savePreparedPhotos(modelName, selectedPhotos, analysisId);
+      const skippedPhotos = await savePreparedPhotos(modelName, selectedPhotos, analysisId);
+      let skippedDetail = "";
       // 다시 열 때 기존 상세페이지 후보를 못 찾았으면, 전에 골라 둔 상세페이지를 지우지 않고 그대로 둔다.
       // ("사용하지 않음"을 고른 경우에만 비운다.)
       const keepPrevious = !chosenDetail && detailChoices[modelName] !== "none" && Boolean(await loadPreparedDetail(modelName).catch(() => null));
-      if (!keepPrevious) await savePreparedDetail(modelName, chosenDetail);
+      if (!keepPrevious) skippedDetail = await savePreparedDetail(modelName, chosenDetail);
+      const skippedNote = [skippedPhotos.length ? `파일을 못 찾아 건너뛴 사진 ${skippedPhotos.length}장(${skippedPhotos.slice(0, 3).join(", ")}${skippedPhotos.length > 3 ? " 등" : ""})` : "", skippedDetail ? `상세페이지 ${skippedDetail} 건너뜀` : ""].filter(Boolean).join(" · ");
       window.localStorage.setItem(REREGISTRATION_PREP_KEY, JSON.stringify({ modelName, items: groupItems }));
       // 제품DB에 없는 로켓 미등록 모델은 신규 등록으로 연다(제품DB가 아니라 로켓 미등록 목록에서 기본정보를 채운다).
       const rocketOnly = groupItems.length > 0 && groupItems.every(isRocketPendingItem);
@@ -1478,11 +1480,11 @@ export default function ProductCatalogPage() {
       }
       if (opened) {
         setOpenRegistrationHref("");
-        setFolderMessage(`${modelName}: 등록 준비를 마치고 새 탭에서 등록 화면을 열었습니다.`);
+        setFolderMessage(`${modelName}: 등록 준비를 마치고 새 탭에서 등록 화면을 열었습니다.${skippedNote ? ` (${skippedNote})` : ""}`);
       } else {
         // 팝업이 막힌 경우: 아래 "등록 화면 열기"를 직접 누르면 새 탭으로 열린다(이 창은 그대로).
         setOpenRegistrationHref(targetHref);
-        setFolderMessage(`${modelName}: 등록 준비를 마쳤습니다. 새 탭이 막혀 있으니 아래 "등록 화면 열기"를 눌러주세요.`);
+        setFolderMessage(`${modelName}: 등록 준비를 마쳤습니다. 새 탭이 막혀 있으니 아래 "등록 화면 열기"를 눌러주세요.${skippedNote ? ` (${skippedNote})` : ""}`);
       }
     } catch (error) {
       closeRegistrationTab();

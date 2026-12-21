@@ -850,17 +850,36 @@ export async function searchPhotoFolder(searchTerms: string[], existing: LocalPh
 }
 
 /** analysisId 사진을 맨 앞에 둔다 — 등록도우미는 첫 장을 AI 분석용으로, 전체를 업로드 풀로 쓴다. */
-export async function savePreparedPhotos(model: string, photos: LocalPhoto[], analysisId = "") {
-  const ordered = [...photos.filter(photo => photo.id === analysisId), ...photos.filter(photo => photo.id !== analysisId)];
-  const result = await Promise.all(ordered.slice(0, MAX_SELECTED_PHOTOS).map(async photo => ({
-    id: photo.id, name: photo.name, dataUrl: await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(photo.file);
-    }),
-  })));
+function readDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * 2026-12-21 목록에서 받아 둔 파일 사본은 원본 이동·이름 변경·동기화 뒤 NotFound로 읽히지 않는다.
+ * 읽기에 실패하면 저장된 경로로 파일을 지금 다시 열어 보고, 그래도 없으면 그 사진만 건너뛰고 이름을 알려준다.
+ * 돌려주는 값 = 건너뛴 사진 이름 목록.
+ */
+export async function savePreparedPhotos(model: string, photos: LocalPhoto[], analysisId = ""): Promise<string[]> {
+  const ordered = [...photos.filter(photo => photo.id === analysisId), ...photos.filter(photo => photo.id !== analysisId)].slice(0, MAX_SELECTED_PHOTOS);
+  const skipped: string[] = [];
+  const settled = await Promise.all(ordered.map(async photo => {
+    try { return { id: photo.id, name: photo.name, dataUrl: await readDataUrl(photo.file) }; } catch { /* 아래에서 다시 연다 */ }
+    try {
+      const [fresh] = await openSavedPhotos([{ id: photo.id, matchedBy: photo.matchedBy }]);
+      if (fresh) return { id: photo.id, name: fresh.name, dataUrl: await readDataUrl(fresh.file) };
+    } catch { /* 건너뜀 */ }
+    skipped.push(photo.id.split("/").slice(-2).join("/"));
+    return null;
+  }));
+  const result = settled.filter((item): item is PreparedPhoto => Boolean(item));
+  if (ordered.length && !result.length) throw new Error(`선택한 사진 파일을 모두 찾지 못했습니다(원본이 옮겨졌거나 이름이 바뀜): ${skipped.slice(0, 5).join(", ")}`);
   await write("prepared", { model, photos: result });
+  return skipped;
 }
 
 export async function loadPreparedPhotos(model: string): Promise<PreparedPhoto[]> {
@@ -868,8 +887,19 @@ export async function loadPreparedPhotos(model: string): Promise<PreparedPhoto[]
   return saved?.model === model ? saved.photos : [];
 }
 
-export async function savePreparedDetail(model: string, detail?: LocalPhoto) {
-  await write("prepared-detail", { model, detail: detail ? { id: detail.id, name: detail.name, file: detail.file } : null });
+/** 돌려주는 값 = 상세페이지 파일을 못 찾아 건너뛴 경우 그 이름(아니면 빈 문자열). */
+export async function savePreparedDetail(model: string, detail?: LocalPhoto): Promise<string> {
+  if (!detail) { await write("prepared-detail", { model, detail: null }); return ""; }
+  try {
+    await write("prepared-detail", { model, detail: { id: detail.id, name: detail.name, file: detail.file } });
+    return "";
+  } catch { /* 파일 사본이 낡았을 수 있어 아래에서 다시 연다 */ }
+  try {
+    const [fresh] = await openSavedPhotos([{ id: detail.id, matchedBy: detail.matchedBy }]);
+    if (fresh) { await write("prepared-detail", { model, detail: { id: fresh.id, name: fresh.name, file: fresh.file } }); return ""; }
+  } catch { /* 건너뜀 */ }
+  await write("prepared-detail", { model, detail: null });
+  return detail.id.split("/").slice(-2).join("/");
 }
 
 export async function loadPreparedDetail(model: string): Promise<PreparedDetail | null> {
