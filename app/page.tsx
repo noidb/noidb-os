@@ -621,7 +621,7 @@ function sheetIdentityFields(row: any, model: string): Partial<Product> {
   const rawCategory = String(row.category || "").trim();
   const stripped = rawCategory.replace(/^(여성|남성|남녀공용|공용)/, "").trim();
   const parsed = parseProductTitle(String(row.productName || "").split(",")[0].trim(), { genders, materials: config?.materials || DEFAULT_MATERIALS, categories });
-  const category = categories.find(name => name === rawCategory) || categories.find(name => name === stripped) || parsed.category || "";
+  const category = categories.find(name => name === rawCategory) || categories.find(name => name === stripped) || parsed.category || stripped;
   const out: Partial<Product> = { modelName: model, modelNo: model.match(/\d+/)?.[0] || "" };
   if (category) out.category = category;
   const gender = rawGender || parsed.gender || "";
