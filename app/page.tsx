@@ -4832,12 +4832,11 @@ export default function Home() {
                 if (!currentWholesale || currentWholesale === prevAuto) update("wholesalePrice", wholesaleFromDomemae(digits));
               }} />
           </Field>
-          <Field label="최저판매준수가격 (비우면 도매매가×3 자동)">
+          <Field label="최저판매준수가격">
             <input inputMode="numeric" value={product.minComplyPrice ?? ""} placeholder={autoMinComplyPrice(product.domemaePrice ?? DEFAULT_DOMEMAE_PRICE) ?? ""}
               onChange={e => update("minComplyPrice", e.target.value.replace(/[^\d]/g, ""))} />
-            <small style={{ color: "#6b7280" }}>도매꾹 등록파일의 '최저판매준수가격'에 들어갑니다. 지금 자동값: {autoMinComplyPrice(product.domemaePrice ?? DEFAULT_DOMEMAE_PRICE) ?? "-"}원</small>
           </Field>
-          <Field label="도매꾹 판매가 (도매매가 넣으면 자동)">
+          <Field label="도매꾹 판매가">
             <input value={product.wholesalePrice ?? DEFAULT_WHOLESALE_PRICE} placeholder={wholesaleFromDomemae(product.domemaePrice ?? DEFAULT_DOMEMAE_PRICE) || DEFAULT_WHOLESALE_PRICE}
               onChange={e => update("wholesalePrice", e.target.value)} />
             {(() => {
