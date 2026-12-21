@@ -612,6 +612,24 @@ async function imageUrlToDataUrl(url: string): Promise<string> {
   });
 }
 
+/** 2026-12-21 시트 줄(제품DB·재고과다·옛 SKU 탭)에서 카테고리·성별·소재·모델명을 뽑는다. 카테고리는 '여성모자'처럼 성별이 붙어 있으면 떼고, 못 맞추면 상품명 끝 글자로 찾는다. */
+function sheetIdentityFields(row: any, model: string): Partial<Product> {
+  const config = productOptionsSnapshot;
+  const categories = categoryNames(config);
+  const genders = config?.genders || DEFAULT_GENDERS;
+  const rawGender = String(row.gender || "") === "공용" ? "남녀공용" : String(row.gender || "");
+  const rawCategory = String(row.category || "").trim();
+  const stripped = rawCategory.replace(/^(여성|남성|남녀공용|공용)/, "").trim();
+  const parsed = parseProductTitle(String(row.productName || "").split(",")[0].trim(), { genders, materials: config?.materials || DEFAULT_MATERIALS, categories });
+  const category = categories.find(name => name === rawCategory) || categories.find(name => name === stripped) || parsed.category || "";
+  const out: Partial<Product> = { modelName: model, modelNo: model.match(/\d+/)?.[0] || "" };
+  if (category) out.category = category;
+  const gender = rawGender || parsed.gender || "";
+  if (gender) out.gender = gender;
+  if (parsed.material) out.material = parsed.material;
+  return out;
+}
+
 export default function Home() {
   const [product, setProduct] = useState<Product>({ ...DEFAULT_PRODUCT });
   // 신상품 등록용 보조 입력: 부가세 미포함 단가를 넣으면 원가(부가세포함)가 자동으로 채워진다. 저장되는 값은 원가(부가세포함) 하나뿐.
@@ -635,6 +653,8 @@ export default function Home() {
   const [message, setMessage] = useState("");
 
   const sizesUserEditedRef = useRef(false);
+  // 시트(DB) 값으로 채운 모델은 사진분석이 카테고리·치수·사이즈·소재·모델명을 덮지 않는다.
+  const sheetFilledRef = useRef(false);
 
   const [mainWear, setMainWear] = useState<SlotImage | null>(null);
   const [allOptions, setAllOptions] = useState<SlotImage | null>(null);
@@ -1128,7 +1148,7 @@ export default function Home() {
             supplier: info?.supplier ? prev.supplier : String(first.vendorName || prev.supplier),
             category: titleParts?.category ? prev.category : String(first.category || prev.category),
             gender: titleParts?.gender ? prev.gender : (dbGender || prev.gender),
-            modelName: model,
+            ...sheetIdentityFields(first, model),
             colors: colorList.length ? colorList.join(",") : prev.colors,
             sizes: String(first.jewelrySize || "").trim() || prev.sizes,
             coupangTitle: info?.titleText ? prev.coupangTitle : (String(first.productName || "").split(",")[0].trim() || prev.coupangTitle),
@@ -1139,6 +1159,7 @@ export default function Home() {
           }));
           setReregisterOldTitle(String(first.productName || "").split(",")[0].trim());
           setReregisterModelName(model);
+          sheetFilledRef.current = true;
           setMessage(`${model}는 이미 등록된 모델이라 제품DB의 모델명·상품명·사이즈·치수·가격을 채웠습니다. 3번에서 확인해주세요.`);
         }
       } catch { /* DB 조회 실패는 기존처럼 빈 칸으로 시작 */ }
@@ -1243,6 +1264,7 @@ export default function Home() {
             if (active && sheetRow) {
               setProduct(prev => ({
                 ...prev,
+                ...sheetIdentityFields(sheetRow, requestedModel.toLowerCase()),
                 supplier: prev.supplier || String(sheetRow.vendorName || ""),
                 sizes: String(sheetRow.jewelrySize || "").trim() || prev.sizes,
                 dimension: prev.dimension || String(sheetRow.dimension || "").trim(),
@@ -1250,7 +1272,7 @@ export default function Home() {
                 price: prev.price || String(sheetRow.salePrice || ""),
                 coupangTitle: String(sheetRow.productName || "").split(",")[0].trim() || prev.coupangTitle,
               }));
-              setReregisterOldTitle(String(sheetRow.productName || "").split(",")[0].trim()); setMessage(`${requestedModel}: 시트에 있는 상품명·사이즈·치수·가격을 채웠습니다. 3번에서 확인해주세요.`);
+              sheetFilledRef.current = true; setReregisterOldTitle(String(sheetRow.productName || "").split(",")[0].trim()); setMessage(`${requestedModel}: 시트에 있는 상품명·사이즈·치수·가격을 채웠습니다. 3번에서 확인해주세요.`);
             }
           } catch { /* 조회 실패는 기존처럼 둔다 */ }
         }
@@ -1816,7 +1838,7 @@ export default function Home() {
       setProduct(prev => {
         // 재등록은 제품DB의 실제 값(치수·사이즈·성별·카테고리)을 이미 채워뒀으니, AI의 일반적인
         // 추정값으로 덮어쓰지 않는다. 검색어(keyword)만 참고용으로 갱신한다.
-        if (reregisterModelName && !rocketNewModel) {
+        if ((reregisterModelName && !rocketNewModel) || sheetFilledRef.current) {
           return {
             ...prev,
             keyword: normalizeKeyword(data.keyword || prev.keyword, prev),
