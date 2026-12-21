@@ -4751,6 +4751,17 @@ export default function Home() {
           </Field>
           <Field label="모델번호 숫자">
             <input value={product.modelNo} readOnly={modelLocked} onChange={e => update("modelNo", e.target.value)} />
+            {modelLocked && (
+              <button type="button" className="softBeigeButton" style={{ marginTop: 6 }}
+                onClick={() => {
+                  if (!window.confirm(`지금 모델 ${reregisterModelName}의 기존 상품을 덮어쓰지 않고, 모델번호를 바꿔 새 상품으로 등록합니다. 계속할까요?`)) return;
+                  setReregisterModelName("");
+                  setReregisterOldTitle("");
+                  setMessage("새 상품으로 등록합니다. 모델번호 숫자를 바꿔 주세요(모델명은 자동으로 바뀝니다).");
+                }}>
+                새 상품으로 등록 (모델번호 바꾸기)
+              </button>
+            )}
           </Field>
           <Field label="모델명">
             <input value={model} readOnly={modelLocked} onChange={e => updateModel(e.target.value)} />
