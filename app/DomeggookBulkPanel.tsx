@@ -200,9 +200,11 @@ export default function DomeggookBulkPanel() {
             </>
           )}
           {ready.length > 0 && (
-            <button className="finalSaveAll" type="button" disabled={!!busy} onClick={() => void create()}>
+            <div style={{ display: "flex", justifyContent: "center", margin: "12px 0" }}>
+            <button className="finalSaveAll" type="button" style={{ padding: "14px 28px", minHeight: 48, borderRadius: 12, fontWeight: 700, cursor: busy ? "default" : "pointer" }} disabled={!!busy} onClick={() => void create()}>
               {busy === "create" ? "파일 만드는 중..." : `${ready.length}개 상품 파일 만들기`}
             </button>
+          </div>
           )}
           {ready.length > 0 && <p style={{ fontSize: 13 }}>만들면 그 상품 줄의 현재상태가 &apos;도매꾹 등록완료&apos;로 바뀝니다(바뀌기 전 값은 &apos;재고과다_덮어쓰기기록&apos; 탭에 남음).</p>}
         </div>
