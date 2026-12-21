@@ -45,9 +45,9 @@ export const DOMEGGOOK_FIXED = {
   ],
 };
 
-/** 상품명에서 '울' 글자 제거(겨울의 울은 남김), 이중 공백 정리. */
+/** 상품명에서 따로 쓴 '울'(양모) 단어만 제거(방울퍼·겨울·울산 같은 단어 속 '울'은 남김), 이중 공백 정리. */
 export function cleanDomeggookTitle(title: string) {
-  return title.replace(/(?<!겨)울/g, "").replace(/\s+/g, " ").trim();
+  return title.replace(/(?<![가-힣])울(?![가-힣])/g, "").replace(/\s+/g, " ").trim();
 }
 
 /** 치수 숫자 앞에 '약'을 붙이고(이미 있으면 그대로, 56~58은 앞에만) 끝에 오차 문구를 붙인다. */

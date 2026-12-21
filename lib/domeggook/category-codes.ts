@@ -136,6 +136,13 @@ export function resolveDomeggookCategory(category: string, title: string, model:
     return { ok: true, info: toInfo(row, `기본 등록값 ${row.code} (${row.path})`, preset, key, details, model) };
   }
 
+  // 2026-12-21 일반 방한·패션 장갑: 코드표 '패션잡화 → 장갑 → 여성장갑/남성장갑'(끝 이름이 '장갑'이 아니라서 자동으로 못 찾던 것). 상품명에 남성·남자가 있으면 남성, 아니면 여성.
+  if (/^(방한|니트|털)?(벙어리)?장갑$/.test(name)) {
+    const male = /남성|남자|맨즈|남여공용|남녀공용/.test(title.replace(/\s+/g, ""));
+    const row = BY_CODE.get(male ? "4484" : "4486");
+    if (row) return { ok: true, info: toInfo(row, `카테고리 '${category}' → 코드표 '${row.path}' 자동 선택 (${CODE_TABLE_SOURCE})`, undefined, key, details, model) };
+  }
+
   const byName = candidatesFromName(name);
   const fashion = byName.filter(row => topOf(row.path) === "패션잡화");
   if (fashion.length === 1) {
