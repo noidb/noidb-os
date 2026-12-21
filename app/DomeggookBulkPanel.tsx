@@ -163,11 +163,11 @@ export default function DomeggookBulkPanel() {
                     {m.categoryText && <div style={{ color: "#355e3b", fontSize: 13 }}>· {m.categoryText}</div>}
                     {m.categoryDetails && (
                       <form key={m.categoryDetails.key + m.categoryDetails.material + m.categoryDetails.weight + m.categoryDetails.volume} style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 13, margin: "3px 0" }}
-                        onSubmit={e => { e.preventDefault(); void saveDetails(m.categoryDetails!.key, e.currentTarget); }}>
-                        <span>소재</span><input name="material" defaultValue={m.categoryDetails.material} style={{ width: 110 }} />
+                        onSubmit={e => { e.preventDefault(); void saveDetails(`model:${m.model}`, e.currentTarget); }}>
+                        <span>소재(이 상품만)</span><input name="material" defaultValue={m.categoryDetails.material} style={{ width: 110 }} />
                         <span>무게</span><input name="weight" defaultValue={m.categoryDetails.weight} style={{ width: 60 }} />
                         <span>부피(cm)</span><input name="volume" defaultValue={m.categoryDetails.volume} style={{ width: 100 }} />
-                        <button className="secondaryButton" type="submit" disabled={!!busy} style={{ padding: "4px 10px", fontSize: 13 }}>{m.categoryDetails.key.startsWith("model:") ? "이 상품 값 저장" : "이 카테고리 값 저장"}</button>
+                        <button className="secondaryButton" type="submit" disabled={!!busy} style={{ padding: "4px 10px", fontSize: 13 }}>이 상품 값 저장</button>
                       </form>
                     )}
                     {m.notes.map(note => <div key={note} style={{ color: "#8a6d3b", fontSize: 13 }}>· {note}</div>)}
