@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { FolderInstallLink, openPhotoLocation } from "./wms/OpenFolderButton";
 
 /**
  * 2026-12-15 도매꾹 대량등록 파일 만들기.
@@ -39,6 +40,22 @@ function downloadBase64(base64: string, name: string) {
 // 2026-12-16 드라이브(G:) 기준 전체 경로. 드라이브 글자(G:)는 사이트에서 쓰는 기준 표기로 만든 추정값.
 const DRIVE_PREFIX = "G:\\내 드라이브\\";
 const fullPath = (folder: string, name: string) => `${DRIVE_PREFIX}${folder}${name ? `\\${name}` : ""}`;
+
+/** 폴더 열기: 기존 사진 폴더 열기(noidbphoto) 방식 재사용. 안 열리면 설치 안내 링크가 나타난다. */
+function OpenFolderLinkButton({ folder }: { folder: string }) {
+  const [help, setHelp] = useState(false);
+  const open = async () => {
+    const ok = await openPhotoLocation(folder.replace(/\\/g, "/"));
+    if (!ok) setHelp(true);
+    else setTimeout(() => setHelp(true), 4000);
+  };
+  return (
+    <>
+      <button className="secondaryButton" type="button" style={{ padding: "8px 16px", borderRadius: 10, fontSize: 13, marginLeft: 8 }} onClick={() => void open()}>폴더 열기</button>
+      {help && <div style={{ marginTop: 6 }}><FolderInstallLink /></div>}
+    </>
+  );
+}
 
 function CopyPathButton({ text, label = "경로 복사" }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
@@ -224,6 +241,7 @@ export default function DomeggookBulkPanel() {
               <div style={{ fontSize: 16, fontWeight: 700, color: "#1f6b34" }}>자동 저장됨 ✓ (직접 저장하지 않아도 됩니다)</div>
               <div style={{ fontSize: 15, margin: "4px 0 8px", wordBreak: "break-all" }}>{fullPath(result.combined.folder, result.combined.name)}</div>
               <CopyPathButton text={fullPath(result.combined.folder, result.combined.name)} />
+              <OpenFolderLinkButton folder={result.combined.folder} />
               <span style={{ fontSize: 12, marginLeft: 8, color: "#666" }}>드라이브 동기화로 PC의 G: 폴더에 나타나기까지 잠시 걸릴 수 있어요.</span>
             </div>
           )}
