@@ -726,6 +726,25 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRun, busy, originalSections]);
 
+  /** 2026-12-22 지금 보이는 사진은 그대로 두고 사진만 더 붙인다(기준·색 기준·체크 상태 유지). */
+  async function addMorePhotos(event: ChangeEvent<HTMLInputElement>) {
+    const files = [...(event.target.files || [])].filter(file => file.type.startsWith("image/"));
+    event.target.value = "";
+    if (!files.length || busy || editing) return;
+    try {
+      const images = await Promise.all(files.map(async file => readImageFile(file)));
+      const stamp = Date.now().toString(36);
+      const added = images.map((dataUrl, index) => ({ id: `${stamp}-a${index + 1}`, dataUrl, kind: "product" as const, reason: UNSORTED_REASON }));
+      setOriginalSections(current => [...current, ...added]);
+      setSectionActions(current => ({ ...current, ...Object.fromEntries(added.map(section => [section.id, "edit"])) }));
+      setScanSummary(current => current ? { ...current, found: current.found + added.length, kept: current.kept + added.length } : current);
+      invalidateResult();
+      setMessage(`사진 ${added.length}장을 맨 아래에 추가했습니다. 기존 사진의 기준·체크는 그대로입니다.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "사진을 추가하지 못했습니다.");
+    }
+  }
+
   async function choosePhotoFiles(event: ChangeEvent<HTMLInputElement>) {
     const files = [...(event.target.files || [])].filter(file => file.type.startsWith("image/"));
     event.target.value = "";
@@ -1151,6 +1170,10 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           <h3 style={{ margin: "0 8px 0 0" }}>사진별 확인</h3>
           <button type="button" className="existingDetailUseButton" disabled={busy || pendingAddCount === 0} title={pendingAddCount === 0 ? "지금 보이는 사진이 모두 5번 쿠팡 등록이미지 목록에 들어 있습니다." : "지금 보이는 사진을 1000×1000 여백 없는 정사각형으로 만들어 5번 쿠팡 등록이미지 목록에 넣습니다. 썸네일·추가이미지·상세페이지에 모두 쓸 수 있습니다."}
             onClick={() => void addToRegistrationImages()}>{pendingAddCount === 0 ? "추가됨 ✓" : `등록이미지에 추가 (${pendingAddCount}장)`}</button>
+          <label className="softApricotButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800, cursor: busy || editing ? "wait" : "pointer", display: "inline-flex", alignItems: "center" }} title="지금 사진은 그대로 두고 사진을 더 붙입니다(여러 장 가능).">
+            사진 추가
+            <input type="file" accept="image/jpeg,image/png,image/webp" multiple style={{ display: "none" }} disabled={busy || editing} onChange={event => void addMorePhotos(event)} />
+          </label>
           <button type="button" className="softApricotButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800 }} disabled={editing || selectableCount === 0} onClick={toggleAllChecked}
             title={allChecked ? "체크한 사진을 모두 해제합니다." : "AI로 편집할 사진을 모두 체크합니다."}>{allChecked ? "전체 해제" : "전체 선택"}</button>
           {editing
@@ -1184,14 +1207,14 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
               {color === "reference" && <div className={styles.reviewActions}>
                 <button type="button" className={colorRefId === section.id ? styles.reviewSelected : styles.reviewAnchor} disabled={editing}
                   title="이 사진 속 상품 색을 기준컬러로 정합니다. 상품만 크게 나온 사진을 고르세요."
-                  onClick={() => { setColorRefId(section.id); invalidateResult(); setMessage(`${index + 1}번 사진을 색 기준으로 정했습니다. AI 편집할 때 상품 색을 이 사진과 같게 맞춥니다(다른 물건 색은 그대로).`); }}>{colorRefId === section.id ? "색 기준 ✓" : "색 기준"}</button>
+                  onClick={() => { if (colorRefId === section.id) { setColorRefId(""); invalidateResult(); setMessage("색 기준을 해제했습니다."); return; } setColorRefId(section.id); invalidateResult(); setMessage(`${index + 1}번 사진을 색 기준으로 정했습니다. AI 편집할 때 상품 색을 이 사진과 같게 맞춥니다(다른 물건 색은 그대로).`); }}>{colorRefId === section.id ? "색 기준 ✓" : "색 기준"}</button>
               </div>}
               {/* 2026-11-30 "기준"과 "다시 편집"을 한 행에 같은 크기로 둔다. */}
               {done && <div className={styles.reviewActions}>
                 {section.kind === "wear" && <button type="button" className={anchorId === section.id ? styles.reviewSelected : styles.reviewAnchor} disabled={editing} title="이 사진의 얼굴·머리·옷을 기준 얼굴로 정합니다. 나머지 착용컷을 같은 모델로 맞춥니다."
-                  onClick={() => { setAnchorId(section.id); setMessage("이 사진을 기준 얼굴로 정했습니다. 얼굴이 다른 사진은 \"다시 편집\"을 누른 뒤 3번의 \"AI 편집 시작\"을 누르면 이 얼굴로 다시 만듭니다."); }}>{anchorId === section.id ? "기준 ✓" : "기준"}</button>}
+                  onClick={() => { if (anchorId === section.id) { setAnchorId(""); setMessage("기준을 해제했습니다."); return; } setAnchorId(section.id); setMessage("이 사진을 기준 얼굴로 정했습니다. 얼굴이 다른 사진은 \"다시 편집\"을 누른 뒤 3번의 \"AI 편집 시작\"을 누르면 이 얼굴로 다시 만듭니다."); }}>{anchorId === section.id ? "기준 ✓" : "기준"}</button>}
                 {section.kind !== "wear" && <button type="button" className={productAnchorId === section.id ? styles.reviewSelected : styles.reviewAnchor} disabled={editing} title="이 제품컷의 배경·소품·조명·밝기·톤을 기준으로 정합니다. 다른 제품컷을 이 사진과 비슷한 분위기로 맞춥니다(상품 색·모양은 그대로)."
-                  onClick={() => { setProductAnchorId(section.id); setMessage(`${index + 1}번 제품컷을 기준으로 정했습니다. 맞추고 싶은 제품컷은 "다시 편집"을 누른 뒤 3번의 "AI 편집 시작"을 누르면 이 사진의 배경·조명·톤으로 다시 만듭니다. 상품 색·모양은 각 사진 그대로입니다.`); }}>{productAnchorId === section.id ? "기준 ✓" : "기준"}</button>}
+                  onClick={() => { if (productAnchorId === section.id) { setProductAnchorId(""); setMessage("기준을 해제했습니다."); return; } setProductAnchorId(section.id); setMessage(`${index + 1}번 제품컷을 기준으로 정했습니다. 맞추고 싶은 제품컷은 "다시 편집"을 누른 뒤 3번의 "AI 편집 시작"을 누르면 이 사진의 배경·조명·톤으로 다시 만듭니다. 상품 색·모양은 각 사진 그대로입니다.`); }}>{productAnchorId === section.id ? "기준 ✓" : "기준"}</button>}
                 {done && <button type="button" className={styles.reviewAnchor} disabled={editing} title="완성된 사진에서 원하는 부분을 드래그해 클로즈업 사진으로 잘라 5번 목록에 추가합니다(AI 비용 없음)." onClick={() => setCropIndex(index)}>부분 잘라쓰기</button>}
                 {previousEdits[section.id] && <button type="button" className={styles.reviewAnchor} disabled={editing} title="다시 편집하기 전의 AI 결과와 지금 결과를 서로 바꿉니다." onClick={() => restorePrevious(section.id)}>이전 결과</button>}
                 <button type="button" className={styles.reviewDelete} disabled={editing} title="AI 결과를 지우고 이 사진을 다시 편집할 수 있게 합니다. 지운 결과는 '이전 결과'로 되돌릴 수 있습니다." onClick={() => redoSection(section.id)}>다시 편집</button>
@@ -1203,6 +1226,13 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
                   return <button type="button" className={selected ? styles.reviewSelected : styles.reviewAnchor} disabled={editing}
                     title="AI로 편집하지 않은 이 원본 사진을 그대로 기준으로 정합니다. 제품컷이면 배경·소품·조명·톤, 착용컷이면 얼굴·머리·옷·배경을 다른 사진에 맞춥니다."
                     onClick={() => {
+                      if (selected) {
+                        if (unsorted) setUnsortedAnchorId(""); else if (section.kind === "wear") setAnchorId(""); else setProductAnchorId("");
+                        setSectionActions(current => ({ ...current, [section.id]: "edit" }));
+                        invalidateResult();
+                        setMessage(`${index + 1}번 사진의 기준을 해제했습니다.`);
+                        return;
+                      }
                       if (unsorted) setUnsortedAnchorId(section.id);
                       else if (section.kind === "wear") setAnchorId(section.id);
                       else setProductAnchorId(section.id);
