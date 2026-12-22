@@ -791,7 +791,8 @@ export default function Home() {
   };
   // 2026-11-17 칸마다 [AI 편집] / 체크한 칸 한꺼번에 AI 편집. 결과는 같은 칸으로 돌아온다.
   const [aiCheckedSlots, setAiCheckedSlots] = useState<string[]>([]);
-  const [aiRequest, setAiRequest] = useState<{ token: number; images: Array<{ dataUrl: string; name: string; slotKey: string }> } | null>(null);
+  const [aiRequest, setAiRequest] = useState<{ token: number; append?: boolean; images: Array<{ dataUrl: string; name: string; slotKey: string }> } | null>(null);
+  const [aiSectionCount, setAiSectionCount] = useState(0);
   const [dragDetailIndex, setDragDetailIndex] = useState<number | null>(null);
 
   const [sourcingUrls, setSourcingUrls] = useState(["", "", ""]);
@@ -2657,7 +2658,7 @@ export default function Home() {
 
   // 칸의 사진을 AI 사진편집으로 보내 바로 편집을 시작한다. 결과는 같은 칸으로 들어온다.
   // 2026-11-17 칸에서 맞춘 확대·위치·각도·밝기·선명도가 그대로 AI에 가도록, 원본이 아니라 맞춘 모습을 다시 그려 보낸다(예전에는 원본을 보내 조정이 모두 사라졌다).
-  const requestAiEdit = async (keys: string[]) => {
+  const requestAiEdit = async (keys: string[], append = false) => {
     const images: Array<{ dataUrl: string; name: string; slotKey: string }> = [];
     for (const key of keys) {
       const slot = getSlotValue(key);
@@ -2670,7 +2671,7 @@ export default function Home() {
     }
     if (!images.length) return;
     setAiPanel(true);
-    setAiRequest(prev => ({ token: (prev?.token || 0) + 1, images }));
+    setAiRequest(prev => ({ token: (prev?.token || 0) + 1, append, images }));
     setAiCheckedSlots([]);
     // 2026-11-18 사진만 담고 AI 편집은 시작하지 않으므로 화면은 그대로 둔다(아래 2번에서 분위기·컬러를 고른 뒤 3번 버튼을 눌러야 시작).
   };
@@ -5191,7 +5192,7 @@ export default function Home() {
           {/* 2026-12-02 '체크한 칸 AI 편집'을 사진 칸 위 버튼줄에서 접기 버튼 바로 옆으로 옮김(연세이지, 한 줄 유지). */}
           <button type="button" className="softSageButton aiEditCheckedButton" disabled={!aiCheckedSlots.filter(key => getSlotValue(key)).length}
             title="각 칸의 'AI 선택'에 체크한 사진을 아래 AI 사진편집에 담습니다. 분위기·컬러를 고르고 3번 버튼을 눌러야 편집이 시작됩니다(사진 1장마다 AI 사용량)."
-            onClick={() => requestAiEdit(aiCheckedSlots)}>체크한 칸 AI 편집 ({aiCheckedSlots.filter(key => getSlotValue(key)).length}장)</button>
+            onClick={() => requestAiEdit(aiCheckedSlots, aiSectionCount > 0)}>{aiSectionCount > 0 ? "현재 AI 편집 목록에 추가" : "체크한 칸 AI 편집"} ({aiCheckedSlots.filter(key => getSlotValue(key)).length}장)</button>
           <button type="button" className="softBeigeButton aiEditCheckedButton" disabled={!allFilledAiSlotKeys().length}
             title="사진이 들어 있는 모든 칸의 'AI 선택'을 한 번에 체크합니다. 빈 칸은 건드리지 않습니다."
             onClick={() => setAiCheckedSlots(allFilledAiSlotKeys())}>전체 선택</button>
@@ -5218,6 +5219,7 @@ export default function Home() {
               setDetailMessage(logoApplied ? "자른 상세페이지에 상단 로고를 붙여 6번 상세페이지 칸에 넣었습니다." : "새 상세페이지를 6번 상세페이지 칸에 넣었습니다.");
             }}
             request={aiRequest}
+            onSectionCount={setAiSectionCount}
             reviewHostId="aiReviewHost"
             onAddToList={items => {
               // 2026-11-17 칸에서 시작한 AI 편집(slotKey 있음)은 같은 칸에 넣고, 원래 사진은 목록으로 되돌린다.

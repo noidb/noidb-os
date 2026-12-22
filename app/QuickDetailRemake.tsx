@@ -85,7 +85,9 @@ type Props = {
   /** slotKey가 있으면 그 사진은 목록이 아니라 해당 칸(같은 칸)으로 들어간다. */
   onAddToList: (items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string }>) => void;
   /** 2026-11-17 칸의 [AI 편집] 버튼: 고른 칸 사진을 바로 가져와 AI 편집까지 시작한다. 결과는 slotKey 칸으로 돌아간다. */
-  request?: { token: number; images: Array<{ dataUrl: string; name: string; slotKey?: string }> } | null;
+  request?: { token: number; append?: boolean; images: Array<{ dataUrl: string; name: string; slotKey?: string }> } | null;
+  /** 2026-12-22 아래 '사진별 확인'에 사진이 몇 장 있는지(위 칸의 버튼이 '추가'로 바뀌는 데 쓴다). */
+  onSectionCount?: (count: number) => void;
   /** 2026-11-17 "사진별 확인"을 그릴 자리(요소 id). 칸 아래에 두려고 쓴다. 없으면 이 자리에 그대로 그린다. */
   reviewHostId?: string;
   /** 5번 쿠팡 등록이미지(목록·칸)의 사진. 상세페이지 없이 여기서 골라 바로 AI 편집을 시작할 수 있다. */
@@ -503,7 +505,7 @@ function ZoomableThumb({ src, alt, view, disabled, onView, onOpen }: { src: stri
   );
 }
 
-export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, reviewHostId, poolImages = [], presentImages }: Props) {
+export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, onSectionCount, reviewHostId, poolImages = [], presentImages }: Props) {
   const [domeSplitBusy, setDomeSplitBusy] = useState(false);
   const [domeSplitMessage, setDomeSplitMessage] = useState("");
   const [pickingPool, setPickingPool] = useState(false);
@@ -814,8 +816,17 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
 
   // 2026-11-18 칸의 [AI 편집]·[체크한 칸 AI 편집]을 누르면(요청 번호가 바뀌면) 사진만 가져온다.
   // 예전에는 곧바로 AI 편집이 시작됐지만, 분위기·제품 컬러를 고른 뒤 3번의 버튼을 눌러야 시작하도록 바꿨다.
+  useEffect(() => { onSectionCount?.(originalSections.length); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [originalSections.length]);
   useEffect(() => {
     if (!request?.images.length) return;
+    if (request.append && originalSections.length) {
+      const have = new Set(Object.values(slotKeyBySection.current));
+      const fresh = request.images.filter(image => !image.slotKey || !have.has(image.slotKey));
+      if (!fresh.length) { setMessage("고른 사진은 이미 아래 편집 목록에 있습니다."); return; }
+      appendSections(fresh.map(image => image.dataUrl), "위 칸에서 고른", fresh.map(image => image.slotKey));
+      return;
+    }
     void startFromPhotos(request.images, `칸에서 고른 사진 ${request.images.length}장`, false, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request?.token]);
@@ -828,10 +839,11 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   }, [autoRun, busy, originalSections]);
 
   /** 2026-12-22 지금 보이는 사진은 그대로 두고 사진만 더 붙인다(기준·색 기준·체크 상태 유지). */
-  function appendSections(dataUrls: string[], from: string) {
+  function appendSections(dataUrls: string[], from: string, slotKeys: Array<string | undefined> = []) {
     if (!dataUrls.length) return;
     const stamp = Date.now().toString(36);
     const added = dataUrls.map((dataUrl, index) => ({ id: `${stamp}-a${index + 1}`, dataUrl, kind: "product" as const, reason: UNSORTED_REASON }));
+    added.forEach((section, index) => { const key = slotKeys[index]; if (key) slotKeyBySection.current[section.id] = key; });
     setOriginalSections(current => [...current, ...added]);
     setSectionActions(current => ({ ...current, ...Object.fromEntries(added.map(section => [section.id, "edit"])) }));
     setScanSummary(current => current ? { ...current, found: current.found + added.length, kept: current.kept + added.length } : current);
@@ -848,15 +860,6 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "사진을 추가하지 못했습니다.");
     }
-  }
-
-  const [addPanel, setAddPanel] = useState(false);
-  const [addPicked, setAddPicked] = useState<string[]>([]);
-  function addFromPool() {
-    if (busy || editing || !addPicked.length) return;
-    appendSections(addPicked, "위 목록에서 고른");
-    setAddPicked([]);
-    setAddPanel(false);
   }
 
   async function choosePhotoFiles(event: ChangeEvent<HTMLInputElement>) {
@@ -1304,9 +1307,10 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           <h3 style={{ margin: "0 8px 0 0" }}>사진별 확인</h3>
           <button type="button" className="existingDetailUseButton" disabled={busy || pendingAddCount === 0} title={pendingAddCount === 0 ? "지금 보이는 사진이 모두 5번 쿠팡 등록이미지 목록에 들어 있습니다." : "지금 보이는 사진을 1000×1000 여백 없는 정사각형으로 만들어 5번 쿠팡 등록이미지 목록에 넣습니다. 썸네일·추가이미지·상세페이지에 모두 쓸 수 있습니다."}
             onClick={() => void addToRegistrationImages()}>{pendingAddCount === 0 ? "추가됨 ✓" : `등록이미지에 추가 (${pendingAddCount}장)`}</button>
-          <button type="button" className="softApricotButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800 }} disabled={busy || editing}
-            title="위 목록(5번 쿠팡 등록이미지)에 있는 사진 중에서 골라 아래에 붙입니다. 지금 사진·기준·체크는 그대로입니다."
-            onClick={() => { setAddPanel(value => !value); setAddPicked([]); }}>{addPanel ? "사진 추가 닫기" : "사진 추가"}</button>
+          <label className="softApricotButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800, cursor: busy || editing ? "wait" : "pointer", display: "inline-flex", alignItems: "center" }} title="내 컴퓨터의 사진을 더 붙입니다. 위 칸의 사진은 위 'AI 선택'에 체크한 뒤 '현재 AI 편집 목록에 추가' 버튼을 누르세요.">
+            컴퓨터에서 추가
+            <input type="file" accept="image/jpeg,image/png,image/webp" multiple style={{ display: "none" }} disabled={busy || editing} onChange={event => void addMorePhotos(event)} />
+          </label>
           <button type="button" className="softApricotButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800 }} disabled={editing || selectableCount === 0} onClick={toggleAllChecked}
             title={allChecked ? "체크한 사진을 모두 해제합니다." : "AI로 편집할 사진을 모두 체크합니다."}>{allChecked ? "전체 해제" : "전체 선택"}</button>
           {editing
@@ -1318,34 +1322,6 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
               : null}
           {message && <span style={{ fontSize: 13, color: "#4b4744", flex: "1 1 240px", minWidth: 0, marginLeft: 8 }}>{message}</span>}
         </div>
-        {addPanel && (
-          <div style={{ margin: "0 0 14px", padding: 12, border: "1px solid #d8d3cc", borderRadius: 10, background: "#faf9f7" }}>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
-              <strong style={{ fontSize: 14 }}>위 목록에서 추가할 사진 고르기 · {addPicked.length}장 선택</strong>
-              <button type="button" className="softSageButton" style={{ borderRadius: 8, padding: "6px 16px", fontWeight: 800 }} disabled={!addPicked.length || busy || editing} onClick={addFromPool}>선택한 사진 추가</button>
-              <label style={{ fontSize: 12, color: "#6f665f", textDecoration: "underline", cursor: "pointer" }}>내 컴퓨터에서 올리기
-                <input type="file" accept="image/jpeg,image/png,image/webp" multiple style={{ display: "none" }} disabled={busy || editing} onChange={event => void addMorePhotos(event)} />
-              </label>
-            </div>
-            {poolImages.length === 0
-              ? <span style={{ fontSize: 13, color: "#6f665f" }}>위 목록(5번 쿠팡 등록이미지)에 사진이 없습니다. '내 컴퓨터에서 올리기'를 쓰세요.</span>
-              : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(96px, 1fr))", gap: 8 }}>
-                {poolImages.map((image, index) => {
-                  const already = originalSections.some(section => section.dataUrl === image.dataUrl);
-                  const picked = addPicked.includes(image.dataUrl);
-                  return <button type="button" key={`${image.fileName}-${index}`} disabled={already}
-                    title={already ? "이미 아래 사진별 확인에 있습니다" : picked ? "선택 해제" : "이 사진 선택"}
-                    onClick={() => setAddPicked(current => picked ? current.filter(url => url !== image.dataUrl) : [...current, image.dataUrl])}
-                    style={{ position: "relative", padding: 0, border: picked ? "3px solid #60766a" : "1px solid #d8d3cc", borderRadius: 8, background: "#fff", overflow: "hidden", cursor: already ? "default" : "pointer", opacity: already ? 0.45 : 1 }}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img loading="lazy" decoding="async" src={image.dataUrl} alt={image.fileName} style={{ display: "block", width: "100%", aspectRatio: "1 / 1", objectFit: "contain" }} />
-                    {already && <span style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: "rgba(37,37,37,.72)", color: "#fff", fontSize: 11, fontWeight: 700, padding: "2px 0" }}>추가됨</span>}
-                    {picked && <span style={{ position: "absolute", top: 4, left: 4, background: "#60766a", color: "#fff", borderRadius: 999, minWidth: 22, height: 22, display: "grid", placeItems: "center", fontSize: 12, fontWeight: 800 }}>{addPicked.indexOf(image.dataUrl) + 1}</span>}
-                  </button>;
-                })}
-              </div>}
-          </div>
-        )}
         <div className={styles.reviewGrid}>
           {originalSections.map((section, index) => {
             const original = sectionActions[section.id] === "original";
