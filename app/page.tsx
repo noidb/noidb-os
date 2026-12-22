@@ -887,6 +887,8 @@ export default function Home() {
   const [quoteQueueBusy, setQuoteQueueBusy] = useState("");
   /** 2026-12-11 묶음 견적서 칩에 보일 대표 사진(모델명 소문자 → 제품DB 이미지 URL). 마지막 값을 기억해 바로 보여 준다. */
   const [quoteThumbs, setQuoteThumbs] = useState<Record<string, string>>({});
+  // 제품DB에 아직 없는 모델(방금 저장)은 '전체 파일 저장 당시 화면'·임시저장에 든 사진을 칩 사진으로 쓴다(이 컴퓨터에만 있음).
+  const [quoteSnapThumbs, setQuoteSnapThumbs] = useState<Record<string, string>>({});
   const [quoteExpanded, setQuoteExpanded] = useState<Record<string, boolean>>({});
   const [quotePrevModels, setQuotePrevModels] = useState<string[]>([]);
   const [drafts, setDraftsFull] = useState<ListedProductDraft[]>([]);
@@ -2351,6 +2353,24 @@ export default function Home() {
       setQuoteThumbs(next);
     } catch { /* 사진은 없어도 상품명으로 구분할 수 있다 */ }
   };
+
+  useEffect(() => {
+    const missing = quoteQueue.map(record => String(record.model || "").trim()).filter(model => model && !quoteThumbs[model.toLowerCase()] && !quoteSnapThumbs[model.toLowerCase()]);
+    if (!missing.length) return;
+    let cancelled = false;
+    void (async () => {
+      const found: Record<string, string> = {};
+      for (const model of missing) {
+        try {
+          const record = (await getQuoteSnapshot(model)) || (await getProductDraft(model));
+          const image = record ? draftPreview(record).image : "";
+          if (image) found[model.toLowerCase()] = image;
+        } catch { /* 이 컴퓨터에 보관본이 없으면 '사진 없음'으로 둔다 */ }
+      }
+      if (!cancelled && Object.keys(found).length) setQuoteSnapThumbs(current => ({ ...current, ...found }));
+    })();
+    return () => { cancelled = true; };
+  }, [quoteQueue, quoteThumbs, quoteSnapThumbs]);
 
   // 페이지를 다시 열어도 마지막 대기목록을 자동으로 표시한다. 버튼은 수동 새로고침용으로 남긴다.
   useEffect(() => {
@@ -5680,7 +5700,7 @@ export default function Home() {
                     {group.modelNames.map(modelName => {
                       const record = group.records.find(item => item.model === modelName);
                       const title = String(record?.payload?.title || "").trim();
-                      const thumb = getWmsDisplayImageUrl(quoteThumbs[modelName.trim().toLowerCase()] || "");
+                      const thumb = getWmsDisplayImageUrl(quoteThumbs[modelName.trim().toLowerCase()] || "") || quoteSnapThumbs[modelName.trim().toLowerCase()] || "";
                       return (
                       <span className={"quoteModelChip" + (modelName.trim().toLowerCase() in registeredModels ? " quoteModelChipDone" : "")} key={modelName} title={modelName.trim().toLowerCase() in registeredModels ? "쿠팡에 올린 모델(등록됨)" : undefined}>
                         {thumb

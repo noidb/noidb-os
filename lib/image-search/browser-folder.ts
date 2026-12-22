@@ -425,7 +425,14 @@ export async function recordedPhotoPaths(models: string[]): Promise<string[]> {
     if (!lower) return false;
     if (wanted.includes(lower)) return true;
     const have = parts(lower);
-    return Boolean(have) && wanted.some(model => { const want = parts(model); return Boolean(want) && want![1] === have![1] && want![2] === have![2]; });
+    return Boolean(have) && wanted.some(model => {
+      const want = parts(model);
+      if (!want) return false;
+      if (want[2] === have![2]) return true;
+      // 2026-12-22 남녀공용(un)은 저장 때 숫자가 줄어(mb25041107 → un041107) 모델명이 바뀐다: 짧은 쪽 숫자(6자리 이상)가 긴 쪽 숫자의 끝과 같으면 같은 모델로 본다.
+      const [short, long] = want[2].length <= have![2].length ? [want[2], have![2]] : [have![2], want[2]];
+      return short.length >= 6 && long.endsWith(short);
+    });
   };
   const paths = new Set<string>();
   const prepared = await read<{ model: string; photos: PreparedPhoto[] }>("prepared").catch(() => undefined);
