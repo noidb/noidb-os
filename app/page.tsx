@@ -3849,7 +3849,7 @@ export default function Home() {
       const askedAt = Date.now();
       if (!window.confirm(
         `기존 원본 파일 ${scan.items.length}개(약 ${sizeMb}MB)를 이동합니다.\n` +
-        `· 01 모델 폴더: ${count01}개\n· 02 복합촬영 자료: ${count02}개\n· 예전 제품이미지수정·도매꾹 상세이미지 폴더: ${countLegacy}개\n` +
+        `· 01 모델 폴더: ${count01}개\n· 02 복합촬영 자료: ${count02}개\n· 신상등록대기·예전 제품이미지수정·도매꾹 상세이미지 폴더: ${countLegacy}개\n` +
         `출처: ${scan.folders.join(" / ")}\n` +
         (scan.review.length ? `※ 다른 모델명이 함께 든 ${scan.review.length}건은 옮기지 않고 '확인 필요'로만 표시합니다.\n` : "") +
         `→ ` +
@@ -4013,7 +4013,7 @@ export default function Home() {
     const onlyExact01 = scan.items.every(item => item.source === "01");
     if (!onlyExact01 && !window.confirm(
       `${model.trim()} 기존 사진 ${scan.items.length}개(약 ${sizeMb}MB)를 상품등록자동저장\\${dbModel.rel} 안으로 모읍니다.\n` +
-      `· 01 모델 폴더: ${count("01")}개 → 원본\n· 02 복합촬영 자료: ${count("02")}개 → 원본\n· 예전 제품이미지수정·도매꾹 상세이미지 폴더: ${count("legacy")}개 → 수정·도매꾹·원본\n` +
+      `· 01 모델 폴더: ${count("01")}개 → 원본\n· 02 복합촬영 자료: ${count("02")}개 → 원본\n· 신상등록대기: ${count("waiting")}개 → 원본\n· 예전 제품이미지수정·도매꾹 상세이미지 폴더: ${count("legacy")}개 → 수정·도매꾹·원본\n` +
       `출처: ${scan.folders.join(" / ")}\n` +
       (scan.review.length ? `※ 다른 모델명이 함께 든 ${scan.review.length}건은 옮기지 않고 '확인 필요'로만 표시합니다.\n` : "") +
       `\n복사해서 같은지 확인한 파일만 원래 자리에서 지우고, 같은 파일이 이미 있으면 중복으로 정리합니다. 이동할까요?\n(취소하면 아무것도 옮기지 않습니다. 위 등록 저장은 이미 끝났습니다.)`

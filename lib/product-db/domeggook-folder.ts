@@ -62,7 +62,7 @@ export type OriginalItem = {
   size: number;
   lastModified: number;
   /** 01 = 01\\모델명 폴더, 02 = 02 복합촬영·작업자료, legacy = 예전 폴더(제품이미지수정·도매꾹 상세이미지) */
-  source: "01" | "02" | "legacy";
+  source: "01" | "02" | "legacy" | "waiting";
   /** 옮겨 담을 모델 폴더 안 하위 폴더(원본·수정·도매꾹). 없으면 원본. */
   dest?: string;
 };
@@ -107,6 +107,8 @@ function sameModelNumber(a: string, b: string) {
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
   return short.length >= 6 && long.endsWith(short);
 }
+
+const WAITING_FOLDER_NAME = "신상등록대기";
 
 function sameModelParts(a: { gender: string; number: string }, b: { gender: string; number: string }) {
   if (a.number === b.number) return a.gender === b.gender;
@@ -332,6 +334,44 @@ export async function scanOriginals(root: FileSystemDirectoryHandle, model: stri
     if (originSub) await collect(originSub.handle, `${prefix}/${originSub.name}`, "legacy", ORIGINAL_FOLDER_NAME);
     await collect(domeDir.handle, prefix, "legacy", DOMEGGOOK_SUBFOLDER_NAME, new Set([ORIGINAL_FOLDER_NAME]));
   }
+  // 2026-12-22 신상등록대기(\카테고리)\모델 폴더: 사진선택으로 가져온 신상품 사진이 여기 있다. 폴더 이름이 모델명과 같거나(남녀공용 un041107 ↔ mb25041107 포함) 이름 앞에 모델명이 든 폴더의 사진 파일만 원본으로 옮긴다.
+  try {
+    const wantParts = modelParts(key);
+    const matchesWaiting = (name: string) => {
+      const lower = name.trim().toLowerCase();
+      if (hasModel(lower, key)) return !hasOtherModel(lower, key);
+      const have = modelParts(lower);
+      if (!have || !wantParts || !sameModelParts(have, wantParts)) return false;
+      const rest = lower.slice(have.code.length);
+      return !/^[0-9]/.test(rest) && (!rest || /^[\s_\-(.]/.test(rest)) && !(rest.match(MODEL_CODE) || []).length;
+    };
+    const bases: { dir: FileSystemDirectoryHandle; prefix: string }[] = [];
+    const direct = await root.getDirectoryHandle(WAITING_FOLDER_NAME).catch(() => null);
+    if (direct) bases.push({ dir: direct, prefix: WAITING_FOLDER_NAME });
+    else for await (const [name, entry] of (root as any).entries()) {
+      if (entry.kind !== "directory" || name.startsWith(".") || name === MODEL_PARENT_NAME) continue;
+      const inner = await (entry as FileSystemDirectoryHandle).getDirectoryHandle(WAITING_FOLDER_NAME).catch(() => null);
+      if (inner) { bases.push({ dir: inner, prefix: `${name}/${WAITING_FOLDER_NAME}` }); break; }
+    }
+    for (const base of bases) {
+      const candidates: { parent: FileSystemDirectoryHandle; name: string; dir: FileSystemDirectoryHandle; path: string }[] = [];
+      for await (const [name, entry] of (base.dir as any).entries()) {
+        if (entry.kind !== "directory" || name.startsWith(".")) continue;
+        if (matchesWaiting(name)) { candidates.push({ parent: base.dir, name, dir: entry, path: `${base.prefix}/${name}` }); continue; }
+        // 카테고리 폴더(귀걸이·목걸이 …) 한 단계 아래
+        for await (const [childName, child] of (entry as any).entries()) {
+          if (child.kind === "directory" && !childName.startsWith(".") && matchesWaiting(childName)) candidates.push({ parent: entry, name: childName, dir: child, path: `${base.prefix}/${name}/${childName}` });
+        }
+      }
+      for (const found of candidates) {
+        const before = items.length;
+        await collect(found.dir, found.path, "waiting", ORIGINAL_FOLDER_NAME);
+        // 사진이 아닌 파일(상품정보.txt 등)은 옮기지 않고 그대로 둔다.
+        for (let i = items.length - 1; i >= before; i -= 1) if (!/\.(jpe?g|png|webp|gif|bmp|tiff?)$/i.test(items[i].name)) items.splice(i, 1);
+        if (items.length > before) { folders.push(found.path.replace(/\//g, "\\")); legacyDirs.push({ parent: found.parent, name: found.name }); }
+      }
+    }
+  } catch (error) { skipped("신상등록대기", error); }
   const root02 = await descend(root, ["02", "_복합촬영·작업자료"]).catch(() => null);
   if (root02) {
     const found = new Set<string>();
