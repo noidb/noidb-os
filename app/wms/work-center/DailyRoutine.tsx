@@ -17,7 +17,7 @@ import WarehouseRecheckCleanup from "@/app/wms/inbound/shipments/WarehouseRechec
  * - 항목마다 마지막으로 처리한 시각을 서버에 남겨 회사·집·모바일에서 같게 보인다(하기·바로가기를 누르거나 반영·정리를 마쳤을 때).
  * - 부품은 펼칠 때만 그려 화면을 열 때 느려지지 않는다.
  */
-type OrdersPayload = { file?: { base64?: string; templates?: Array<{ seq: string; base64: string }> } | null; fileOrders?: string[]; waiting?: Array<{ seq: string; line: string }> };
+type OrdersPayload = { file?: { base64?: string; templates?: Array<{ seq: string; base64: string }> } | null; fileOrders?: string[]; waiting?: Array<{ seq: string; line: string }>; confirmedItems?: Array<{ seq: string; line: string }> };
 type RoutineId = "supply-status" | "new-orders" | "receipts" | "sheet-cleanup" | "wims" | "settlement-inbound" | "domeggook-order";
 type SettlementInfo = { fileCount: number; firstDate: string; lastDate: string; uploadedAt: string } | null;
 const shortDate = (ymd: string) => ymd ? `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}` : "";
@@ -115,8 +115,12 @@ export default function DailyRoutine() {
     setRunKey(value => value + 1);
     setOpen("sheet-cleanup");
   }, [mark]);
-  // 2번: 처음 한 번은 확정할 발주서 목록만 보여 주고, '이대로 발주확정'을 누르면 확정(그다음부터 확장이 자동 확정).
+  // 2번: 확인 단계 없이 확장이 발주수량 그대로 자동 확정한다. 수량 이상인 발주서만 멈추고(ordersWaiting), 확정한 목록은 남겨 둔다(ordersConfirmed).
   const [ordersWaiting, setOrdersWaiting] = useState<Array<{ seq: string; line: string }>>([]);
+  const [ordersConfirmed, setOrdersConfirmed] = useState<{ at: string; items: Array<{ seq: string; line: string }> } | null>(() => {
+    if (typeof window === "undefined") return null;
+    try { return JSON.parse(window.localStorage.getItem("noidb-orders-confirmed-last") || "null"); } catch { return null; }
+  });
   const autoRequestRef = useRef("");
   const autoRepliedRef = useRef(false);
   useEffect(() => {
@@ -157,6 +161,11 @@ export default function DailyRoutine() {
       const ordersPayload = (m as { result?: { payload?: OrdersPayload } }).result?.payload;
       if (step === "new-orders" && (m.status === "done" || m.status === "error") && ordersPayload) {
         setOrdersWaiting(ordersPayload.waiting || []);
+        if (ordersPayload.confirmedItems?.length) {
+          const record = { at: new Date().toLocaleString("ko-KR"), items: ordersPayload.confirmedItems };
+          setOrdersConfirmed(record);
+          try { window.localStorage.setItem("noidb-orders-confirmed-last", JSON.stringify(record)); } catch { /* 저장 공간 부족은 무시 */ }
+        }
         const failText = m.status === "error" ? ` · 실패: ${m.text || ""}` : "";
         if (!ordersPayload.file?.base64) {
           setAuto(current => ({ ...current, [step]: { status: m.status === "done" ? "done" : "error", text: `${m.text || ""}${failText}` } }));
@@ -369,11 +378,16 @@ export default function DailyRoutine() {
                     );
                   })()}
                   {item.id === "new-orders" && ordersWaiting.length > 0 && (
-                    <span style={{ display: "block", marginTop: 6, padding: "8px 10px", border: "1px solid #e5dace", borderRadius: 8, background: "#fff" }}>
-                      <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: wmsColors.ink }}>확정할 발주서 {ordersWaiting.length}건 (발주수량 그대로 확정, 되돌리기 어려움)</span>
+                    <span role="alert" style={{ display: "block", marginTop: 6, padding: "8px 10px", border: "1px solid #e5b4b4", borderRadius: 8, background: "#fff" }}>
+                      <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#a33" }}>수량이 이상해서 자동 확정하지 않은 발주서 {ordersWaiting.length}건 (쿠팡에서 직접 확인해 주세요)</span>
                       {ordersWaiting.map(order => <span key={order.seq} style={{ display: "block", fontSize: 12, color: wmsColors.muted }}>{order.line}</span>)}
-                      <button type="button" className="softSageButton" style={{ ...buttonStyle, width: "100%", marginTop: 6 }} disabled={autoRunning} onClick={() => { const seqs = ordersWaiting.map(order => order.seq); setOrdersWaiting([]); startAuto(["new-orders"], { approveSeqs: seqs }); }}>이대로 발주확정(다음부터 자동)</button>
                     </span>
+                  )}
+                  {item.id === "new-orders" && ordersConfirmed && ordersConfirmed.items.length > 0 && (
+                    <details style={{ marginTop: 6, fontSize: 12, color: wmsColors.muted }}>
+                      <summary style={{ cursor: "pointer", fontWeight: 700, color: wmsColors.ink }}>마지막 자동 발주확정 {ordersConfirmed.items.length}건 ({ordersConfirmed.at})</summary>
+                      {ordersConfirmed.items.map(order => <span key={order.seq} style={{ display: "block" }}>{order.line}</span>)}
+                    </details>
                   )}
                   {canAuto && item.shortcut && auto[item.id]?.status === "error" && <a href={item.shortcut} target="_blank" rel="noreferrer" style={{ display: "inline-block", fontSize: 12, marginTop: 2, color: "#7a5a3a" }}>쿠팡 화면 직접 열기</a>}
                 </div>
