@@ -342,6 +342,12 @@ function defaultDimension(category: string) {
   return "";
 }
 
+// 2026-12-22 사용자가 직접 입력했거나 이미 채워진 값(기본값이 아닌 값)이면 true → 자동 채우기가 덮어쓰지 않는다.
+function keepTyped(current: string | undefined, defaultValue: string) {
+  const value = (current || "").trim();
+  return !!value && value !== (defaultValue || "").trim();
+}
+
 function buildAutoModel(product: Pick<Product, "category" | "gender" | "modelNo">) {
   const no = product.modelNo.replace(/\D/g, "").padStart(4, "0");
   if (!product.modelNo) return "";
@@ -1139,9 +1145,9 @@ export default function Home() {
             gender: titleParts?.gender ? prev.gender : (dbGender || prev.gender),
             ...sheetIdentityFields(first, model),
             colors: colorList.length ? colorList.join(",") : prev.colors,
-            sizes: String(first.jewelrySize || "").trim() || prev.sizes,
+            sizes: keepTyped(prev.sizes, defaultSizes(prev.gender, prev.category)) ? prev.sizes : (String(first.jewelrySize || "").trim() || prev.sizes),
             coupangTitle: info?.titleText ? prev.coupangTitle : (String(first.productName || "").split(",")[0].trim() || prev.coupangTitle),
-            dimension: info?.dimension ? prev.dimension : (String(first.dimension || "").trim() || prev.dimension),
+            dimension: info?.dimension || keepTyped(prev.dimension, defaultDimension(prev.category)) ? prev.dimension : (String(first.dimension || "").trim() || prev.dimension),
             cost: info?.costExVat || info?.costIncVat ? prev.cost : (String(first.costVatIncluded || "") || prev.cost),
             price: info?.price ? prev.price : (String(first.salePrice || "") || prev.price),
             warehouse: String(first.warehouseNumber || "") || prev.warehouse,
@@ -1257,7 +1263,7 @@ export default function Home() {
                 ...prev,
                 ...sheetIdentityFields(sheetRow, requestedModel.toLowerCase()),
                 supplier: prev.supplier || String(sheetRow.vendorName || ""),
-                sizes: String(sheetRow.jewelrySize || "").trim() || prev.sizes,
+                sizes: keepTyped(prev.sizes, defaultSizes(prev.gender, prev.category)) ? prev.sizes : (String(sheetRow.jewelrySize || "").trim() || prev.sizes),
                 dimension: prev.dimension || String(sheetRow.dimension || "").trim(),
                 cost: prev.cost || String(sheetRow.costVatIncluded || ""),
                 price: prev.price || String(sheetRow.salePrice || ""),
@@ -1575,14 +1581,20 @@ export default function Home() {
     setProduct(prev => {
       const next = { ...prev, [key]: value };
       if (key === "gender" || key === "category") {
-        sizesUserEditedRef.current = false;
-        next.sizes = defaultSizes(next.gender, next.category);
-        next.material = "써지컬스틸";
+        // 2026-12-22 사용자가 직접 입력한 사이즈·소재·치수는 카테고리·성별을 바꿔도 지우지 않는다.
+        // 비어 있거나 이전 카테고리의 '기본값 그대로'일 때만 새 기본값으로 바꾼다.
+        const prevSizes = (prev.sizes || "").trim();
+        if (!prevSizes || prevSizes === defaultSizes(prev.gender, prev.category).trim()) {
+          sizesUserEditedRef.current = false;
+          next.sizes = defaultSizes(next.gender, next.category);
+        }
+        if (!(prev.material || "").trim()) next.material = "써지컬스틸";
       }
       if (key === "category") {
-        next.dimension = defaultDimension(value);
+        const prevDim = (prev.dimension || "").trim();
+        if (!prevDim || prevDim === defaultDimension(prev.category).trim()) next.dimension = defaultDimension(value);
         next.extraFields = {};
-        next.colorFamilies = {};
+        // colorFamilies는 색상 이름 기준이라 카테고리와 무관 → 유지
       }
       if (key === "gender" && value === "남성") {
         next.colors = "실버";
@@ -1844,12 +1856,12 @@ export default function Home() {
             gender: analyzedGender,
             material: "써지컬스틸",
           }),
-          dimension: data.category && data.category !== prev.category
+          dimension: data.category && data.category !== prev.category && (!(prev.dimension || "").trim() || prev.dimension.trim() === defaultDimension(prev.category).trim())
             ? defaultDimension(data.category)
             : prev.dimension,
         };
         next.modelName = buildAutoModel(next);
-        if (!sizesUserEditedRef.current) {
+        if (!sizesUserEditedRef.current && (!(prev.sizes || "").trim() || prev.sizes.trim() === defaultSizes(prev.gender, prev.category).trim())) {
           next.sizes = defaultSizes(next.gender, next.category);
         }
         return next;
