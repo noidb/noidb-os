@@ -404,6 +404,105 @@ function PartCropModal({ src, label, onClose, onAdd }: { src: string; label: str
   </div>;
 }
 
+type ThumbView = { zoom: number; x: number; y: number };
+const DEFAULT_THUMB_VIEW: ThumbView = { zoom: 1, x: 0, y: 0 };
+function isDefaultThumbView(view?: ThumbView) {
+  return !view || (view.zoom <= 1.001 && Math.abs(view.x) < 0.001 && Math.abs(view.y) < 0.001);
+}
+function clampThumbView(view: ThumbView): ThumbView {
+  const zoom = Math.max(1, Math.min(8, view.zoom));
+  const limit = (zoom - 1) / 2;
+  return { zoom, x: Math.max(-limit, Math.min(limit, view.x)), y: Math.max(-limit, Math.min(limit, view.y)) };
+}
+/** 2026-12-22 카드에서 확대·이동한 보기(정사각형 화면)를 실제 사진으로 잘라 만든다(AI 편집·등록이미지에 이 사진이 쓰인다). */
+async function bakeThumbView(dataUrl: string, view: ThumbView): Promise<string> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => { const el = new Image(); el.onload = () => resolve(el); el.onerror = reject; el.src = dataUrl; });
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const v = clampThumbView(view);
+  const m = Math.min(w, h);
+  const side = m / v.zoom;
+  const cx = Math.max(side / 2, Math.min(w - side / 2, w / 2 - (v.x * m) / v.zoom));
+  const cy = Math.max(side / 2, Math.min(h - side / 2, h / 2 - (v.y * m) / v.zoom));
+  const out = Math.max(1, Math.round(Math.min(1600, side)));
+  const canvas = document.createElement("canvas");
+  canvas.width = out; canvas.height = out;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("사진을 자르지 못했습니다.");
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, cx - side / 2, cy - side / 2, side, side, 0, 0, out, out);
+  return canvas.toDataURL("image/jpeg", 0.92);
+}
+
+/** 사진별 확인 카드 사진: 클릭하면 휠 확대·축소, 끌어서 위치 이동(1번 사진칸과 같은 방식). 더블클릭은 크게 보기. */
+function ZoomableThumb({ src, alt, view, disabled, onView, onOpen }: { src: string; alt: string; view: ThumbView; disabled: boolean; onView: (view: ThumbView) => void; onOpen: () => void }) {
+  const [active, setActive] = useState(false);
+  const [local, setLocal] = useState<ThumbView>(view);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const localRef = useRef(local);
+  localRef.current = local;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const onViewRef = useRef(onView);
+  onViewRef.current = onView;
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragRef = useRef<{ px: number; py: number; vx: number; vy: number } | null>(null);
+  const apply = (next: ThumbView) => {
+    const v = clampThumbView(next);
+    localRef.current = v;
+    setLocal(v);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => onViewRef.current(localRef.current), 350);
+  };
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!activeRef.current) return;
+      event.preventDefault();
+      const v = localRef.current;
+      apply({ ...v, zoom: v.zoom * (event.deltaY < 0 ? 1.06 : 1 / 1.06) });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!active) return;
+    const onOutside = (event: PointerEvent) => { if (frameRef.current && !frameRef.current.contains(event.target as Node)) setActive(false); };
+    document.addEventListener("pointerdown", onOutside);
+    return () => document.removeEventListener("pointerdown", onOutside);
+  }, [active]);
+  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+  const zoomed = !isDefaultThumbView(local);
+  return (
+    <div ref={frameRef} title={disabled ? "" : active ? "휠: 확대·축소 / 끌기: 위치 이동 / 더블클릭: 크게 보기" : "클릭하면 휠로 확대·축소, 끌어서 위치 이동(더블클릭: 크게 보기)"}
+      style={{ position: "relative", overflow: "hidden", aspectRatio: "1", touchAction: "none", cursor: disabled ? "zoom-in" : active ? "grab" : "pointer", outline: active ? "2px solid #60766a" : "2px solid transparent", outlineOffset: -2 }}
+      onDoubleClick={onOpen}
+      onPointerDown={event => {
+        if (event.button !== 0 || disabled) return;
+        setActive(true);
+        event.currentTarget.setPointerCapture(event.pointerId);
+        dragRef.current = { px: event.clientX, py: event.clientY, vx: localRef.current.x, vy: localRef.current.y };
+      }}
+      onPointerMove={event => {
+        const start = dragRef.current;
+        if (!start) return;
+        const side = event.currentTarget.getBoundingClientRect().width || 1;
+        const dx = event.clientX - start.px, dy = event.clientY - start.py;
+        if (Math.abs(dx) + Math.abs(dy) < 3) return;
+        apply({ ...localRef.current, x: start.vx + dx / side, y: start.vy + dy / side });
+      }}
+      onPointerUp={() => { dragRef.current = null; }}
+      onPointerCancel={() => { dragRef.current = null; }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img decoding="async" src={src} alt={alt} draggable={false} style={{ width: "100%", height: "100%", aspectRatio: "1", objectFit: "cover", display: "block", userSelect: "none", transformOrigin: "center", transform: `translate(${local.x * 100}%, ${local.y * 100}%) scale(${local.zoom})` }} />
+      {active && <span style={{ position: "absolute", right: 6, bottom: 6, background: "rgba(37,37,37,.72)", color: "#fff", fontSize: 11, fontWeight: 700, padding: "3px 7px", borderRadius: 999, pointerEvents: "none" }}>휠 확대·축소 · 끌어 이동</span>}
+      {active && zoomed && <button type="button" style={{ position: "absolute", left: 6, bottom: 6, background: "rgba(37,37,37,.72)", color: "#fff", border: 0, fontSize: 11, fontWeight: 700, padding: "3px 8px", borderRadius: 999, cursor: "pointer" }}
+        onPointerDown={event => event.stopPropagation()} onClick={() => apply(DEFAULT_THUMB_VIEW)}>원래 크기</button>}
+    </div>
+  );
+}
+
 export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, reviewHostId, poolImages = [], presentImages }: Props) {
   const [domeSplitBusy, setDomeSplitBusy] = useState(false);
   const [domeSplitMessage, setDomeSplitMessage] = useState("");
@@ -839,6 +938,24 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     event.target.value = "";
   }
 
+  /** 카드에서 확대·이동한 보기를 실제 사진에 반영한다(원본은 보관해 두었다가 '원래 크기'로 되돌릴 수 있다). */
+  const pristineRef = useRef<Record<string, string>>({});
+  const [thumbViews, setThumbViews] = useState<Record<string, ThumbView>>({});
+  async function changeThumbView(id: string, view: ThumbView) {
+    try {
+      const section = originalSections.find(item => item.id === id);
+      if (!section) return;
+      if (!pristineRef.current[id]) pristineRef.current[id] = section.dataUrl;
+      const pristine = pristineRef.current[id];
+      const dataUrl = isDefaultThumbView(view) ? pristine : await bakeThumbView(pristine, view);
+      setThumbViews(current => ({ ...current, [id]: view }));
+      setOriginalSections(current => current.map(item => item.id === id ? { ...item, dataUrl } : item));
+      invalidateResult();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "사진을 확대·이동하지 못했습니다.");
+    }
+  }
+
   function invalidateResult() {
     setFinalSections([]);
     setResult(null);
@@ -1200,7 +1317,9 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
                 {done ? "편집 완료" : "선택"}
               </label>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img loading="lazy" decoding="async" src={shown} alt={`사진 ${index + 1}`} title="누르면 크게 봅니다" style={{ cursor: "zoom-in" }} onClick={() => setZoomIndex(index)} />
+              {done || editing
+                ? <img loading="lazy" decoding="async" src={shown} alt={`사진 ${index + 1}`} title="누르면 크게 봅니다" style={{ cursor: "zoom-in" }} onClick={() => setZoomIndex(index)} />
+                : <ZoomableThumb src={pristineRef.current[section.id] || section.dataUrl} alt={`사진 ${index + 1}`} view={thumbViews[section.id] || DEFAULT_THUMB_VIEW} disabled={false} onView={view => void changeThumbView(section.id, view)} onOpen={() => setZoomIndex(index)} />}
               <button type="button" className={styles.kindToggle} disabled={editing} onClick={() => toggleSectionKind(section.id)}>{unsorted ? "직접 착용컷으로 지정" : section.kind === "wear" ? "착용컷 → 제품컷으로 변경" : "제품컷 → 착용컷으로 변경"}</button>
               <strong>{index + 1}. {unsorted ? "구분 전 · 자동 판정 예정" : section.kind === "wear" ? "착용컷" : "제품컷"}{done ? " · AI 완료" : ""}</strong>
               {unsorted && !done && <small style={{ minHeight: 0 }}>AI 편집을 시작할 때 자동으로 구분합니다.</small>}
@@ -1212,9 +1331,9 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
               {/* 2026-11-30 "기준"과 "다시 편집"을 한 행에 같은 크기로 둔다. */}
               {done && <div className={styles.reviewActions}>
                 {section.kind === "wear" && <button type="button" className={anchorId === section.id ? styles.reviewSelected : styles.reviewAnchor} disabled={editing} title="이 사진의 얼굴·머리·옷을 기준 얼굴로 정합니다. 나머지 착용컷을 같은 모델로 맞춥니다."
-                  onClick={() => { if (anchorId === section.id) { setAnchorId(""); setMessage("기준을 해제했습니다."); return; } setAnchorId(section.id); setMessage("이 사진을 기준 얼굴로 정했습니다. 얼굴이 다른 사진은 \"다시 편집\"을 누른 뒤 3번의 \"AI 편집 시작\"을 누르면 이 얼굴로 다시 만듭니다."); }}>{anchorId === section.id ? "기준 ✓" : "기준"}</button>}
+                  onClick={() => { if (anchorId === section.id) { setAnchorId(""); setMessage("기준을 해제했습니다."); return; } setAnchorId(section.id); setMessage("이 사진을 기준 얼굴로 정했습니다. 얼굴이 다른 사진은 \"다시 편집\"을 누른 뒤 3번의 \"AI 편집 시작\"을 누르면 이 얼굴로 다시 만듭니다."); }}>{anchorId === section.id ? "얼굴 기준 ✓" : "얼굴 기준"}</button>}
                 {section.kind !== "wear" && <button type="button" className={productAnchorId === section.id ? styles.reviewSelected : styles.reviewAnchor} disabled={editing} title="이 제품컷의 배경·소품·조명·밝기·톤을 기준으로 정합니다. 다른 제품컷을 이 사진과 비슷한 분위기로 맞춥니다(상품 색·모양은 그대로)."
-                  onClick={() => { if (productAnchorId === section.id) { setProductAnchorId(""); setMessage("기준을 해제했습니다."); return; } setProductAnchorId(section.id); setMessage(`${index + 1}번 제품컷을 기준으로 정했습니다. 맞추고 싶은 제품컷은 "다시 편집"을 누른 뒤 3번의 "AI 편집 시작"을 누르면 이 사진의 배경·조명·톤으로 다시 만듭니다. 상품 색·모양은 각 사진 그대로입니다.`); }}>{productAnchorId === section.id ? "기준 ✓" : "기준"}</button>}
+                  onClick={() => { if (productAnchorId === section.id) { setProductAnchorId(""); setMessage("기준을 해제했습니다."); return; } setProductAnchorId(section.id); setMessage(`${index + 1}번 제품컷을 기준으로 정했습니다. 맞추고 싶은 제품컷은 "다시 편집"을 누른 뒤 3번의 "AI 편집 시작"을 누르면 이 사진의 배경·조명·톤으로 다시 만듭니다. 상품 색·모양은 각 사진 그대로입니다.`); }}>{productAnchorId === section.id ? "배경·톤 기준 ✓" : "배경·톤 기준"}</button>}
                 {done && <button type="button" className={styles.reviewAnchor} disabled={editing} title="완성된 사진에서 원하는 부분을 드래그해 클로즈업 사진으로 잘라 5번 목록에 추가합니다(AI 비용 없음)." onClick={() => setCropIndex(index)}>부분 잘라쓰기</button>}
                 {previousEdits[section.id] && <button type="button" className={styles.reviewAnchor} disabled={editing} title="다시 편집하기 전의 AI 결과와 지금 결과를 서로 바꿉니다." onClick={() => restorePrevious(section.id)}>이전 결과</button>}
                 <button type="button" className={styles.reviewDelete} disabled={editing} title="AI 결과를 지우고 이 사진을 다시 편집할 수 있게 합니다. 지운 결과는 '이전 결과'로 되돌릴 수 있습니다." onClick={() => redoSection(section.id)}>다시 편집</button>
@@ -1239,7 +1358,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
                       setSectionActions(current => ({ ...current, [section.id]: "original" }));
                       invalidateResult();
                       setMessage(`${index + 1}번 원본 사진을 ${unsorted ? "기준(AI 편집을 시작할 때 제품컷·착용컷 구분에 따라 적용)" : section.kind === "wear" ? "착용컷 기준" : "제품컷 기준"}으로 정했습니다. 이 사진은 편집하지 않고 원본 그대로 둡니다. 맞추고 싶은 사진만 체크한 뒤 "AI 편집 시작"을 누르세요.`);
-                    }}>{selected ? "기준 ✓" : "기준"}</button>;
+                    }}>{(() => { const name = unsorted ? "얼굴·배경 기준" : section.kind === "wear" ? "얼굴·옷 기준" : "배경·톤 기준"; return selected ? `${name} ✓` : name; })()}</button>;
                 })()}
               </div>}
               {!done && previousEdits[section.id] && <div className={styles.reviewActions}>
