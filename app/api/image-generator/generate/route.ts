@@ -23,7 +23,7 @@ function addImageCost(spend: Spend, usage: ImageUsage | undefined, size: string,
     spend.usd += usage.output_tokens * 30e-6 + image * 8e-6 + text * 5e-6;
     return;
   }
-  spend.usd += (size === "1536x1536" ? 0.075 : 0.053) + inputImages * 0.012 + 0.01;
+  spend.usd += (size === "2880x2880" ? 0.178 : size === "1536x1536" ? 0.075 : 0.053) + inputImages * 0.012 + 0.01;
 }
 /** 2026-12-17 점검에서 문제가 보여도 사진 1장당 자동 추가 편집은 이 횟수까지만(상품·구도 재편집 > 얼굴 다시 그리기 > 워터마크 순). */
 const MAX_EXTRA_EDITS = 1;
@@ -560,7 +560,8 @@ export async function POST(request: NextRequest) {
     let response: Response;
     let redoEdit: ((dropRef?: boolean) => Promise<string | null>) | null = null;
     // 2026-12-17 절약 모드: 결과를 1024px로 만들어 1장 비용을 약 30% 줄인다(추가 편집도 같은 크기).
-    const editSize = kind === "quick-detail" && body.saveMode !== true ? "1536x1536" : "1024x1024";
+    // 2026-12-22 고화질 모드: 한 장을 2880px(이 모델 최대 정사각형)로 만들어 부분 잘라쓰기에 쓴다.
+    const editSize = kind === "quick-detail" && body.hiRes === true ? "2880x2880" : kind === "quick-detail" && body.saveMode !== true ? "1536x1536" : "1024x1024";
     const spend: Spend = { usd: 0, edits: 0 };
     let mainInputs = 0;
     if (kind === "model-template") {

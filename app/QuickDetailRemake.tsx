@@ -354,6 +354,56 @@ function makeWearLook(style: QuickDetailStyle = "clean"): WearLook {
   };
 }
 
+/** 2026-12-22 완성된(고화질) 사진에서 사각형을 드래그해 클로즈업을 여러 장 잘라 낸다. 브라우저에서만 처리(AI 비용 없음). */
+function PartCropModal({ src, label, onClose, onAdd }: { src: string; label: string; onClose: () => void; onAdd: (crops: string[]) => Promise<void> }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [crops, setCrops] = useState<string[]>([]);
+  const [working, setWorking] = useState(false);
+  const [note, setNote] = useState("사진 위에서 잘라 쓸 부분을 마우스로 드래그하세요. 여러 번 반복할 수 있습니다.");
+  const point = (event: React.PointerEvent) => {
+    const rect = boxRef.current!.getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)), y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)) };
+  };
+  async function cutOut(box: { x0: number; y0: number; x1: number; y1: number }) {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => { const el = new Image(); el.onload = () => resolve(el); el.onerror = () => reject(new Error("사진을 불러오지 못했습니다.")); el.src = src; });
+    const left = Math.min(box.x0, box.x1), top = Math.min(box.y0, box.y1);
+    const w = Math.abs(box.x1 - box.x0), h = Math.abs(box.y1 - box.y0);
+    const sw = Math.round(w * image.naturalWidth), sh = Math.round(h * image.naturalHeight);
+    if (sw < 200 || sh < 200) { setNote("너무 작게 선택했습니다. 조금 더 크게 드래그하세요."); return; }
+    const canvas = document.createElement("canvas");
+    canvas.width = sw; canvas.height = sh;
+    canvas.getContext("2d")!.drawImage(image, Math.round(left * image.naturalWidth), Math.round(top * image.naturalHeight), sw, sh, 0, 0, sw, sh);
+    const url = canvas.toDataURL("image/jpeg", 0.95);
+    setCrops(list => [...list, url]);
+    setNote(`클로즈업 ${crops.length + 1}장 선택됨 (${sw}×${sh}px). 더 자르거나 아래 버튼으로 추가하세요.`);
+  }
+  return <div style={{ position: "fixed", inset: 0, zIndex: 2000, background: "rgba(0,0,0,.75)", display: "flex", flexDirection: "column", alignItems: "center", padding: 12, overflow: "auto" }}>
+    <div style={{ background: "#fff", borderRadius: 8, padding: 10, maxWidth: 980, width: "100%", boxSizing: "border-box" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+        <strong>{label} 부분 잘라쓰기</strong>
+        <button type="button" className="softSageButton" style={{ borderRadius: 8, padding: "8px 16px", fontWeight: 800 }} disabled={working || !crops.length}
+          onClick={() => { setWorking(true); void onAdd(crops).catch(error => { setNote(error instanceof Error ? error.message : "추가하지 못했습니다."); setWorking(false); }); }}>{`잘라낸 ${crops.length}장 5번 목록에 추가`}</button>
+        <button type="button" className="softApricotButton" style={{ borderRadius: 8, padding: "8px 16px", fontWeight: 800 }} disabled={working || !crops.length} onClick={() => setCrops(list => list.slice(0, -1))}>마지막 취소</button>
+        <button type="button" className="softBeigeButton" style={{ borderRadius: 8, padding: "8px 16px", fontWeight: 800 }} disabled={working} onClick={onClose}>닫기</button>
+        <span style={{ fontSize: 12, color: "#4b4744" }}>{note}</span>
+      </div>
+      <div ref={boxRef} style={{ position: "relative", touchAction: "none", cursor: "crosshair", lineHeight: 0 }}
+        onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); const p = point(event); setDrag({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); }}
+        onPointerMove={event => { if (!drag) return; const p = point(event); setDrag({ ...drag, x1: p.x, y1: p.y }); }}
+        onPointerUp={() => { if (!drag) return; const box = drag; setDrag(null); void cutOut(box); }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt="잘라낼 사진" draggable={false} style={{ width: "100%", display: "block", userSelect: "none" }} />
+        {crops.length > 0 && null}
+        {drag && <div style={{ position: "absolute", left: `${Math.min(drag.x0, drag.x1) * 100}%`, top: `${Math.min(drag.y0, drag.y1) * 100}%`, width: `${Math.abs(drag.x1 - drag.x0) * 100}%`, height: `${Math.abs(drag.y1 - drag.y0) * 100}%`, border: "2px solid #60766a", background: "rgba(96,118,106,.2)" }} />}
+      </div>
+      {crops.length > 0 && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+        {crops.map((url, i) => /* eslint-disable-next-line @next/next/no-img-element */ <img key={i} src={url} alt={`클로즈업 ${i + 1}`} style={{ height: 90, borderRadius: 6, border: "1px solid #d8d3cc" }} />)}
+      </div>}
+    </div>
+  </div>;
+}
+
 export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, reviewHostId, poolImages = [], presentImages }: Props) {
   const [domeSplitBusy, setDomeSplitBusy] = useState(false);
   const [domeSplitMessage, setDomeSplitMessage] = useState("");
@@ -409,6 +459,9 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   // 2026-12-17 절약 모드(결과 1024px, 1장 비용 약 30%↓). 한 번 켜면 이 컴퓨터에서 계속 기억한다.
   const [saveMode, setSaveMode] = useState(false);
   useEffect(() => { try { setSaveMode(localStorage.getItem("noidb-ai-edit-save-mode") === "1"); } catch { /* 저장소 사용 불가 */ } }, []);
+  // 2026-12-22 고화질 모드(2880px, 1장 약 250원). 클로즈업을 잘라 쓰려고 한 장만 크게 만들 때 켠다. 저장하지 않고 편집할 때만 적용.
+  const [hiRes, setHiRes] = useState(false);
+  const [cropIndex, setCropIndex] = useState<number | null>(null);
   const [originalSections, setOriginalSections] = useState<QuickDetailSection[]>([]);
   const [editedSections, setEditedSections] = useState<QuickDetailSection[]>([]);
   /** 2026-12-14 '다시 편집'으로 지운 이전 AI 결과(사진 id별). 실수로 눌러도 '이전 결과'로 되돌릴 수 있다. */
@@ -899,7 +952,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     const response = await fetch("/api/image-generator/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode, category, productGender, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && matchProductColor && (!color || color === "original"), references }),
+      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode: saveMode && !hiRes, hiRes, category, productGender, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && matchProductColor && (!color || color === "original"), references }),
       signal,
     });
     // 서버가 JSON이 아닌 글자(용량 초과·시간 초과 등)를 돌려줘도 알아보기 쉬운 안내가 나오게 한다.
@@ -1020,7 +1073,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           : `AI 편집 사진 ${newlyEdited.length}장을 5번 쿠팡 등록이미지 목록에 넣었습니다. 제품 모양을 꼭 확인한 뒤 썸네일·추가이미지 칸으로 끌어 넣어주세요.`
         : "새로 넣을 AI 편집 사진이 없습니다. 이미 5번 목록에 넣었습니다.");
       const cost = editCostRef.current;
-      if (cost.photos) setMessage(current => `${current} (이번 편집 비용 약 ${cost.krw.toLocaleString("ko-KR")}원 · 사진 ${cost.photos}장, AI 그리기 ${cost.edits}번${saveMode ? " · 절약 모드" : ""})`);
+      if (cost.photos) setMessage(current => `${current} (이번 편집 비용 약 ${cost.krw.toLocaleString("ko-KR")}원 · 사진 ${cost.photos}장, AI 그리기 ${cost.edits}번${hiRes ? " · 고화질 모드" : saveMode ? " · 절약 모드" : ""})`);
       if (editWarningsRef.current.length) setMessage(current => `${current} ⚠ 확인 필요: ${editWarningsRef.current.join(" / ")}. 위 비교 보기로 꼭 확인하고, 이상하면 그 사진만 다시 만들어 주세요.`);
     } catch (error) {
       if (stopRef.current) {
@@ -1139,6 +1192,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
                   onClick={() => { setAnchorId(section.id); setMessage("이 사진을 기준 얼굴로 정했습니다. 얼굴이 다른 사진은 \"다시 편집\"을 누른 뒤 3번의 \"AI 편집 시작\"을 누르면 이 얼굴로 다시 만듭니다."); }}>{anchorId === section.id ? "기준 ✓" : "기준"}</button>}
                 {section.kind !== "wear" && <button type="button" className={productAnchorId === section.id ? styles.reviewSelected : styles.reviewAnchor} disabled={editing} title="이 제품컷의 배경·소품·조명·밝기·톤을 기준으로 정합니다. 다른 제품컷을 이 사진과 비슷한 분위기로 맞춥니다(상품 색·모양은 그대로)."
                   onClick={() => { setProductAnchorId(section.id); setMessage(`${index + 1}번 제품컷을 기준으로 정했습니다. 맞추고 싶은 제품컷은 "다시 편집"을 누른 뒤 3번의 "AI 편집 시작"을 누르면 이 사진의 배경·조명·톤으로 다시 만듭니다. 상품 색·모양은 각 사진 그대로입니다.`); }}>{productAnchorId === section.id ? "기준 ✓" : "기준"}</button>}
+                {done && <button type="button" className={styles.reviewAnchor} disabled={editing} title="완성된 사진에서 원하는 부분을 드래그해 클로즈업 사진으로 잘라 5번 목록에 추가합니다(AI 비용 없음)." onClick={() => setCropIndex(index)}>부분 잘라쓰기</button>}
                 {previousEdits[section.id] && <button type="button" className={styles.reviewAnchor} disabled={editing} title="다시 편집하기 전의 AI 결과와 지금 결과를 서로 바꿉니다." onClick={() => restorePrevious(section.id)}>이전 결과</button>}
                 <button type="button" className={styles.reviewDelete} disabled={editing} title="AI 결과를 지우고 이 사진을 다시 편집할 수 있게 합니다. 지운 결과는 '이전 결과'로 되돌릴 수 있습니다." onClick={() => redoSection(section.id)}>다시 편집</button>
               </div>}
@@ -1186,6 +1240,26 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         </div>
       </div>
     )}
+
+    {cropIndex !== null && (() => {
+      const section = originalSections[cropIndex];
+      const edited = section ? editedById.get(section.id) : undefined;
+      if (!section || !edited) return null;
+      return <PartCropModal src={edited.dataUrl} label={`${cropIndex + 1}번 사진`} onClose={() => setCropIndex(null)}
+        onAdd={async (crops) => {
+          const stamp = Date.now().toString(36).slice(-4);
+          const base = modelName.trim() || "NOID-B";
+          const items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear" }> = [];
+          for (let i = 0; i < crops.length; i += 1) {
+            items.push({ fileName: `${base}-close-${stamp}-${cropIndex + 1}-${String(i + 1).padStart(2, "0")}.jpg`, dataUrl: await extendToSquareCanvas(crops[i], await listSquareSize(crops[i])), source: crops[i], kind: section.kind === "wear" || section.kind === "product" ? section.kind : undefined });
+            alreadyAdded.current.add(crops[i]);
+          }
+          onAddToList(items);
+          setAddedVersion(value => value + 1);
+          setMessage(`${cropIndex + 1}번 사진에서 클로즈업 ${items.length}장을 5번 쿠팡 등록이미지 목록에 추가했습니다.`);
+          setCropIndex(null);
+        }} />;
+    })()}
 
     {(() => {
       zoomCountRef.current = originalSections.length;
@@ -1312,6 +1386,9 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
             style={{ marginTop: 6, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
           <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 고개 각도·시선·손 위치를 사진마다 조금씩 다르게 합니다. 기준을 누른 사진이나 모델 요청에 포즈를 적은 사진에는 적용되지 않습니다.">
             <input type="checkbox" checked={poseVary} disabled={busy} onChange={event => { setPoseVary(event.target.checked); invalidateResult(); }} />포즈 약간 바꾸기 (고개·시선·손, 상품은 그대로)
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 2880px 고화질로 만듭니다(1장 약 250원). 완성된 사진 카드의 '부분 잘라쓰기'로 클로즈업을 여러 장 잘라 쓸 수 있습니다. 끄면 원래 크기로 돌아갑니다.">
+            <input type="checkbox" checked={hiRes} disabled={busy} onChange={event => setHiRes(event.target.checked)} />고화질 모드 (사진 2880px, 1장 약 250원 · 완성 후 '부분 잘라쓰기')
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 1536px 대신 1024px로 만듭니다. 1장 비용이 약 30% 줄고 사진이 조금 작아집니다. 이 컴퓨터에서 계속 기억합니다.">
             <input type="checkbox" checked={saveMode} disabled={busy} onChange={event => { const on = event.target.checked; setSaveMode(on); try { localStorage.setItem("noidb-ai-edit-save-mode", on ? "1" : "0"); } catch { /* 저장소 사용 불가 */ } }} />절약 모드 (사진 1024px, 1장 비용 약 30% 절약)
