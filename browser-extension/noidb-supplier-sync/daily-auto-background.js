@@ -252,6 +252,7 @@ async function dailyOrders(run, tabId) {
   if (skippedBuying.length) parts.push(`매입용 ${skippedBuying.length}건 제외`);
   if (!candidates.length) parts.push("새로 확정할 발주서 없음");
   parts.push(`발주서 파일 ${fileOrders.length}건`);
+  parts.push(`확장 ${chrome.runtime.getManifest().version}`);
   const ok = failed.length === 0;
   return {
     tabId,
