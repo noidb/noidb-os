@@ -191,7 +191,7 @@ export function ProductInfo({ name, option, skuId, warehouseNumber, barcode, pri
       {productLink
         ? <a href={productLink} target="_blank" rel="noreferrer" title="제품링크 열기" style={{ display: "block", fontSize: "13px", fontWeight: 700, lineHeight: 1.35, color: "inherit", textDecoration: "underline", textDecorationColor: "#c7b9a8", textUnderlineOffset: "3px" }}>{name}{option ? ` · ${option}` : ""}</a>
         : <div style={{ fontSize: "13px", fontWeight: 700, lineHeight: 1.35 }}>{name}{option ? ` · ${option}` : ""}</div>}
-      <div style={{ fontSize: "12px", color: wmsColors.muted, marginTop: "3px", lineHeight: 1.45 }}>SKU {skuId || "-"}{warehouseNumber ? ` · 번호 ${warehouseNumber}` : ""}</div>
+      <div style={{ fontSize: "12px", color: wmsColors.muted, marginTop: "3px", lineHeight: 1.45 }}>SKU {skuId ? <a href={`/wms/products/${encodeURIComponent(skuId)}`} title="제품정보 확인·수정" style={{ color: wmsColors.slateDark, fontWeight: 700, textDecoration: "underline", textUnderlineOffset: "3px" }}>{skuId}</a> : "-"}{warehouseNumber ? ` · 번호 ${warehouseNumber}` : ""}</div>
       {extra ? <div style={{ fontSize: "12px", color: wmsColors.muted, lineHeight: 1.45, whiteSpace: "nowrap" }}>{extra}</div> : null}
       <div style={{ fontSize: "12px", fontFamily: "monospace", marginTop: "2px", lineHeight: 1.45, overflowWrap: "anywhere" }}>{barcode}</div>
       {price && <div style={{ fontSize: "12px", fontWeight: 700, marginTop: "2px" }}>매입가 {price}</div>}
