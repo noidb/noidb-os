@@ -184,15 +184,6 @@ type VariantOption = SkuRow & { key: string; label: string };
 type DetailImage = { id: string; name: string; dataUrl: string; zoom?: number; focusX?: number; focusY?: number; frameHeight?: number; caption?: string };
 type CustomSlot = { id: string; type: "all" | "detail" | "wear"; slot: SlotImage | null };
 type QuoteQueueRecord = { model: string; gender: string; category: string; skuCount: number; savedAt: number | string; payload: any };
-type ChineseKeyword = { chinese: string; koreanMeaning: string };
-type EnglishKeyword = { english: string; koreanMeaning: string };
-type SourcingAnalysis = {
-  koreanSummary?: string;
-  chineseKeywords?: ChineseKeyword[];
-  englishKeywords?: EnglishKeyword[];
-  searchTips?: string[];
-};
-
 /** 2026-10-27 카테고리 목록·모델명 글자는 사용자가 화면에서 관리한다(목록 관리). 마지막으로 받은 설정을 여기 둔다. */
 let productOptionsSnapshot: ProductOptionsConfig | null = null;
 
@@ -798,13 +789,6 @@ export default function Home() {
   const [aiSectionCount, setAiSectionCount] = useState(0);
   const [dragDetailIndex, setDragDetailIndex] = useState<number | null>(null);
 
-  const [sourcingUrls, setSourcingUrls] = useState(["", "", ""]);
-  const [sourcingUrlInputs, setSourcingUrlInputs] = useState(["", "", ""]);
-  const [sourcingMessage, setSourcingMessage] = useState("");
-  const [sourcingAnalysis, setSourcingAnalysis] = useState<SourcingAnalysis>({});
-  const [sourcingLoading, setSourcingLoading] = useState(false);
-  const [sourcingImages, setSourcingImages] = useState<ProductPhoto[]>([]);
-  const [sourcingSaveStatus, setSourcingSaveStatus] = useState("");
   const [uploadPool, setUploadPool] = useState<SlotImage[]>([]);
   const [slotCopyMessage, setSlotCopyMessage] = useState("");
 
@@ -1079,12 +1063,6 @@ export default function Home() {
       if (draft.wear02) setWear02(draft.wear02);
       if (Array.isArray(draft.detailImages)) setDetailImages(draft.detailImages);
       if (typeof draft.detailPreview === "string") setDetailPreview(draft.detailPreview);
-      if (typeof draft.sourcingUrl === "string" && draft.sourcingUrl) {
-        const urls = draft.sourcingUrl.split(/\r?\n/).filter(Boolean).slice(0, 3);
-        const restored = [urls[0] || "", urls[1] || "", urls[2] || ""];
-        setSourcingUrls(restored);
-        setSourcingUrlInputs(restored);
-      }
       setMessage("임시저장된 정보를 불러왔습니다.");
     } catch {
       /* ignore */
@@ -1885,88 +1863,8 @@ export default function Home() {
     }
   };
 
-  const materialCategoryKeywords = product.material === "써지컬스틸"
-    ? [`써지컬스틸 ${product.category}`, `티타늄 ${product.category}`]
-    : [`${product.material} ${product.category}`];
-  const searchKeyword = materialCategoryKeywords.join(" OR ");
-  const sourcingUrl = sourcingUrls.filter(Boolean).join("\n");
-
-  const openGoogleImages = () => {
-    openExternalUrl(`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(searchKeyword)}`);
-  };
-
-  const open1688Search = () => {
-    openExternalUrl(`https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeURIComponent(materialCategoryKeywords[0])}`);
-  };
-
-  const openCoupangSearch = () => {
-    openExternalUrl(`https://www.coupang.com/np/search?q=${encodeURIComponent(materialCategoryKeywords[0])}`);
-  };
-
-  const analyzeSourcingImage = async () => {
-    if (!photos[0]) {
-      setSourcingMessage("제품사진을 먼저 올려주세요.");
-      return;
-    }
-    setSourcingLoading(true);
-    setSourcingMessage("사진의 소재·분류·디자인을 조합해 검색어를 만들고 있습니다...");
-    try {
-      const imageDataUrl = await compressImageDataUrl(await analysisPhotoDataUrl(photos[0]), 1600, 0.82);
-      const res = await fetch("/api/sourcing", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageDataUrl, current: product }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "검색어 분석 실패");
-      setSourcingAnalysis(data);
-      setSourcingMessage("사진 기반 검색어가 준비되었습니다. 중국어 뜻을 확인한 뒤 검색할 수 있습니다.");
-    } catch (e) {
-      setSourcingMessage(`오류: ${e instanceof Error ? e.message : "검색어 분석 실패"}`);
-    } finally {
-      setSourcingLoading(false);
-    }
-  };
-
-  const addSourcingFiles = async (fileList: FileList | File[]) => {
-    const items: ProductPhoto[] = [];
-    for (const file of Array.from(fileList).filter(isAccepted)) {
-      items.push({ id: `${Date.now()}-${Math.random()}`, name: file.name, dataUrl: await readPhotoFile(file) });
-    }
-    setSourcingImages(prev => [...prev, ...items]);
-    setSourcingSaveStatus(`${items.length}장의 이미지를 추가했습니다.`);
-  };
-
-  const createSourcingFolder = async () => {
-    if (!dbHandle) return setSourcingSaveStatus("먼저 상품등록자동저장 폴더를 선택해주세요.");
-    if (!model || !product.category) return setSourcingSaveStatus("카테고리와 모델명을 먼저 확인해주세요.");
-    try {
-      await ensureProductFolderTree(dbHandle, product.category, model);
-      setSourcingSaveStatus(`폴더 생성 완료: ${product.category}/${model}/`);
-    } catch (e) {
-      setSourcingSaveStatus(`오류: ${e instanceof Error ? e.message : "폴더 생성 실패"}`);
-    }
-  };
-
-  const saveSourcingImages = async () => {
-    if (!dbHandle) return setSourcingSaveStatus("먼저 상품등록자동저장 폴더를 선택해주세요.");
-    if (!sourcingImages.length) return setSourcingSaveStatus("저장할 이미지를 추가해주세요.");
-    const files = sourcingImages.map((item, index) => ({
-      folder: "원본",
-      filename: `수집이미지_${String(index + 1).padStart(2, "0")}.jpg`,
-      blob: dataUrlToBlob(item.dataUrl),
-      path: `원본/수집이미지_${String(index + 1).padStart(2, "0")}.jpg`,
-    }));
-    try {
-      const saved = await writeProductDbFiles(dbHandle, product.category, model, files);
-      setSourcingSaveStatus(`이미지 ${saved.length}장 저장 완료 → ${product.category}/${model}/원본/`);
-    } catch (e) {
-      setSourcingSaveStatus(`오류: ${e instanceof Error ? e.message : "이미지 저장 실패"}`);
-    }
-  };
-
-  // 4번(수집이미지)과 7번(등록파일 저장 확인)에서 함께 쓴다. 안내 문구는 누른 칸에 보여준다.
-  const openModelFolder = async (setStatus: (message: string) => void = setSourcingSaveStatus) => {
+  // 7번(등록파일 저장 확인)에서 쓴다. 안내 문구는 누른 칸에 보여준다.
+  const openModelFolder = async (setStatus: (message: string) => void) => {
     if (!dbHandle) return setStatus("먼저 상품등록자동저장 폴더를 선택해주세요.");
     if (!model || !product.category) return setStatus("카테고리와 모델명을 먼저 확인해주세요.");
     try {
@@ -2304,12 +2202,6 @@ export default function Home() {
     detailOrderEditedRef.current = false;
     dismissedDetailSlotsRef.current.clear();
     setDetailMessage("");
-    setSourcingUrls(["", "", ""]);
-    setSourcingUrlInputs(["", "", ""]);
-    setSourcingMessage("");
-    setSourcingAnalysis({});
-    setSourcingImages([]);
-    setSourcingSaveStatus("");
     setExportMessage("");
     setBatchStatus("");
     setBatchMode("actual");
@@ -2753,25 +2645,6 @@ export default function Home() {
     setSlotCopyMessage(`빈 칸이 없어 착용컷 ${String(3 + wearCount).padStart(2, "0")} 칸을 새로 만들어 복사했습니다.`);
   };
 
-  const saveSourcingUrl = (index: number) => {
-    const url = sourcingUrlInputs[index].trim();
-    if (!url) {
-      setSourcingMessage("링크를 입력해주세요.");
-      return;
-    }
-    setSourcingUrls(prev => prev.map((value, i) => i === index ? url : value));
-    setSourcingMessage("링크를 저장했습니다.");
-  };
-
-  const copyText = async (value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setSourcingMessage("링크를 복사했습니다.");
-    } catch {
-      setSourcingMessage("복사에 실패했습니다.");
-    }
-  };
-
   const slotFromFile = async (file: File): Promise<SlotImage | null> => {
     if (!isAccepted(file)) return null;
     return { dataUrl: await readPhotoFile(file), fileName: file.name };
@@ -3021,7 +2894,6 @@ export default function Home() {
     model,
     title,
     tags,
-    sourcingUrl,
     skuImages: Object.fromEntries(
       variants.flatMap(variant => {
         const dataUrl = activeVariantThumbs[variant.key]?.dataUrl;
@@ -3112,8 +2984,8 @@ export default function Home() {
     savedAt: Date.now(),
     data: {
       product, analysis, photos, mainWear, allOptions, optionThumbs, variantThumbs, detailCut, wear01, wear02, customSlots,
-      detailImages, detailHeader, detailFooter, detailPreview, sourcingUrls, sourcingUrlInputs, sourcingImages,
-      uploadPool, title, tags, sourcingAnalysis,
+      detailImages, detailHeader, detailFooter, detailPreview,
+      uploadPool, title, tags,
       labelManufactureYearMonth, labelManufacturerName, labelImporterName, reregisterModelName, reregisterOldTitle, rocketNewModel, logoAppliedPreview,
       registrationUploadReady: registrationUploadReadyRef.current?.model === model ? registrationUploadReadyRef.current : null,
     },
@@ -3155,7 +3027,7 @@ export default function Home() {
         record: {
           model: record.model,
           savedAt: record.savedAt,
-          data: { product, analysis, sourcingUrls, sourcingUrlInputs, title, tags, sourcingAnalysis,
+          data: { product, analysis, title, tags,
             labelManufactureYearMonth, labelManufacturerName, labelImporterName, reregisterModelName, rocketNewModel, cloudOnly: true },
         },
       }, AbortSignal.timeout(15000));
@@ -3257,7 +3129,6 @@ export default function Home() {
       supplier: normalizeSupplierName(data.product.supplier || DEFAULT_PRODUCT.supplier),
     });
     setAnalysis(data.analysis || {});
-    setSourcingAnalysis(data.sourcingAnalysis || {});
     setLabelManufactureYearMonth(data.labelManufactureYearMonth ?? DEFAULT_LABEL_YEAR_MONTH);
     setLabelManufacturerName(data.labelManufacturerName ?? "프리스타일 협력사");
     setLabelImporterName(data.labelImporterName ?? "프리스타일");
@@ -3289,9 +3160,6 @@ export default function Home() {
     setReregisterModelName(prev => data.reregisterModelName
       ? String(data.reregisterModelName)
       : prev && prev.trim().toLowerCase() === draftModel ? prev : "");
-    setSourcingUrls(Array.isArray(data.sourcingUrls) ? data.sourcingUrls : ["", "", ""]);
-    setSourcingUrlInputs(Array.isArray(data.sourcingUrlInputs) ? data.sourcingUrlInputs : ["", "", ""]);
-    setSourcingImages(Array.isArray(data.sourcingImages) ? data.sourcingImages : []);
     setUploadPool(Array.isArray(data.uploadPool) ? data.uploadPool : []);
     restoreRegistrationReady(data.registrationUploadReady, String(data.product?.category || ""), String(data.product?.modelName || record.model || ""));
     setShowDrafts(false);
@@ -3377,7 +3245,7 @@ export default function Home() {
           record: {
             model: record.model,
             savedAt: record.savedAt,
-            data: { product, analysis, sourcingUrls, sourcingUrlInputs, title, tags, sourcingAnalysis,
+            data: { product, analysis, title, tags,
               labelManufactureYearMonth, labelManufacturerName, labelImporterName, reregisterModelName, rocketNewModel, cloudOnly: true },
           },
         }, AbortSignal.timeout(15000)).catch(() => undefined);
@@ -3409,8 +3277,8 @@ export default function Home() {
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model, product, analysis, photos, mainWear, allOptions, optionThumbs, variantThumbs, detailCut, wear01, wear02, customSlots,
-    detailImages, detailHeader, detailFooter, detailPreview, sourcingUrls, sourcingUrlInputs, sourcingImages, uploadPool, title, tags,
-    sourcingAnalysis, labelManufactureYearMonth, labelManufacturerName, labelImporterName]);
+    detailImages, detailHeader, detailFooter, detailPreview, uploadPool, title, tags,
+    labelManufactureYearMonth, labelManufacturerName, labelImporterName]);
   // 창을 숨기거나 닫기 직전(새로고침 포함)에도 한 번 더 저장을 시도한다.
   useEffect(() => {
     const flush = () => { if (document.visibilityState === "hidden") void autoSaveDraftRef.current(); };
@@ -3544,7 +3412,6 @@ export default function Home() {
       wear02: undefined,
       customImages: await Promise.all(customImages),
       detailPreview: detailOverride ?? detailPreview,
-      sourcingUrl,
       label: {
         manufactureYearMonth: labelManufactureYearMonth,
         manufacturerName: labelManufacturerName,
@@ -4935,111 +4802,6 @@ export default function Home() {
         <div className="results" style={{ marginTop: 14 }}>
           <Result label="등록상태" value={ready ? "등록가능" : "판매가·키워드 확인"} status={ready} />
         </div>
-      </section>
-
-      {/* 4. 검색 */}
-      <section className="card full sourcingCard">
-        <h2>4. 쿠팡 · Google · 1688 검색</h2>
-        <p className="note">쿠팡에서 판매 여부·가격을 확인하고, Google과 1688에서 동일제품 이미지를 찾습니다.</p>
-        <div className="searchTwoButtons">
-          <button className="coupangSearchButton" type="button" onClick={openCoupangSearch}>
-            쿠팡 검색
-          </button>
-          <button className="googleSearchButton" type="button" onClick={openGoogleImages}>
-            Google 이미지 검색
-          </button>
-          <button className="search1688Button" type="button" onClick={open1688Search}>
-            1688 이미지 검색
-          </button>
-        </div>
-        <button className="sourceAnalyzeButton sourcingAnalyzeFull" type="button" disabled={sourcingLoading}
-          onClick={() => void analyzeSourcingImage()}>
-          {sourcingLoading ? "사진 분석 중..." : "사진으로 1688 검색어 정밀 분석"}
-        </button>
-        {sourcingAnalysis.koreanSummary && <p className="sourcingSummary">{sourcingAnalysis.koreanSummary}</p>}
-        {!!sourcingAnalysis.chineseKeywords?.length && (
-          <div className="chineseKeywordList">
-            <h3>중국어 검색어와 뜻</h3>
-            {sourcingAnalysis.chineseKeywords.map((item, index) => (
-              <div className="chineseKeywordItem" key={`${item.chinese}-${index}`}>
-                <div><strong>{item.chinese}</strong><span>{item.koreanMeaning}</span></div>
-                <button type="button" onClick={() => void copyText(item.chinese)}>복사</button>
-              </div>
-            ))}
-          </div>
-        )}
-        {!!sourcingAnalysis.englishKeywords?.length && (
-          <div className="chineseKeywordList">
-            <h3>영어 검색어와 뜻</h3>
-            {sourcingAnalysis.englishKeywords.map((item, index) => (
-              <div className="chineseKeywordItem" key={`${item.english}-${index}`}>
-                <div><strong>{item.english}</strong><span>{item.koreanMeaning}</span></div>
-                <button type="button" onClick={() => void copyText(item.english)}>복사</button>
-              </div>
-            ))}
-          </div>
-        )}
-        {[0, 1, 2].map(index => (
-          <div key={index}>
-            <div className="sourcingUrlRow">
-              <input value={sourcingUrlInputs[index]}
-                onChange={e => setSourcingUrlInputs(prev => prev.map((value, i) => i === index ? e.target.value : value))}
-                placeholder="링크를 붙여넣으세요" />
-              <button className="softBeigeButton" type="button" onClick={() => saveSourcingUrl(index)}>링크 저장</button>
-            </div>
-            {sourcingUrls[index] && (
-              <div className="savedLinkBox">
-                <p className="savedLinkText">{sourcingUrls[index]}</p>
-                <div className="savedLinkActions">
-                  <button type="button" onClick={() => openExternalUrl(sourcingUrls[index])}>링크 열기</button>
-                  <button type="button" onClick={() => void copyText(sourcingUrls[index])}>복사</button>
-                  <button type="button" onClick={() => {
-                    setSourcingUrls(prev => prev.map((value, i) => i === index ? "" : value));
-                    setSourcingUrlInputs(prev => prev.map((value, i) => i === index ? "" : value));
-                  }}>삭제</button>
-                </div>
-              </div>
-            )}
-          </div>
-        ))}
-        {sourcingMessage && <p className="detailMessage">{sourcingMessage}</p>}
-        <label className="multiUpload" style={{ marginTop: 12 }}
-          onDragOver={e => e.preventDefault()}
-          onDrop={e => {
-            e.preventDefault();
-            if (e.dataTransfer.files?.length) void addSourcingFiles(e.dataTransfer.files);
-          }}>
-          <input
-            type="file"
-            accept="image/jpeg,image/jpg,image/png"
-            multiple
-            hidden
-            onChange={e => {
-              if (e.target.files?.length) void addSourcingFiles(e.target.files);
-              e.target.value = "";
-            }}
-          />
-          <strong>이미지 직접 추가</strong>
-          <span>다운로드한 사진은 제품사진과 분리해 아래에 표시합니다. 클릭하거나 드래그앤드롭하세요.</span>
-        </label>
-        {!!sourcingImages.length && (
-          <div className="sourcingImageGrid">
-            {sourcingImages.map(item => (
-              <div key={item.id} className="sourcingImageCard">
-                <img loading="lazy" decoding="async" src={item.dataUrl} alt={item.name} onClick={() => setLightbox(item.dataUrl)} />
-                <button type="button" onClick={() => setSourcingImages(prev => prev.filter(v => v.id !== item.id))}>삭제</button>
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="sourcingFolderActions">
-          {dbSupported && !dbHandle && <button className="softSlateButton" type="button" onClick={pickFolder}>상품등록자동저장 폴더 선택</button>}
-          <button className="softBeigeButton" type="button" onClick={() => void createSourcingFolder()}>모델명 폴더 생성</button>
-          <button className="softSageButton" type="button" onClick={() => void saveSourcingImages()}>위 이미지 저장</button>
-          {dbSupported && <button className="softBeigeButton" type="button" onClick={() => void openModelFolder()}>폴더 바로가기</button>}
-        </div>
-        <p className="note">위에 추가한 참고 사진을 상품등록자동저장의 카테고리/모델명/원본 폴더에 수집이미지로 저장합니다.</p>
-        {sourcingSaveStatus && <p className="detailMessage">{sourcingSaveStatus}</p>}
       </section>
 
       {/* 5. 쿠팡 등록 이미지 */}
