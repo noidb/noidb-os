@@ -291,7 +291,12 @@ export function CategoryManager({ config, send, setConfig, initialCategory, onCl
       return;
     }
     lastKey.current = draftKey;
-    const draft = readDrafts()[draftKey];
+    let draft: CategoryConfig | undefined = readDrafts()[draftKey];
+    // 2026-12-22: 다른 카테고리의 이름(예: 세트 칸에 파우치)이 들어간 묵은 임시값, 또는 저장본과 같은 임시값은 버린다.
+    if (draft && !isNew && found && ((draft.name !== found.name && config.categories.some(item => item.name === draft!.name)) || (draft.name === found.name && draft.letter === found.letter && JSON.stringify(draft.paths || {}) === JSON.stringify(found.paths || {}) && JSON.stringify(draft.defaults || {}) === JSON.stringify(found.defaults || {})))) {
+      writeDraft(draftKey, null);
+      draft = undefined;
+    }
     dirty.current = Boolean(draft);
     setForm(draft ? { ...draft, template: found?.template ?? draft.template } : found ? structuredClone(found) : { name: "", letter: "" });
     setMessage(draft ? "저장하지 않은 입력값을 다시 불러왔습니다. 확인 후 '설정 저장'을 눌러주세요." : savedNote.current?.key === draftKey ? savedNote.current.text : "");
