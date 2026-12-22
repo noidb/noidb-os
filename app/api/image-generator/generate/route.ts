@@ -485,7 +485,10 @@ Visual direction: ${mood}. Keep a square 1:1 composition suitable for a Korean o
     }
 
     // 2026-12-16 제품컷에서도 '추가 요청' 칸 글을 반영한다(전에는 착용컷 의상으로만 쓰였다). NEIGHBOR CLEANUP 규칙이 항상 먼저다.
-    const productNote = String(body.outfitNote || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    // 2026-12-22 착용컷용 의상 글(예: '화이트 셔츠')이 칸에 남은 채 제품컷을 돌리면 배경이 그 옷이 되던 문제: 옷·모델 낱말이 있으면 제품컷에는 아예 보내지 않는다.
+    const productNoteRaw = String(body.outfitNote || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    const WEAR_ONLY_WORDS = /셔츠|블라우스|니트|스웨터|가디건|원피스|드레스|코트|자켓|재킷|점퍼|패딩|티셔츠|맨투맨|후드|스카프|목도리|머플러|치마|스커트|바지|팬츠|청바지|데님|정장|수트|의상|옷|착용|모델|머리|헤어|얼굴|포즈|shirt|blouse|knit|sweater|cardigan|dress|coat|jacket|hoodie|scarf|skirt|pants|jeans|suit|outfit|wearing|model|hair|face|pose/i;
+    const productNote = WEAR_ONLY_WORDS.test(productNoteRaw) ? "" : productNoteRaw;
     // 2026-12-16 제품컷 '기준': 두 번째 입력 사진(완성된 다른 제품컷)의 배경·소품·조명·톤을 따른다. 상품은 첫 번째 사진 그대로.
     const hasStyleReference = body.hasStyleReference === true;
     const styleRefBlock = hasStyleReference
