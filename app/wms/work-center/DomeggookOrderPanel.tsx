@@ -14,6 +14,13 @@ type Prepared = {
 };
 type SavedList = { savedAt: string; csvBase64: string; orders: OrderRow[]; problems: string[]; unchecked: string[] };
 const STORE_KEY = "noidbDomeList";
+const REMOVED_KEY = "noidbDomeRemoved"; // 사용자가 '처리완료'로 제거했거나 도매꾹에서 이미 발송된 주문번호
+function loadRemoved(): string[] {
+  try { const raw = window.localStorage.getItem(REMOVED_KEY); const list = raw ? JSON.parse(raw) : []; return Array.isArray(list) ? list.map(String) : []; } catch { return []; }
+}
+function saveRemoved(list: string[]) {
+  try { window.localStorage.setItem(REMOVED_KEY, JSON.stringify([...new Set(list)].slice(-500))); } catch { /* 무시 */ }
+}
 
 function loadSaved(): SavedList | null {
   try { const raw = window.localStorage.getItem(STORE_KEY); return raw ? JSON.parse(raw) as SavedList : null; } catch { return null; }
@@ -49,6 +56,25 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
     const next = { ...current, unchecked: current.orders.filter(order => !map[order.orderNo]).map(order => order.orderNo) };
     savedRef.current = next;
     try { window.localStorage.setItem(STORE_KEY, JSON.stringify(next)); } catch { /* 무시 */ }
+  };
+
+  const [removedCount, setRemovedCount] = useState(0);
+  // 목록에서 주문을 빼고(처리완료 표시) 기억해 둔다. 다음 '발주가져오기'에서도 다시 나타나지 않는다.
+  const removeOrders = (nos: string[]) => {
+    const current = savedRef.current;
+    if (!current || !nos.length) return;
+    const removed = [...loadRemoved(), ...nos];
+    saveRemoved(removed); setRemovedCount(new Set(removed).size);
+    const orders = current.orders.filter(order => !nos.includes(order.orderNo));
+    const next = { ...current, orders, unchecked: current.unchecked.filter(no => !nos.includes(no)) };
+    try { window.localStorage.setItem(STORE_KEY, JSON.stringify(next)); } catch { /* 무시 */ }
+    applySaved(next);
+    setStatus("done"); setText(`${nos.length}건을 목록에서 뺐습니다(처리완료로 표시).`);
+  };
+  const restoreRemoved = () => {
+    saveRemoved([]); setRemovedCount(0);
+    try { window.localStorage.removeItem(STORE_KEY); } catch { /* 무시 */ }
+    applySaved(null); setStatus("done"); setText("제거했던 주문 기록을 지웠습니다. 위 '발주가져오기'로 다시 가져오세요.");
   };
 
   const startCheck = () => {
@@ -159,13 +185,15 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
   useEffect(() => {
     const first = loadSaved();
     applySaved(first);
+    setRemovedCount(new Set(loadRemoved()).size);
     // 저장해 둔 주문 파일로 목록 글자(상품명 등)만 다시 만든다. 도매꾹에서 새로 받지 않는다.
     if (first?.csvBase64) {
       void fetch("/api/wms/domeggook-orders/prepare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ csvBase64: first.csvBase64, previewOnly: true }) })
         .then(response => response.json())
         .then((data: Prepared) => {
           if (!data.ok || !data.orders || !savedRef.current) return;
-          const next = { ...savedRef.current, orders: data.orders, problems: data.problems || [] };
+          const hidden = loadRemoved();
+          const next = { ...savedRef.current, orders: data.orders.filter(order => !hidden.includes(order.orderNo)), problems: data.problems || [] };
           savedRef.current = next; setSaved(next);
         }).catch(() => undefined);
     }
@@ -195,7 +223,8 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
         if (fresh.length) { setText(`새 주문 ${fresh.length}건이 있어 목록을 새로 가져옵니다…`); startCheck(); return; }
         setStatus("done");
         const gone = known.filter(no => !seen.includes(no));
-        setText(gone.length ? `새 주문은 없습니다. (도매꾹 대기 목록에 안 보이는 주문 ${gone.length}건: ${gone.join(", ")} — 이미 발송됐는지 확인하세요)` : "변경사항이 없습니다. 기존 목록 그대로입니다.");
+        if (gone.length) { removeOrders(gone); setText(`새 주문은 없습니다. 도매꾹에서 이미 발송된 주문 ${gone.length}건(${gone.join(", ")})을 목록에서 뺐습니다.`); }
+        else setText("변경사항이 없습니다. 기존 목록 그대로입니다.");
         return;
       }
       if (m.status === "done" && m.step === "ship") {
@@ -213,11 +242,13 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
             const data = await response.json().catch(() => ({})) as Prepared;
             if (!response.ok || !data.ok) throw new Error(data.error || "주문을 처리하지 못했습니다.");
             const previous = savedRef.current?.unchecked || [];
-            const next: SavedList = { savedAt: new Date().toISOString(), csvBase64, orders: data.orders || [], problems: data.problems || [], unchecked: previous.filter(no => (data.orders || []).some(order => order.orderNo === no)) };
+            const hidden = loadRemoved();
+            const next: SavedList = { savedAt: new Date().toISOString(), csvBase64, orders: (data.orders || []).filter(order => !hidden.includes(order.orderNo)), problems: data.problems || [], unchecked: previous.filter(no => (data.orders || []).some(order => order.orderNo === no)) };
+            const hiddenCount = (data.orders || []).length - next.orders.length;
             try { window.localStorage.setItem(STORE_KEY, JSON.stringify(next)); } catch { /* 무시 */ }
             applySaved(next);
             setStage("list"); setStatus("done");
-            setText(data.orderCount ? `주문 ${data.orderCount}건을 가져왔습니다. 발송할 주문만 체크하고 '발송처리'를 누르세요.` : "처리할 주문이 없습니다.");
+            setText(next.orders.length ? `주문 ${next.orders.length}건을 가져왔습니다${hiddenCount ? `(제거해 둔 ${hiddenCount}건 제외)` : ""}. 발송할 주문만 체크하고 '발송처리'를 누르세요.` : "처리할 주문이 없습니다.");
           })
           .catch(error => { setStatus("error"); setStage("list"); setText(error instanceof Error ? error.message : "주문을 처리하지 못했습니다."); });
       }
@@ -250,20 +281,25 @@ export default function DomeggookOrderPanel({ onDone, autoCheck }: { onDone?: ()
           <div style={{ display: "flex", gap: 8, margin: "0 0 8px", flexWrap: "wrap", alignItems: "center" }}>
             <button type="button" className="softBeigeButton" style={small} disabled={busy} onClick={() => persistChecks(Object.fromEntries(orders.map(order => [order.orderNo, true])))}>전체 선택</button>
             <button type="button" className="softBeigeButton" style={small} disabled={busy} onClick={() => persistChecks(Object.fromEntries(orders.map(order => [order.orderNo, false])))}>전체 해제</button>
+            <button type="button" className="softBeigeButton" style={small} disabled={busy || !pickedCount} title="도매꾹에서 이미 발송처리한 주문을 목록에서만 뺍니다. 실제 발송은 하지 않습니다." onClick={() => removeOrders(orders.filter(order => checked[order.orderNo]).map(order => order.orderNo))}>체크한 주문 목록에서 제거</button>
             <span style={{ color: "#6b5a3f" }}>{pickedCount}/{orders.length}건 선택</span>
             <button type="button" className="softPinkButton" style={{ ...small, marginLeft: "auto" }} disabled={busy || !pickedCount} onClick={() => void startShip()}>체크한 주문 발송처리</button>
           </div>
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead><tr>{["", "주문번호", "받는분", "품목", "수량", " "].map((h, index) => <th key={index} style={{ textAlign: "left", borderBottom: "1px solid #e5dace", padding: "4px 14px 4px 4px", whiteSpace: "nowrap", width: index === 5 ? "100%" : undefined }}>{h}</th>)}</tr></thead>
+          <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+            <colgroup><col style={{ width: 30 }} /><col style={{ width: 96 }} /><col style={{ width: 84 }} /><col /><col style={{ width: 48 }} /><col style={{ width: 60 }} /></colgroup>
+            <thead><tr>{["", "주문번호", "받는분", "품목", "수량", ""].map((h, index) => <th key={index} style={{ textAlign: "left", borderBottom: "1px solid #e5dace", padding: "4px 6px 4px 4px", whiteSpace: "nowrap" }}>{h}</th>)}</tr></thead>
             <tbody>{orders.map(order => (
               <tr key={order.orderNo}>
-                <td style={{ padding: "3px 4px", verticalAlign: "top" }}><input type="checkbox" disabled={busy} checked={!!checked[order.orderNo]} onChange={event => persistChecks({ ...checked, [order.orderNo]: event.target.checked })} /></td>
-                <td style={{ padding: "5px 18px 5px 4px", whiteSpace: "nowrap", verticalAlign: "top" }}>{order.orderNo}</td><td style={{ padding: "5px 18px 5px 4px", whiteSpace: "nowrap", verticalAlign: "top", minWidth: "5.5em" }}>{order.receiver}</td>
-                <td style={{ padding: "5px 18px 5px 4px", wordBreak: "keep-all", overflowWrap: "anywhere", verticalAlign: "top" }}>{order.itemName}</td><td style={{ padding: "5px 14px 5px 4px", whiteSpace: "nowrap", verticalAlign: "top" }}>{order.totalQuantity}</td><td style={{ width: "100%" }} />
+                <td style={{ padding: "5px 4px", verticalAlign: "top" }}><input type="checkbox" disabled={busy} checked={!!checked[order.orderNo]} onChange={event => persistChecks({ ...checked, [order.orderNo]: event.target.checked })} /></td>
+                <td style={{ padding: "5px 6px 5px 4px", verticalAlign: "top" }}>{order.orderNo}</td>
+                <td style={{ padding: "5px 6px 5px 4px", verticalAlign: "top", wordBreak: "keep-all", overflowWrap: "anywhere" }}>{order.receiver}</td>
+                <td style={{ padding: "5px 10px 5px 4px", verticalAlign: "top", wordBreak: "keep-all", overflowWrap: "anywhere", lineHeight: 1.4 }}>{order.itemName}</td>
+                <td style={{ padding: "5px 6px 5px 4px", verticalAlign: "top" }}>{order.totalQuantity}</td>
+                <td style={{ padding: "3px 0", verticalAlign: "top" }}><button type="button" className="softBeigeButton" style={{ height: 28, minHeight: 28, padding: "0 8px", fontSize: 12, fontWeight: 800, lineHeight: 1, whiteSpace: "nowrap", boxSizing: "border-box" }} disabled={busy} title="이미 발송처리한 주문을 목록에서 뺍니다" onClick={() => removeOrders([order.orderNo])}>제거</button></td>
               </tr>
             ))}</tbody>
           </table>
-          <p style={{ margin: "6px 0 0", color: "#6b5a3f", fontSize: 12 }}>가져온 시각 {new Date(saved?.savedAt || Date.now()).toLocaleString("ko-KR")} · 위 '발주가져오기'는 새 주문이 있을 때만 다시 가져옵니다.</p>
+          <p style={{ margin: "6px 0 0", color: "#6b5a3f", fontSize: 12 }}>가져온 시각 {new Date(saved?.savedAt || Date.now()).toLocaleString("ko-KR")} · 위 '발주가져오기'는 새 주문이 있을 때만 다시 가져옵니다.{removedCount > 0 && <> · 제거해 둔 주문 {removedCount}건 <button type="button" onClick={restoreRemoved} style={{ border: 0, background: "none", color: "#3f574b", textDecoration: "underline", cursor: "pointer", fontSize: 12, padding: 0 }}>기록 지우기</button></>}</p>
         </>
       )}
       {orders.length === 0 && !text && <p style={{ margin: 0, color: "#6b5a3f" }}>위 '발주가져오기'를 누르면 도매꾹 주문을 가져옵니다.</p>}
