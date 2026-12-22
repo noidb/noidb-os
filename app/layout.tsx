@@ -4,6 +4,7 @@ import CopyTrim from "./CopyTrim";
 import DriveConnectionBanner from "./DriveConnectionBanner";
 import ScrollTopButton from "./ScrollTopButton";
 import ProblemReportButton from "./ProblemReportButton";
+import NewVersionBanner from "./NewVersionBanner";
 
 export const metadata: Metadata = {
   title: "NOID-B OS",
@@ -47,7 +48,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ko">
-      <body><DriveConnectionBanner />{children}<CopyTrim /><ScrollTopButton /><ProblemReportButton /></body>
+      <body><NewVersionBanner /><DriveConnectionBanner />{children}<CopyTrim /><ScrollTopButton /><ProblemReportButton /></body>
     </html>
   );
 }
