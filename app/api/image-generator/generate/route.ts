@@ -69,22 +69,22 @@ async function describeLookReference(dataUrl: string, apiKey: string): Promise<{
   }
 }
 
-async function describeWearPose(dataUrl: string, apiKey: string): Promise<{ faceVisible: boolean | null; pose: string; hair: "dark" | "light" | null; fullBody: boolean; gender: "male" | "female" | ""; tattoo: boolean }> {
+async function describeWearPose(dataUrl: string, apiKey: string): Promise<{ faceVisible: boolean | null; pose: string; hair: "dark" | "light" | null; fullBody: boolean; gender: "male" | "female" | ""; tattoo: boolean; hairShape: "straight" | "wavy" | "pinned" | "short" | "" }> {
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "gpt-4.1-mini",
-        max_output_tokens: 200,
+        max_output_tokens: 220,
         input: [{ role: "user", content: [
-          { type: "input_text", text: "Look at this photo. Line 1: write exactly FACE: yes if the person's face (eyes, nose and mouth) is visible in the frame, otherwise write exactly FACE: no. Line 2: write exactly HAIR: dark if the person's hair is black or dark brown, HAIR: light if it is light brown, blonde or another light color, or HAIR: none if no hair is visible. Line 3: write exactly BODY: full if the photo shows the body down to the knees, the skirt or coat hem, or the feet, otherwise BODY: upper. Line 4: write exactly GENDER: male if the person is a man, GENDER: female if a woman, or GENDER: unknown. Line 5: write exactly TATTOO: yes if any tattoo is visible on the skin, otherwise TATTOO: no. Line 6: in at most two short English sentences, describe the body pose that must be preserved: which way the head or neck is turned or tilted (say viewer's left or right and roughly how many degrees away from facing the camera straight on), the angle and tilt of the shoulders and collarbones, whether the collar or neckline opening is symmetric or shifted to one side, and where the hair falls if it is visible. No other details." },
+          { type: "input_text", text: "Look at this photo. Line 1: write exactly FACE: yes if the person's face (eyes, nose and mouth) is visible in the frame, otherwise write exactly FACE: no. Line 2: write exactly HAIR: dark if the person's hair is black or dark brown, HAIR: light if it is light brown, blonde or another light color, or HAIR: none if no hair is visible. Line 3: write exactly BODY: full if the photo shows the body down to the knees, the skirt or coat hem, or the feet, otherwise BODY: upper. Line 4: write exactly GENDER: male if the person is a man, GENDER: female if a woman, or GENDER: unknown. Line 5: write exactly TATTOO: yes if any tattoo is visible on the skin, otherwise TATTOO: no. Line 6: in at most two short English sentences, describe the body pose that must be preserved: which way the head or neck is turned or tilted (say viewer's left or right and roughly how many degrees away from facing the camera straight on), the angle and tilt of the shoulders and collarbones, whether the collar or neckline opening is symmetric or shifted to one side, and where the hair falls if it is visible. Line 7: write exactly HAIRSHAPE: pinned if the hair is pinned up, tied or clipped (updo, bun, ponytail, braid, claw clip), HAIRSHAPE: short if the hair is shorter than chin length (a man's cut, pixie or very short cut) or not visible, HAIRSHAPE: straight if it is loose, chin length or longer and straight or sleek, or HAIRSHAPE: wavy if it is loose, chin length or longer and wavy, curly or permed. No other details." },
           { type: "input_image", image_url: dataUrl, detail: "low" },
         ] }],
       }),
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) return { faceVisible: null, pose: "", hair: null, fullBody: false, gender: "", tattoo: false };
+    if (!response.ok) return { faceVisible: null, pose: "", hair: null, fullBody: false, gender: "", tattoo: false, hairShape: "" };
     const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
     const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n").trim() || "";
     const face = text.match(/FACE:\s*(yes|no)/i);
@@ -94,10 +94,12 @@ async function describeWearPose(dataUrl: string, apiKey: string): Promise<{ face
     const genderMatch = text.match(/GENDER:\s*(male|female)/i);
     const gender = genderMatch ? genderMatch[1].toLowerCase() as "male" | "female" : "";
     const tattoo = /TATTOO:\s*yes/i.test(text);
-    const pose = text.replace(/FACE:\s*(yes|no)/i, "").replace(/HAIR:\s*(dark|light|none)/i, "").replace(/BODY:\s*(full|upper)/i, "").replace(/GENDER:\s*(male|female|unknown)/i, "").replace(/TATTOO:\s*(yes|no)/i, "").replace(/[`"\n\r]+/g, " ").trim().slice(0, 400);
-    return { faceVisible: face ? face[1].toLowerCase() === "yes" : null, pose, hair, fullBody, gender, tattoo };
+    const shapeMatch = text.match(/HAIRSHAPE:\s*(straight|wavy|pinned|short)/i);
+    const hairShape = shapeMatch ? shapeMatch[1].toLowerCase() as "straight" | "wavy" | "pinned" | "short" : "";
+    const pose = text.replace(/FACE:\s*(yes|no)/i, "").replace(/HAIR:\s*(dark|light|none)/i, "").replace(/BODY:\s*(full|upper)/i, "").replace(/GENDER:\s*(male|female|unknown)/i, "").replace(/TATTOO:\s*(yes|no)/i, "").replace(/HAIRSHAPE:\s*(straight|wavy|pinned|short)/i, "").replace(/[`"\n\r]+/g, " ").trim().slice(0, 400);
+    return { faceVisible: face ? face[1].toLowerCase() === "yes" : null, pose, hair, fullBody, gender, tattoo, hairShape };
   } catch {
-    return { faceVisible: null, pose: "", hair: null, fullBody: false, gender: "", tattoo: false };
+    return { faceVisible: null, pose: "", hair: null, fullBody: false, gender: "", tattoo: false, hairShape: "" };
   }
 }
 
@@ -439,9 +441,16 @@ The single input image is the exact photograph to edit. The output must contain 
       ? `clothing: exactly as the user requested: "${outfitNote}"${seasonGarment ? `, in a style fitting ${seasonGarment}` : ""}. The garment of the input photo must NOT be kept: draw this clothing instead. ${earProduct ? "Keep the model's neck and ear area unobstructed so the jewelry stays fully visible, and never let the clothing, scarf or hair cover the jewelry" : "Never let the clothing, scarf or hair cover the product, and never change the product to make room for the clothing"}`
       : clothingLine;
     const clothingFinal = `${clothingBase}. NO NEW CLOTHING (overrides every clothing instruction above, including the user's outfit request and the season): redraw or recolor clothing ONLY in the places where the FIRST input image already shows worn clothing, with the same visible extent. If the first image shows no clothing at all (for example only a bare hand, wrist and forearm against a plain wall or backdrop), draw NO clothing, sleeve, torso or fabric anywhere: the outfit request is simply not visible in this photo, and every area of the frame that is not skin or the product shows only the plain backdrop. Never add a sleeve, shirt, jacket or dark area at any edge or corner.`
+    // 2026-12-22 머리가 단발 이상으로 길면 결을 반대로: 생머리→웨이브, 웨이브→생머리. 올림·묶음은 그대로, 짧은 머리·남성은 기존대로. 기준 사진(글 포함)이 있으면 기준이 우선.
+    const hairShapeRead = String(body.originalHairShape || "");
+    const hairShapeFlip = isMan || lookFromReference ? "" : hairShapeRead === "straight"
+      ? "the SAME length but with clearly WAVY hair: natural soft S-shaped waves or loose curls from the roots or mid-length down to the ends, visibly different from the straight input hair, never straight"
+      : hairShapeRead === "wavy"
+        ? "the SAME length but with clearly STRAIGHT hair: smooth, sleek, straight strands from the roots to the ends with no waves or curls, visibly different from the wavy input hair"
+        : "";
     const hairstyleLine = hasLookReference
       ? `hairstyle design: If the hair in the FIRST input image is pinned up, tied or clipped (updo, bun, ponytail, claw clip, hairpin), IGNORE the restyle below and keep that exact hair shape, changing only the hair color. Otherwise: IDENTICAL to the SECOND input image (same length, parting side, fringe shape, texture and volume), adapted naturally to the head angle of the first image, never covering the jewelry; ${earProduct ? "tuck the hair behind the ear on any side where an earring is worn so the ear and the earring are fully visible. " : "do not move hair or change anything to expose the ears; the product stays exactly as it is. "}The hairstyle of the first input image must NOT be kept. Never add hair that is not there: no ponytails, buns, bangs or strands falling on the neck, shoulders or ears unless they exist in the SECOND image`
-      : `hairstyle design: If the hair in the FIRST input image is pinned up, tied or clipped (updo, bun, ponytail, claw clip, hairpin), IGNORE the restyle below and keep that exact hair shape, changing only the hair color. Otherwise: restyle ONLY the hair that already exists in the input, within the same head position and never covering the jewelry, into this clearly different style: ${isMan ? "a different short, neat men's hairstyle (for example a natural two-block cut, a soft comma fringe or a short side part), clearly masculine" : look?.hairstyle || "a different parting side, fringe shape, texture and volume"}. Keep the same hair length and roughly the same amount of hair: short hair stays short, long hair stays long. ${earProduct ? "Tuck the hair behind the ear on any side where an earring is worn so the ear and the earring are fully visible and never covered by hair. " : "Never move the product or reshape it to expose the ears. "}Never add hair that is not there: no longer hair, extensions, ponytails, buns, bangs or strands falling on the neck, shoulders or ears`;
+      : `hairstyle design: If the hair in the FIRST input image is pinned up, tied or clipped (updo, bun, ponytail, claw clip, hairpin), IGNORE the restyle below and keep that exact hair shape, changing only the hair color. Otherwise: restyle ONLY the hair that already exists in the input, within the same head position and never covering the jewelry, into this clearly different style: ${isMan ? "a different short, neat men's hairstyle (for example a natural two-block cut, a soft comma fringe or a short side part), clearly masculine" : hairShapeFlip || look?.hairstyle || "a different parting side, fringe shape, texture and volume"}. Keep the same hair length and roughly the same amount of hair: short hair stays short, long hair stays long. ${earProduct ? "Tuck the hair behind the ear on any side where an earring is worn so the ear and the earring are fully visible and never covered by hair. " : "Never move the product or reshape it to expose the ears. "}Never add hair that is not there: no longer hair, extensions, ponytails, buns, bangs or strands falling on the neck, shoulders or ears`;
     // 2026-12-15 '기준' 착용컷이 있으면 배경도 그 사진과 같게 한다(분위기 선택보다 우선). 기준이 없으면 예전 그대로.
     const backgroundLine = hasLookReference
       ? "background: IDENTICAL to the background of the SECOND input image: the same wall or backdrop color, the same tone and brightness, the same lighting direction and softness and the same kind of setting, as if both photos were taken in the same studio on the same day. This overrides the visual direction, the background palette and every other background rule. Never keep the background of the FIRST input image (its room, shop, clothes racks, mirror frame, wall or floor) and never invent a different wall color"
@@ -609,6 +618,7 @@ export async function POST(request: NextRequest) {
         body.faceVisibleRead = read.faceVisible;
         body.headPose = read.pose;
         body.originalHair = read.hair || "";
+        body.originalHairShape = read.hairShape || "";
         const productGender = String(body.productGender || "");
         body.modelGender = productGender === "남성" ? "male" : read.gender || (productGender === "여성" ? "female" : "");
         // 2026-12-02 얼굴이 없는 사진(목 아래 컷)은 두 번째 참고 사진을 보내지 않는다. 같은 모델 느낌은 글(look)로 이미 통일되고,
