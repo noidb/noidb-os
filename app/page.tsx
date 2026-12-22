@@ -6128,6 +6128,22 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
   const viewRef = useRef(view);
   const frameRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ px: number; py: number } | null>(null);
+  // 2026-12-22 화면 미리보기 선명도: 칸에 보이는 크기에 맞춰 그린다(540px 그림을 230px로 줄여 보이면 뿌옇게 보임). 저장 파일과는 무관.
+  const [previewSize, setPreviewSize] = useState(540);
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const w = el.clientWidth;
+      if (!w) return;
+      const px = Math.round((w * (window.devicePixelRatio || 1)) / 20) * 20;
+      setPreviewSize(Math.max(240, Math.min(1000, px)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -6257,9 +6273,9 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
     const img = loadedImgRef.current;
     if (!box || !img) return null;
     const rect = box.getBoundingClientRect();
-    const cx = ((event.clientX - rect.left) / (rect.width || 1)) * 540;
-    const cy = ((event.clientY - rect.top) / (rect.height || 1)) * 540;
-    return canvasToSource(viewRef.current, img.naturalWidth, img.naturalHeight, 540, cx, cy);
+    const cx = ((event.clientX - rect.left) / (rect.width || 1)) * previewSize;
+    const cy = ((event.clientY - rect.top) / (rect.height || 1)) * previewSize;
+    return canvasToSource(viewRef.current, img.naturalWidth, img.naturalHeight, previewSize, cx, cy);
   };
 
   useEffect(() => {
@@ -6293,7 +6309,7 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
     if (!canvasRef.current || !previewImg || !loadedImg) return;
     const canvas = canvasRef.current;
     const frame = requestAnimationFrame(() => {
-      drawSquareCrop(canvas, previewImg, view, 540, { width: loadedImg.naturalWidth, height: loadedImg.naturalHeight });
+      drawSquareCrop(canvas, previewImg, view, previewSize, { width: loadedImg.naturalWidth, height: loadedImg.naturalHeight });
       // 지울 곳으로 칠한 부분을 붉게 보여 준다(화면 전용 — 저장 파일에는 들어가지 않는다).
       if (paint.length) {
         const ctx = canvas.getContext("2d");
@@ -6303,9 +6319,9 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
           ctx.save();
           ctx.fillStyle = "rgba(220,40,70,0.45)";
           for (const stroke of paint) {
-            const radius = stroke.radiusFrac * w * Math.min(540 / w, 540 / h) * view.zoom;
+            const radius = stroke.radiusFrac * w * Math.min(previewSize / w, previewSize / h) * view.zoom;
             for (const p of stroke.points) {
-              const c = sourceToCanvas(view, w, h, 540, p.fx, p.fy);
+              const c = sourceToCanvas(view, w, h, previewSize, p.fx, p.fy);
               ctx.beginPath();
               ctx.arc(c.cx, c.cy, radius, 0, Math.PI * 2);
               ctx.fill();
@@ -6316,7 +6332,7 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [previewImg, loadedImg, view, paint]);
+  }, [previewImg, loadedImg, view, paint, previewSize]);
 
   const quality = loadedImg ? cropQuality(loadedImg.naturalWidth, loadedImg.naturalHeight, view.zoom) : null;
   const qualityText = quality
@@ -6343,7 +6359,7 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
           const img = loadedImgRef.current;
           const p = pointToSource(event);
           if (!img || !p) return;
-          strokeRef.current = { points: [p], radiusFrac: brushToSourceFrac(viewRef.current, img.naturalWidth, img.naturalHeight, 540, brushRef.current) };
+          strokeRef.current = { points: [p], radiusFrac: brushToSourceFrac(viewRef.current, img.naturalWidth, img.naturalHeight, previewSize, brushRef.current * (previewSize / 540)) };
           setPaint([strokeRef.current]);
           return;
         }
