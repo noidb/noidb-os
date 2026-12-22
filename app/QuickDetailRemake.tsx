@@ -406,6 +406,136 @@ function PartCropModal({ src, label, onClose, onAdd }: { src: string; label: str
   </div>;
 }
 
+
+/** 2026-12-22 마스크 부분 편집(시험판): 바꿀 곳만 칠하고 바꿀 내용을 적으면, AI가 다시 그린 사진에서 칠한 곳만 가져와 원본에 합성한다. */
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => { const el = new Image(); el.onload = () => resolve(el); el.onerror = () => reject(new Error("사진을 불러오지 못했습니다.")); el.src = src; });
+}
+function MaskEditModal({ src, label, onClose, onApply }: { src: string; label: string; onClose: () => void; onApply: (dataUrl: string) => void }) {
+  const paintRef = useRef<HTMLCanvasElement>(null);
+  const lastRef = useRef<{ x: number; y: number } | null>(null);
+  const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
+  const [brush, setBrush] = useState(48);
+  const [erase, setErase] = useState(false);
+  const [ask, setAsk] = useState("");
+  const [working, setWorking] = useState(false);
+  const [preview, setPreview] = useState("");
+  const [note, setNote] = useState("바꿀 곳(옷·배경 등)을 마우스로 칠하고, 아래에 바꿀 내용을 적으세요. 칠하지 않은 곳은 원본 그대로 남습니다.");
+  useEffect(() => {
+    let alive = true;
+    void loadImage(src).then(image => {
+      if (!alive) return;
+      const scale = 1024 / Math.max(image.naturalWidth, image.naturalHeight);
+      const w = Math.max(256, Math.round(image.naturalWidth * scale / 16) * 16);
+      const h = Math.max(256, Math.round(image.naturalHeight * scale / 16) * 16);
+      setDims({ w, h });
+    }).catch(error => setNote(error instanceof Error ? error.message : "사진을 불러오지 못했습니다."));
+    return () => { alive = false; };
+  }, [src]);
+  const pos = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return { x: (event.clientX - rect.left) / rect.width * event.currentTarget.width, y: (event.clientY - rect.top) / rect.height * event.currentTarget.height };
+  };
+  const stroke = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    const ctx = paintRef.current?.getContext("2d");
+    if (!ctx) return;
+    ctx.globalCompositeOperation = erase ? "destination-out" : "source-over";
+    ctx.strokeStyle = "rgba(220,38,38,1)";
+    ctx.lineWidth = brush;
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+  };
+  const hasPaint = () => {
+    const canvas = paintRef.current;
+    if (!canvas) return false;
+    const data = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let i = 3; i < data.length; i += 4 * 7) if (data[i] > 0) return true;
+    return false;
+  };
+  async function run() {
+    const paint = paintRef.current;
+    if (!paint || !dims) return;
+    if (!ask.trim()) { setNote("바꿀 내용을 적어 주세요. 예: 검정 반팔 티셔츠"); return; }
+    if (!hasPaint()) { setNote("바꿀 곳을 먼저 칠해 주세요."); return; }
+    setWorking(true);
+    setNote("AI가 칠한 곳을 다시 그리는 중입니다(30~60초).");
+    try {
+      const base = await loadImage(src);
+      const { w, h } = dims;
+      const work = document.createElement("canvas"); work.width = w; work.height = h;
+      work.getContext("2d")!.drawImage(base, 0, 0, w, h);
+      const maskCanvas = document.createElement("canvas"); maskCanvas.width = w; maskCanvas.height = h;
+      const mctx = maskCanvas.getContext("2d")!;
+      const maskData = mctx.createImageData(w, h);
+      const painted = paint.getContext("2d")!.getImageData(0, 0, w, h).data;
+      for (let i = 0; i < painted.length; i += 4) { maskData.data[i] = 0; maskData.data[i + 1] = 0; maskData.data[i + 2] = 0; maskData.data[i + 3] = painted[i + 3] > 20 ? 0 : 255; }
+      mctx.putImageData(maskData, 0, 0);
+      const response = await fetch("/api/image-generator/mask-edit", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: work.toDataURL("image/jpeg", 0.92), mask: maskCanvas.toDataURL("image/png"), prompt: ask.trim(), width: w, height: h }),
+      });
+      const raw = await response.text();
+      let data: { imageDataUrl?: string; error?: string } = {};
+      try { data = JSON.parse(raw) as typeof data; } catch { /* JSON이 아님 */ }
+      if (!response.ok || !data.imageDataUrl) throw new Error(data.error || (response.status === 413 ? "사진 용량이 너무 커서 보내지 못했습니다." : `부분 편집에 실패했습니다(${response.status}).`));
+      // 칠한 곳만 AI 결과를 쓰고 나머지는 원본 픽셀 그대로(경계는 부드럽게 섞음).
+      const result = await loadImage(data.imageDataUrl);
+      const nw = base.naturalWidth, nh = base.naturalHeight;
+      const out = document.createElement("canvas"); out.width = nw; out.height = nh;
+      const octx = out.getContext("2d")!;
+      octx.drawImage(base, 0, 0, nw, nh);
+      const layer = document.createElement("canvas"); layer.width = nw; layer.height = nh;
+      const lctx = layer.getContext("2d")!;
+      lctx.drawImage(result, 0, 0, nw, nh);
+      const soft = document.createElement("canvas"); soft.width = nw; soft.height = nh;
+      const sctx = soft.getContext("2d")!;
+      sctx.filter = `blur(${Math.max(2, Math.round(nw * 0.005))}px)`;
+      sctx.drawImage(paint, 0, 0, nw, nh);
+      sctx.drawImage(paint, 0, 0, nw, nh);
+      lctx.globalCompositeOperation = "destination-in";
+      lctx.drawImage(soft, 0, 0);
+      octx.drawImage(layer, 0, 0);
+      setPreview(out.toDataURL("image/jpeg", 0.95));
+      setNote("칠한 곳만 바뀐 결과입니다. 마음에 들면 '이 결과 적용'을 누르세요. 아니면 다시 칠하거나 내용을 바꿔 다시 시도하세요.");
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : "부분 편집에 실패했습니다.");
+    } finally {
+      setWorking(false);
+    }
+  }
+  return <div style={{ position: "fixed", inset: 0, zIndex: 2000, background: "rgba(0,0,0,.75)", display: "flex", flexDirection: "column", alignItems: "center", padding: 12, overflow: "auto" }}>
+    <div style={{ background: "#fff", borderRadius: 8, padding: 10, maxWidth: 760, width: "100%", boxSizing: "border-box" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+        <strong>{label} 부분 편집 (시험판)</strong>
+        {preview
+          ? <>
+            <button type="button" className="softSageButton" style={{ borderRadius: 8, padding: "8px 16px", fontWeight: 800 }} onClick={() => onApply(preview)}>이 결과 적용</button>
+            <button type="button" className="softApricotButton" style={{ borderRadius: 8, padding: "8px 16px", fontWeight: 800 }} onClick={() => { setPreview(""); setNote("다시 칠하거나 내용을 바꿔 시도하세요."); }}>다시 시도</button>
+          </>
+          : <>
+            <button type="button" className="softSageButton" style={{ borderRadius: 8, padding: "8px 16px", fontWeight: 800 }} disabled={working || !dims} onClick={() => void run()}>{working ? "AI 작업 중…" : "AI로 바꾸기"}</button>
+            <button type="button" className={erase ? "softSageButton" : "softApricotButton"} style={{ borderRadius: 8, padding: "8px 16px", fontWeight: 800 }} disabled={working} onClick={() => setErase(value => !value)}>{erase ? "지우개 켜짐" : "지우개"}</button>
+            <button type="button" className="softApricotButton" style={{ borderRadius: 8, padding: "8px 16px", fontWeight: 800 }} disabled={working} onClick={() => { const canvas = paintRef.current; canvas?.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height); }}>칠한 것 지우기</button>
+            <label style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 4 }}>붓 크기<input type="range" min={12} max={140} value={brush} onChange={event => setBrush(Number(event.target.value))} /></label>
+          </>}
+        <button type="button" className="softBeigeButton" style={{ borderRadius: 8, padding: "8px 16px", fontWeight: 800 }} disabled={working} onClick={onClose}>닫기</button>
+      </div>
+      {!preview && <input type="text" value={ask} onChange={event => setAsk(event.target.value)} maxLength={200} placeholder="칠한 곳을 무엇으로 바꿀까요? (예: 검정 반팔 티셔츠 / 깨끗한 흰 배경)" disabled={working}
+        style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d8d3cc", borderRadius: 8, marginBottom: 8, fontSize: 14 }} />}
+      <div style={{ fontSize: 12, color: "#4b4744", marginBottom: 6 }}>{note}</div>
+      <div style={{ position: "relative", lineHeight: 0 }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={preview || src} alt="부분 편집할 사진" draggable={false} style={{ width: "100%", display: "block", userSelect: "none" }} />
+        {dims && !preview && <canvas ref={paintRef} width={dims.w} height={dims.h}
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0.5, touchAction: "none", cursor: "crosshair" }}
+          onPointerDown={event => { if (working) return; event.currentTarget.setPointerCapture(event.pointerId); const p = pos(event); lastRef.current = p; stroke(p, p); }}
+          onPointerMove={event => { if (!lastRef.current || working) return; const p = pos(event); stroke(lastRef.current, p); lastRef.current = p; }}
+          onPointerUp={() => { lastRef.current = null; }} onPointerCancel={() => { lastRef.current = null; }} />}
+      </div>
+    </div>
+  </div>;
+}
+
 type ThumbView = { zoom: number; x: number; y: number };
 const DEFAULT_THUMB_VIEW: ThumbView = { zoom: 1, x: 0, y: 0 };
 function isDefaultThumbView(view?: ThumbView) {
@@ -565,6 +695,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   // 2026-12-22 고화질 모드(2880px, 1장 약 250원). 클로즈업을 잘라 쓰려고 한 장만 크게 만들 때 켠다. 저장하지 않고 편집할 때만 적용.
   const [hiRes, setHiRes] = useState(false);
   const [cropIndex, setCropIndex] = useState<number | null>(null);
+  const [maskIndex, setMaskIndex] = useState<number | null>(null);
   const [originalSections, setOriginalSections] = useState<QuickDetailSection[]>([]);
   const [editedSections, setEditedSections] = useState<QuickDetailSection[]>([]);
   /** 2026-12-14 '다시 편집'으로 지운 이전 AI 결과(사진 id별). 실수로 눌러도 '이전 결과'로 되돌릴 수 있다. */
@@ -1357,6 +1488,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
                   onClick={() => { if (anchorId === section.id) { setAnchorId(""); setMessage("기준을 해제했습니다."); return; } setAnchorId(section.id); setMessage("이 사진을 기준 얼굴로 정했습니다. 얼굴이 다른 사진은 \"다시 편집\"을 누른 뒤 3번의 \"AI 편집 시작\"을 누르면 이 얼굴로 다시 만듭니다."); }}>{anchorId === section.id ? "얼굴 기준 ✓" : "얼굴 기준"}</button>}
                 {section.kind !== "wear" && <button type="button" className={productAnchorId === section.id ? styles.reviewSelected : styles.reviewAnchor} disabled={editing} title="이 제품컷의 배경·소품·조명·밝기·톤을 기준으로 정합니다. 다른 제품컷을 이 사진과 비슷한 분위기로 맞춥니다(상품 색·모양은 그대로)."
                   onClick={() => { if (productAnchorId === section.id) { setProductAnchorId(""); setMessage("기준을 해제했습니다."); return; } setProductAnchorId(section.id); setMessage(`${index + 1}번 제품컷을 기준으로 정했습니다. 맞추고 싶은 제품컷은 "다시 편집"을 누른 뒤 3번의 "AI 편집 시작"을 누르면 이 사진의 배경·조명·톤으로 다시 만듭니다. 상품 색·모양은 각 사진 그대로입니다.`); }}>{productAnchorId === section.id ? "배경·톤 기준 ✓" : "배경·톤 기준"}</button>}
+                {done && <button type="button" className={styles.reviewAnchor} disabled={editing} title="바꿀 곳(옷·배경 등)만 칠해서 그 부분만 AI로 다시 그립니다. 나머지는 원본 그대로입니다(시험판)." onClick={() => setMaskIndex(index)}>부분 편집</button>}
                 {done && <button type="button" className={styles.reviewAnchor} disabled={editing} title="완성된 사진에서 원하는 부분을 드래그해 클로즈업 사진으로 잘라 5번 목록에 추가합니다(AI 비용 없음)." onClick={() => setCropIndex(index)}>부분 잘라쓰기</button>}
                 {previousEdits[section.id] && <button type="button" className={styles.reviewAnchor} disabled={editing} title="다시 편집하기 전의 AI 결과와 지금 결과를 서로 바꿉니다." onClick={() => restorePrevious(section.id)}>이전 결과</button>}
                 <button type="button" className={styles.reviewDelete} disabled={editing} title="AI 결과를 지우고 이 사진을 다시 편집할 수 있게 합니다. 지운 결과는 '이전 결과'로 되돌릴 수 있습니다." onClick={() => redoSection(section.id)}>다시 편집</button>
@@ -1412,6 +1544,20 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         </div>
       </div>
     )}
+
+    {maskIndex !== null && (() => {
+      const section = originalSections[maskIndex];
+      const edited = section ? editedById.get(section.id) : undefined;
+      if (!section || !edited) return null;
+      return <MaskEditModal src={edited.dataUrl} label={`${maskIndex + 1}번 사진`} onClose={() => setMaskIndex(null)}
+        onApply={dataUrl => {
+          setPreviousEdits(current => ({ ...current, [section.id]: edited }));
+          setEditedSections(current => current.map(item => item.id === section.id ? { ...item, dataUrl } : item));
+          invalidateResult();
+          setMessage(`${maskIndex + 1}번 사진의 칠한 부분을 바꿔 적용했습니다. 마음에 안 들면 '이전 결과'로 되돌릴 수 있습니다.`);
+          setMaskIndex(null);
+        }} />;
+    })()}
 
     {cropIndex !== null && (() => {
       const section = originalSections[cropIndex];
