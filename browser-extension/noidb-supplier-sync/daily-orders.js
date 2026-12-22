@@ -1,7 +1,7 @@
 // 1.6.0(2026-12-18) 매일 자동 업데이트 2번 '신규발주서'.
 // 쿠팡 발주리스트 화면이 쓰는 조회(/po-web/app/purchase-order/list)로 최근 발주서를 읽고,
 // 발주서 파일(/scm/purchase/order/excelList, 화면의 '발주서' 버튼과 같은 zip)을 받아 백그라운드로 넘긴다.
-// 이 스크립트는 읽기만 한다. 발주 확정(수정 화면의 '저장')은 백그라운드(daily-auto-background.js)가 한다.
+// 이 스크립트는 읽기만 한다. 발주 확정(발주확정 파일 업로드)은 uploadConfirm이 한다.
 (() => {
   "use strict";
   if (window.top !== window || location.origin !== "https://supplier.coupang.com") return;
@@ -79,6 +79,39 @@
     return out;
   }
 
+  // 발주확정 = 화면의 '발주서 업로드 양식' 파일을 그대로 '발주확정 파일 업로드'(/scm/purchase/upload/form)로 올리는 것(사용자 확인 2026-12-22).
+  // 이 함수는 업로드 화면에서 돈다: 양식 받기 → 팝업 열기 → 7번 전체 동의 → 파일 추가 → 업로드하기.
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function uploadConfirm(seqs) {
+    if (!location.pathname.startsWith("/scm/purchase/upload/form")) throw new Error("발주확정 파일 업로드 화면이 아닙니다.");
+    const list = onlySeqs(seqs);
+    if (!list.length) throw new Error("확정할 발주서가 없습니다.");
+    const bytes = await fetchPk(`/scm/purchase/order/download/for/confirm?${new URLSearchParams({ purchaseOrderSeqList: list.join(",") })}`, "발주서 업로드 양식");
+    const openButton = [...document.querySelectorAll("button")].find(b => b.innerText.trim() === "발주확정 파일 업로드");
+    if (!openButton) throw new Error("'발주확정 파일 업로드' 버튼을 찾지 못했습니다.");
+    openButton.click();
+    await wait(1000);
+    const modal = document.querySelector("#fileUploadModal");
+    const all = modal?.querySelector('input[name="checkAgreeAll"]');
+    if (!modal || !all) throw new Error("업로드 팝업의 전체 동의 칸을 찾지 못했습니다.");
+    if (!all.checked) (all.closest("label") || all).click();
+    await wait(300);
+    const boxes = [...modal.querySelectorAll('input[name="checkAgree"]')];
+    if (!boxes.length || boxes.some(box => !box.checked)) throw new Error("전체 동의 뒤에도 켜지지 않은 체크 칸이 있습니다.");
+    const input = modal.querySelector('input[type="file"][name="uploadFile"]');
+    if (!input) throw new Error("파일 추가 칸을 찾지 못했습니다.");
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], `PO_FOR_CONFIRM_${list.length}.xlsx`, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    const button = modal.querySelector("#btn-upload-execute");
+    for (let i = 0; i < 20 && button?.classList.contains("disabled"); i++) await wait(300);
+    if (!button || button.classList.contains("disabled")) throw new Error("파일을 넣었지만 '업로드하기' 버튼이 켜지지 않았습니다.");
+    button.click();
+    await wait(4000);
+    return { notice: String(document.body.innerText || "").replace(/\s+/g, " ").slice(0, 300) };
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === "NOIDB_AUTO_ORDERS_LIST") {
       listOrders(message.days).then(orders => sendResponse({ ok: true, orders }), error => sendResponse({ ok: false, error: String(error?.message || error) }));
@@ -86,6 +119,10 @@
     }
     if (message?.type === "NOIDB_AUTO_ORDERS_FILE") {
       downloadZip(message.seqs).then(file => sendResponse({ ok: true, ...file }), error => sendResponse({ ok: false, error: String(error?.message || error) }));
+      return true;
+    }
+    if (message?.type === "NOIDB_AUTO_ORDERS_UPLOAD") {
+      uploadConfirm(message.seqs).then(result => sendResponse({ ok: true, ...result }), error => sendResponse({ ok: false, error: String(error?.message || error) }));
       return true;
     }
     if (message?.type === "NOIDB_AUTO_ORDERS_TEMPLATES") {

@@ -379,7 +379,7 @@ export default function DailyRoutine() {
                   })()}
                   {item.id === "new-orders" && ordersWaiting.length > 0 && (
                     <span role="alert" style={{ display: "block", marginTop: 6, padding: "8px 10px", border: "1px solid #e5b4b4", borderRadius: 8, background: "#fff" }}>
-                      <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#a33" }}>자동 확정하지 않은 발주서 {ordersWaiting.length}건 (쿠팡에서 직접 확인해 주세요)</span>
+                      <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#a33" }}>수량이 이상해서 자동 확정하지 않은 발주서 {ordersWaiting.length}건 (쿠팡에서 직접 확인해 주세요)</span>
                       {ordersWaiting.map(order => <span key={order.seq} style={{ display: "block", fontSize: 12, color: wmsColors.muted }}>{order.line}</span>)}
                     </span>
                   )}
