@@ -85,6 +85,25 @@ export default function DailyRoutine() {
   // 성공한 단계는 마지막 처리 시각을 남긴다. 로그인이 풀려 있으면 확장이 쿠팡 탭에서 로그인을 기다렸다가 이어서 한다.
   const [auto, setAuto] = useState<Partial<Record<RoutineId, { status: string; text: string }>>>({});
   const [autoRunning, setAutoRunning] = useState(false);
+  // 2026-12-22 사용자 요청: 업데이트가 돌고 있는지 알 수 있게 칸마다 경과 시간·마지막 변화·N/M 막대·멈춤 의심 안내를 보여 준다(화면만 계산, 확장 변경 없음).
+  const progressRef = useRef<Partial<Record<RoutineId, { status: string; text: string; startedAt: number; changedAt: number }>>>({});
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const nowMs = Date.now();
+    for (const key of Object.keys(progressRef.current) as RoutineId[]) if (!auto[key]) delete progressRef.current[key];
+    for (const [key, value] of Object.entries(auto) as Array<[RoutineId, { status: string; text: string }]>) {
+      const before = progressRef.current[key];
+      if (!before || before.status === "done" || before.status === "error") progressRef.current[key] = { status: value.status, text: value.text, startedAt: nowMs, changedAt: nowMs };
+      else if (before.status !== value.status || before.text !== value.text) progressRef.current[key] = { ...before, status: value.status, text: value.text, changedAt: nowMs };
+    }
+    setNowTick(nowMs);
+  }, [auto]);
+  const anyActive = Object.values(auto).some(value => value && value.status !== "done" && value.status !== "error");
+  useEffect(() => {
+    if (!anyActive) return;
+    const timer = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [anyActive]);
   const [supplyAutoApply, setSupplyAutoApply] = useState(false);
   // 1번 자동 반영이 끝나면 4번 구글시트 정리의 옮길 행 목록을 펼쳐 보여 준다(첫 주는 보기만, 옮기기는 직접).
   const onSupplyAutoResult = useCallback((result: { ok: boolean; text: string }) => {
@@ -323,6 +342,32 @@ export default function DailyRoutine() {
                   </span>
                   {item.extra && <span style={{ display: "block", fontSize: 12, marginTop: 2, color: wmsColors.muted }}>{item.extra}</span>}
                   {auto[item.id] && <span role={auto[item.id]?.status === "error" ? "alert" : "status"} style={{ display: "block", fontSize: 12, marginTop: 2, fontWeight: 700, color: auto[item.id]?.status === "error" || auto[item.id]?.status === "login" ? "#a33" : "#3f574b" }}>자동: {auto[item.id]?.status === "done" ? "완료 · " : auto[item.id]?.status === "error" ? "실패 · " : ""}{auto[item.id]?.text}</span>}
+                  {auto[item.id] && auto[item.id]?.status !== "done" && auto[item.id]?.status !== "error" && (() => {
+                    const info = progressRef.current[item.id];
+                    if (!info) return null;
+                    const sec = (ms: number) => { const total = Math.max(0, Math.floor(ms / 1000)); return total >= 60 ? `${Math.floor(total / 60)}분 ${total % 60}초` : `${total}초`; };
+                    const match = /(\d+)\s*\/\s*(\d+)/.exec(info.text || "");
+                    const done = match ? Number(match[1]) : 0;
+                    const total = match ? Number(match[2]) : 0;
+                    const waitingLogin = info.status === "login";
+                    const stuckMs = item.id === "settlement-inbound" ? 3 * 60000 : 5 * 60000;
+                    const quiet = nowTick - info.changedAt;
+                    const stuck = info.status === "working" && quiet > stuckMs;
+                    return (
+                      <span style={{ display: "block", marginTop: 3 }}>
+                        {total > 0 && done <= total && (
+                          <span aria-hidden style={{ display: "block", height: 6, borderRadius: 3, background: "#e5dace", overflow: "hidden", maxWidth: 260 }}>
+                            <span style={{ display: "block", height: "100%", width: `${Math.min(100, Math.round((done / total) * 100))}%`, background: "#3f574b" }} />
+                          </span>
+                        )}
+                        <span style={{ display: "block", fontSize: 11, color: wmsColors.muted, marginTop: 2 }}>
+                          {info.status === "waiting" ? "앞 단계가 끝나길 기다리는 중" : `진행 중 · 시작한 지 ${sec(nowTick - info.startedAt)}${total > 0 ? ` · ${done}/${total}` : ""}`}{info.status === "working" ? ` · 마지막 변화 ${sec(quiet)} 전` : ""}
+                        </span>
+                        {waitingLogin && <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#a33", marginTop: 2 }}>쿠팡 탭에서 로그인해 주세요. 로그인하면 이어서 진행합니다.</span>}
+                        {stuck && <span role="alert" style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#a33", marginTop: 2 }}>멈춘 것 같아요. {sec(quiet)}째 변화가 없습니다. 쿠팡 탭이 열려 있는지 확인하고, 계속 그대로면 이 화면을 F5로 새로고침한 뒤 '업데이트'를 다시 눌러 주세요.</span>}
+                      </span>
+                    );
+                  })()}
                   {item.id === "new-orders" && ordersWaiting.length > 0 && (
                     <span style={{ display: "block", marginTop: 6, padding: "8px 10px", border: "1px solid #e5dace", borderRadius: 8, background: "#fff" }}>
                       <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: wmsColors.ink }}>확정할 발주서 {ordersWaiting.length}건 (발주수량 그대로 확정, 되돌리기 어려움)</span>
