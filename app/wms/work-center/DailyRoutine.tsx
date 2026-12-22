@@ -123,6 +123,9 @@ export default function DailyRoutine() {
   });
   const autoRequestRef = useRef("");
   const autoRepliedRef = useRef(false);
+  // 확장이 방금 갱신돼 연결이 끊겼으면 화면을 한 번 자동 새로고침하고 같은 업데이트를 이어서 실행한다(사용자가 F5를 누르지 않게).
+  const lastStartRef = useRef<{ ids?: RoutineId[]; options?: Record<string, unknown> } | null>(null);
+  const reloadAndRetryRef = useRef<() => boolean>(() => false);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window || event.origin !== window.location.origin) return;
@@ -130,7 +133,10 @@ export default function DailyRoutine() {
       if (!m?.requestId || m.requestId !== autoRequestRef.current) return;
       autoRepliedRef.current = true;
       if (m.type === "NOIDB_DAILY_ACK") {
-        if (!m.accepted) { setAutoRunning(false); setNote({ text: m.error || "확장이 자동 업데이트를 시작하지 못했습니다.", error: true }); }
+        if (!m.accepted) {
+          if (/확장 연결이 없습니다/.test(m.error || "") && reloadAndRetryRef.current()) return;
+          setAutoRunning(false); setNote({ text: m.error || "확장이 자동 업데이트를 시작하지 못했습니다.", error: true });
+        }
         return;
       }
       if (m.type !== "NOIDB_DAILY_STATUS") return;
@@ -228,15 +234,17 @@ export default function DailyRoutine() {
     const requestId = `daily_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     autoRequestRef.current = requestId;
     autoRepliedRef.current = false;
+    lastStartRef.current = { ids: onlyIds, options };
     setAutoRunning(true);
     setNote({ text: `${onlyIds?.length ? "업데이트" : "전체 업데이트"}를 시작합니다. 쿠팡 탭이 열리고 끝나면 이 화면으로 돌아옵니다.` });
-    setAuto(Object.fromEntries(targets.map(item => [item.id, { status: "waiting", text: "차례를 기다리는 중" }])));
+    setAuto(Object.fromEntries(targets.map(item => [item.id, { status: "waiting", text: targets.length > 1 ? "차례를 기다리는 중" : "확장에 요청을 보내는 중" }])));
     // 2026-12-18 사용자 결정: 6번은 주 1회(월요일 정기 업데이트)라 누락 없게 항상 최근 31일 전부 읽는다(확장 기본값).
     window.postMessage({ type: "NOIDB_DAILY_RUN", requestId, steps: targets.map(item => item.step), options }, window.location.origin);
     // 확장이 없거나 옛 버전이면 응답이 없다.
     window.setTimeout(() => {
       if (autoRequestRef.current !== requestId) return;
       if (autoRepliedRef.current) return;
+      if (reloadAndRetryRef.current()) return;
       setAutoRunning(false);
       setAuto({});
       setNote({ text: "크롬 확장 'NOID-B 서플라이허브 연결'이 응답하지 않습니다. 이 페이지를 F5로 새로고침한 뒤 다시 눌러 주세요.", error: true });
@@ -244,6 +252,26 @@ export default function DailyRoutine() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  reloadAndRetryRef.current = () => {
+    try {
+      if (window.sessionStorage.getItem("noidbDailyRetry")) return false; // 이미 한 번 다시 시도함
+      window.sessionStorage.setItem("noidbDailyRetry", JSON.stringify({ ...(lastStartRef.current || {}), at: Date.now() }));
+      setNote({ text: "확장 연결이 끊겨 화면을 자동으로 새로고침하고 이어서 실행합니다…" });
+      window.setTimeout(() => window.location.reload(), 600);
+      return true;
+    } catch { return false; }
+  };
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem("noidbDailyRetry");
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { ids?: RoutineId[]; options?: Record<string, unknown>; at?: number };
+      if (!saved.at || Date.now() - saved.at > 60000) { window.sessionStorage.removeItem("noidbDailyRetry"); return; }
+      const timer = window.setTimeout(() => { startAuto(saved.ids, saved.options); window.setTimeout(() => window.sessionStorage.removeItem("noidbDailyRetry"), 15000); }, 1500);
+      return () => window.clearTimeout(timer);
+    } catch { /* 무시 */ }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // 7번이 확장 연결을 새로 맺으려고 화면을 다시 불렀다면, 다시 불린 뒤 자동으로 7번을 이어서 시작한다.
   useEffect(() => {
     try {
@@ -370,7 +398,7 @@ export default function DailyRoutine() {
                           </span>
                         )}
                         <span style={{ display: "block", fontSize: 11, color: wmsColors.muted, marginTop: 2 }}>
-                          {info.status === "waiting" ? "앞 단계가 끝나길 기다리는 중" : `진행 중 · 시작한 지 ${sec(nowTick - info.startedAt)}${total > 0 ? ` · ${done}/${total}` : ""}`}{info.status === "working" ? ` · 마지막 변화 ${sec(quiet)} 전` : ""}
+                          {info.status === "waiting" ? (Object.keys(auto).length > 1 ? "앞 단계가 끝나길 기다리는 중" : "확장의 응답을 기다리는 중(끊겼으면 자동으로 새로고침)") : `진행 중 · 시작한 지 ${sec(nowTick - info.startedAt)}${total > 0 ? ` · ${done}/${total}` : ""}`}{info.status === "working" ? ` · 마지막 변화 ${sec(quiet)} 전` : ""}
                         </span>
                         {waitingLogin && <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#a33", marginTop: 2 }}>쿠팡 탭에서 로그인해 주세요. 로그인하면 이어서 진행합니다.</span>}
                         {stuck && <span role="alert" style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#a33", marginTop: 2 }}>멈춘 것 같아요. {sec(quiet)}째 변화가 없습니다. 쿠팡 탭이 열려 있는지 확인하고, 계속 그대로면 이 화면을 F5로 새로고침한 뒤 '업데이트'를 다시 눌러 주세요.</span>}
