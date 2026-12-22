@@ -2588,6 +2588,11 @@ export default function Home() {
     setAiPanel(true);
     setAiRequest(prev => ({ token: (prev?.token || 0) + 1, append, images }));
     setAiCheckedSlots([]);
+    // 2026-12-22 칸의 'AI 편집'·'체크한 칸 AI 편집'을 누르면 아래 AI 사진편집 화면으로 부드럽게 내려간다(접혀 있으면 위에서 펼친다).
+    window.setTimeout(() => {
+      const target = document.getElementById("aiEditAnchor");
+      if (target) { target.style.scrollMarginTop = "12px"; target.scrollIntoView({ behavior: "smooth", block: "start" }); }
+    }, 250);
     // 2026-11-18 사진만 담고 AI 편집은 시작하지 않으므로 화면은 그대로 둔다(아래 2번에서 분위기·컬러를 고른 뒤 3번 버튼을 눌러야 시작).
   };
   /** 2026-12-16 사진이 들어 있는 모든 칸(메인착용컷·전체옵션·옵션별·디테일·착용컷·추가칸) 키. 빈 칸은 제외. */
