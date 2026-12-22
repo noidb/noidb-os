@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { downloadDriveFile, searchDriveFilesByName } from "@/lib/wms/google-drive-reader";
+import { downloadDriveFile, findDriveImageByModel, searchDriveFilesByName } from "@/lib/wms/google-drive-reader";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,10 +22,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "올바른 모델명이 필요합니다." }, { status: 400 });
   }
   try {
-    const files = await searchDriveFilesByName(model);
-    const escapedModel = model.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    let image: (typeof files)[number] | undefined;
+    let image;
     if (exactOnly) {
+      const files = await searchDriveFilesByName(model);
+      const escapedModel = model.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const images = files.filter(file => file.mimeType.startsWith("image/"));
       const preferredId = PREFERRED_PHOTO_FILE_IDS[model.toLowerCase()];
       const exactName = new RegExp(`^${escapedModel}\\.(jpe?g|png|webp)$`, "i");
@@ -34,10 +34,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: "Drive에서 같은 이름의 사진을 찾을 수 없습니다." }, { status: 404, headers: { "Cache-Control": "public, max-age=600" } });
       }
     } else {
-      const exact = files.find(file => file.mimeType.startsWith("image/") && new RegExp(`(^|[^a-z0-9])${escapedModel}([^a-z0-9]|$)`, "i").test(file.name));
-      // 검색 결과의 첫 이미지를 임의 사용하면 다른 옵션/모델 이미지가 섞일 수 있다. 파일명에
-      // 요청한 모델SKU/모델명이 경계까지 정확히 포함된 실제 이미지 한 건만 허용한다.
-      image = exact;
+      image = await findDriveImageByModel(model);
     }
     if (!image) return NextResponse.json({ error: "Drive에서 모델 이미지를 찾을 수 없습니다." }, { status: 404 });
     const buffer = await downloadDriveFile(image.id);

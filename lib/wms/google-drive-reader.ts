@@ -3,6 +3,7 @@ import { createSign } from "node:crypto";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const DRIVE_API_BASE = "https://www.googleapis.com/drive/v3";
 const DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+const DRIVE_FOLDER_MIME_TYPE = "application/vnd.google-apps.folder";
 
 export interface DriveFileInfo {
   id: string;
@@ -137,4 +138,29 @@ export async function searchDriveFilesByName(nameFragment: string): Promise<Driv
   const response = await driveFetch(`${DRIVE_API_BASE}/files?${params}`);
   const data = await response.json();
   return (data.files || []) as DriveFileInfo[];
+}
+
+function hasExactModelName(name: string, model: string): boolean {
+  const escaped = model.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(name);
+}
+
+/**
+ * 모델명이 사진 파일명에 없더라도, 정확한 모델명이 들어간 제품 폴더 안의 사진을 찾는다.
+ * 예: "wh011658 투톤니트모자" 폴더의 "1.jpg".
+ * 다른 모델 폴더로 잘못 들어가지 않도록 모델명은 구분자까지 정확히 일치해야 한다.
+ */
+export async function findDriveImageByModel(model: string): Promise<DriveFileInfo | null> {
+  const matches = await searchDriveFilesByName(model);
+  const directImage = matches.find(file => file.mimeType.startsWith("image/") && hasExactModelName(file.name, model));
+  if (directImage) return directImage;
+
+  const modelFolders = matches.filter(file => file.mimeType === DRIVE_FOLDER_MIME_TYPE && hasExactModelName(file.name, model));
+  for (const folder of modelFolders) {
+    const contents = await listDriveFolderFiles(folder.id);
+    const image = contents.find(file => file.mimeType.startsWith("image/"));
+    if (image) return image;
+  }
+
+  return null;
 }
