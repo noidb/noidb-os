@@ -167,6 +167,8 @@ export interface InvoiceGroup {
   dispatchedAt?: string;
   /** 사용자가 출고완료 자료를 다 보고 "삭제"를 누른 시각 — 화면에서만 빠지고 기록(입고결과처리용)은 남는다. */
   hiddenAt?: string;
+  /** 2026-12-22: 거래처에 못 보내 발주를 취소한 묶음 — 입고센터 카드에서만 숨기고 기록은 남긴다(되돌리기 가능). */
+  cancelledAt?: string;
 
   // --- 메타 ---
   notes?: string;

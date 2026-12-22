@@ -125,7 +125,7 @@ function formatSeoulShort(value: string): string {
 
 function groupInProgressByDate(all: InvoiceGroup[]): Array<[string, InvoiceGroup[]]> {
   // 2026-10-15: 출고완료한 묶음도 사용자가 "삭제"를 누를 때까지 카드에 남긴다.
-  const inProgress = all.filter(group => !group.supersededByGroupId && ((group.stage !== "shipment_closed" && group.stage !== "dispatched") || isVisibleDispatchedInvoiceGroup(group)));
+  const inProgress = all.filter(group => !group.supersededByGroupId && !group.cancelledAt && ((group.stage !== "shipment_closed" && group.stage !== "dispatched") || isVisibleDispatchedInvoiceGroup(group)));
   const map = new Map<string, InvoiceGroup[]>();
   for (const group of inProgress) map.set(group.expectedDate, [...(map.get(group.expectedDate) || []), group]);
   return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
@@ -192,6 +192,45 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
     }
   }
 
+  const [cancellingDate, setCancellingDate] = useState<string | null>(null);
+  const cancelledDates = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const group of live.groups || []) if (!group.supersededByGroupId && group.cancelledAt && group.stage !== "dispatched" && group.stage !== "shipment_closed") map.set(group.expectedDate, (map.get(group.expectedDate) || 0) + 1);
+    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [live.groups]);
+
+  /** 2026-12-22: 거래처에 못 보내 취소한 발주 — 카드만 숨긴다(기록은 남고 '되돌리기'로 다시 나타낸다). */
+  async function setCancelled(expectedDate: string, cancel: boolean) {
+    if (cancellingDate) return;
+    if (cancel && !window.confirm(`${formatInboundDateTitle(expectedDate)} 발주를 취소 처리하고 이 카드를 없앨까요? 기록은 지우지 않고 숨기기만 하며, 나중에 되돌릴 수 있습니다.`)) return;
+    setCancellingDate(expectedDate);
+    setDispatchError(null);
+    const before = live.groups;
+    try {
+      const now = new Date().toISOString();
+      const targets = (before || []).filter(group => group.expectedDate === expectedDate && !group.supersededByGroupId && group.stage !== "dispatched" && group.stage !== "shipment_closed" && (cancel ? !group.cancelledAt : Boolean(group.cancelledAt)));
+      if (!targets.length) throw new Error("처리할 발주묶음이 없습니다.");
+      const changed = targets.map(group => {
+        const next = { ...group, updatedAt: now };
+        if (cancel) next.cancelledAt = now; else delete next.cancelledAt;
+        return next;
+      });
+      const ids = new Set(changed.map(group => group.id));
+      live.setGroups((before || []).map(group => ids.has(group.id) ? changed.find(item => item.id === group.id)! : group));
+      try {
+        await invoiceGroupRepository.saveMany(changed);
+      } catch (saveError) {
+        live.setGroups(before);
+        void refresh();
+        throw saveError;
+      }
+    } catch (error) {
+      setDispatchError({ date: expectedDate, message: error instanceof Error ? error.message : "취소 처리하지 못했습니다." });
+    } finally {
+      setCancellingDate(null);
+    }
+  }
+
   const [hidingDate, setHidingDate] = useState<string | null>(null);
 
   /** 출고완료 자료를 다 본 뒤 "삭제" — 카드에서만 빼고, 입고결과처리에 쓰는 기록은 남긴다. */
@@ -224,7 +263,7 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
 
   if (!groupsByDate) return null;
 
-  if (groupsByDate.length === 0) return null;
+  if (groupsByDate.length === 0 && cancelledDates.length === 0) return null;
 
   return (
     <section className={`${styles.section} ${styles.inProgressPanel}`} aria-labelledby="in-progress-orders-title">
@@ -332,6 +371,10 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
                   <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}/sku-summary`} className={styles.taskButtonGrayWhite} style={{ marginTop: "8px" }}>
                     발주제품보기
                   </Link>
+                  {/* 2026-12-22: 거래처에 못 보내 발주를 취소한 경우 — 카드만 숨긴다(되돌리기 가능). */}
+                  <button type="button" className={styles.taskButtonGrayWhite} disabled={cancellingDate === expectedDate} onClick={() => void setCancelled(expectedDate, true)} style={{ width: "100%", marginTop: "8px" }}>
+                    {cancellingDate === expectedDate ? "처리 중…" : "발주 취소 — 이 카드 없애기"}
+                  </button>
                 </>
               )}
               {dispatchError?.date === expectedDate && <p style={{ margin: "8px 0 0", fontSize: "12px", color: wmsColors.warn }}>{dispatchError.message}</p>}
@@ -339,6 +382,17 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
           );
         })}
       </div>
+      {cancelledDates.length > 0 && (
+        <p style={{ margin: "12px 0 0", fontSize: "12px", color: wmsColors.muted }}>
+          취소 처리한 발주:{" "}
+          {cancelledDates.map(([date, count]) => (
+            <span key={date} style={{ marginRight: "10px" }}>
+              {formatInboundDateTitle(date)} {count}건{" "}
+              <button type="button" disabled={cancellingDate === date} onClick={() => void setCancelled(date, false)} style={{ border: "none", background: "none", padding: 0, fontSize: "12px", color: wmsColors.ink, textDecoration: "underline", cursor: "pointer" }}>되돌리기</button>
+            </span>
+          ))}
+        </p>
+      )}
     </section>
   );
 }

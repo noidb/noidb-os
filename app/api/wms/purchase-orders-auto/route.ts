@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
     const created: string[] = [];
     const merged: string[] = [];
     // 아직 아무 기록이 없는 신규 묶음만 합칠 수 있다(발주확정 기록·송장 등 작업이 시작된 묶음은 그대로 두고 따로 만든다).
-    const untouched = (group: InvoiceGroup) => group.stage === "new" && !group.poConfirmations.length && !group.invoiceFileName && !group.shipmentFileName && !group.outputSetGeneratedAt;
+    const untouched = (group: InvoiceGroup) => group.stage === "new" && !group.cancelledAt && !group.poConfirmations.length && !group.invoiceFileName && !group.shipmentFileName && !group.outputSetGeneratedAt;
     const byKey = new Map<string, typeof fresh>();
     for (const order of fresh) {
       const key = JSON.stringify([order.expectedDate, order.fulfillmentCenter]);
