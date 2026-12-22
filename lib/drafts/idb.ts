@@ -6,7 +6,22 @@ const MAX_DRAFTS = 20;
 /** 2026-12-17 '전체 파일 저장' 순간의 화면 보관본. 임시저장과 같은 저장소를 쓰되 이름표로 구분하고, 임시저장 목록·개수 제한에는 넣지 않는다. */
 const SNAPSHOT_PREFIX = "__quote_snapshot__:";
 const PREVIOUS_PREFIX = "__quote_prev__:";
-const isSnapshotKey = (model: string) => model.startsWith(SNAPSHOT_PREFIX) || model.startsWith(PREVIOUS_PREFIX);
+/** 2026-12-22 자동 임시저장이 사진 칸을 비운 채 덮어쓰기 직전의 저장본. 임시저장 목록에는 안 넣고 '이전 저장본'으로만 보여 준다. */
+const BACKUP_PREFIX = "__draft_prev__:";
+const isSnapshotKey = (model: string) => model.startsWith(SNAPSHOT_PREFIX) || model.startsWith(PREVIOUS_PREFIX) || model.startsWith(BACKUP_PREFIX);
+
+/** 저장본 안의 사진 장수(칸·옵션 사진·5번 목록). */
+export function countDraftImages(data: unknown): number {
+  const d = (data && typeof data === "object" ? data : {}) as Record<string, any>;
+  const has = (value: any) => (value && typeof value === "object" && value.dataUrl ? 1 : 0);
+  let n = has(d.mainWear) + has(d.allOptions) + has(d.detailCut) + has(d.wear01) + has(d.wear02);
+  if (Array.isArray(d.customSlots)) n += d.customSlots.reduce((sum: number, item: any) => sum + has(item?.slot), 0);
+  for (const map of [d.variantThumbs, d.optionThumbs]) {
+    if (map && typeof map === "object") n += Object.values(map).reduce((sum: number, item: any) => sum + has(item), 0);
+  }
+  return n;
+}
+const lastImageCounts = new Map<string, number>();
 
 export type ProductDraftRecord = {
   model: string;
@@ -103,8 +118,60 @@ export async function getProductDraft(model: string): Promise<ProductDraftRecord
   }
 }
 
+async function backupBeforeShrink(record: ProductDraftRecord) {
+  const key = record.model.trim().toLowerCase();
+  const count = countDraftImages(record.data);
+  let prevCount = lastImageCounts.get(key);
+  lastImageCounts.set(key, count);
+  try {
+    const db = await openDraftDb();
+    try {
+      const store = () => db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME);
+      let existing: ProductDraftRecord | undefined;
+      if (prevCount === undefined || prevCount > count) {
+        existing = await requestResult(store().get(record.model)) as ProductDraftRecord | undefined;
+        if (prevCount === undefined) prevCount = existing ? countDraftImages(existing.data) : 0;
+      }
+      if (!existing || !((prevCount ?? 0) > count)) return;
+      const old = await requestResult(store().get(BACKUP_PREFIX + key)) as ProductDraftRecord | undefined;
+      if (old && countDraftImages(old.data) >= (prevCount ?? 0)) return;
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      const done = new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+      tx.objectStore(STORE_NAME).put({ model: BACKUP_PREFIX + key, savedAt: existing.savedAt, data: existing.data });
+      await done;
+    } finally { db.close(); }
+  } catch { /* 백업 실패가 저장을 막지 않게 한다 */ }
+}
+
+/** 덮어쓰기 직전에 보관된 '이전 저장본' 목록(모델명은 원래 이름으로 돌려준다). */
+export async function listDraftBackups(slim?: (record: ProductDraftRecord) => ProductDraftRecord): Promise<ProductDraftRecord[]> {
+  await migrateLegacyDraftDb();
+  const db = await openDraftDb();
+  try {
+    const out: ProductDraftRecord[] = [];
+    for (const key of (await listDraftKeys(db)).filter(item => item.startsWith(BACKUP_PREFIX))) {
+      const row = await requestResult(db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(key)) as ProductDraftRecord | undefined;
+      if (!row) continue;
+      const named = { model: key.slice(BACKUP_PREFIX.length), savedAt: row.savedAt, data: row.data };
+      out.push(slim ? slim(named) : named);
+    }
+    return out.sort((a, b) => b.savedAt - a.savedAt);
+  } finally { db.close(); }
+}
+
+export async function getDraftBackup(model: string): Promise<ProductDraftRecord | null> {
+  await migrateLegacyDraftDb();
+  const db = await openDraftDb();
+  try {
+    const key = BACKUP_PREFIX + model.trim().toLowerCase();
+    const row = await requestResult(db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(key)) as ProductDraftRecord | undefined;
+    return row ? { model, savedAt: row.savedAt, data: row.data } : null;
+  } finally { db.close(); }
+}
+
 export async function saveProductDraft(record: ProductDraftRecord) {
   await migrateLegacyDraftDb();
+  await backupBeforeShrink(record);
   const db = await openDraftDb();
   const tx = db.transaction(STORE_NAME, "readwrite");
   const done = new Promise<void>((resolve, reject) => {

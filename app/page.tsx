@@ -38,7 +38,7 @@ import { normalizeCoupangImage } from "@/lib/image/normalize-coupang";
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { assertFolderExists, loadPreparedDetail, loadPreparedPhotos, recordedPhotoPaths, type PreparedDetail } from "@/lib/image-search/browser-folder";
 import { brushToSourceFrac, canvasToSource, cropQuality, defaultFitAdjust, extendToSquareCanvas, fitToWhiteCanvas, drawSquareCrop, makePreviewSource, maxZoomForQuality, removeBlemishes, renderSquareCrop, sharpenAmount, sourceToCanvas, type BlemishStroke, type FitAdjust, type SquareCrop } from "@/lib/thumbnail/fit";
-import { archiveQuotePrevious, deleteProductDraft, deleteQuoteSnapshots, getQuotePrevious, getQuoteSnapshot, getProductDraft, listProductDrafts, listQuotePreviousModels, saveProductDraft, saveQuoteSnapshot, type ProductDraftRecord } from "@/lib/drafts/idb";
+import { getDraftBackup, listDraftBackups, archiveQuotePrevious, deleteProductDraft, deleteQuoteSnapshots, getQuotePrevious, getQuoteSnapshot, getProductDraft, listProductDrafts, listQuotePreviousModels, saveProductDraft, saveQuoteSnapshot, type ProductDraftRecord } from "@/lib/drafts/idb";
 import { mergeProductDrafts, readDraftResponse, type ListedProductDraft } from "@/lib/drafts/records";
 import { ensureNoidbActionSession } from "@/lib/wms/noidb-action-session-client";
 import { submitReview } from "@/lib/review/client";
@@ -3371,6 +3371,17 @@ export default function Home() {
     const full = await getProductDraft(record.model).catch(() => null);
     if (full) loadDraft(full); else setDraftStatus("이 기기 저장본을 읽지 못했습니다. 다시 눌러 주세요.");
   };
+  // 2026-12-22 사진 칸이 비워진 채 덮어쓰기 직전에 보관된 '이전 저장본' 목록(임시저장 목록을 열 때 읽는다).
+  const [draftBackups, setDraftBackups] = useState<ProductDraftRecord[]>([]);
+  useEffect(() => {
+    if (!showDrafts) return;
+    void listDraftBackups(slimDraft).then(setDraftBackups).catch(() => setDraftBackups([]));
+  }, [showDrafts]);
+  const openDraftBackup = async (name: string) => {
+    const full = await getDraftBackup(name).catch(() => null);
+    if (full) { loadDraft(full); setDraftStatus(`${name} 덮어쓰기 전 저장본을 불러왔습니다. 맞으면 '임시저장'을 눌러 다시 저장하세요.`); }
+    else setDraftStatus("이전 저장본을 읽지 못했습니다. 다시 눌러 주세요.");
+  };
   const autoSaveDraftRef = useRef(autoSaveDraft);
   autoSaveDraftRef.current = autoSaveDraft;
   useEffect(() => {
@@ -4663,6 +4674,21 @@ export default function Home() {
               </div>
             ))}
           </div>
+          {draftBackups.length > 0 && (
+            <div className="draftList">
+              <p className="detailMessage">사진 칸이 비워진 채 덮어써지기 직전의 저장본이에요. 사진이 사라졌다면 여기서 되살리세요.</p>
+              {draftBackups.map(record => {
+                const info = draftPreview(record);
+                return (
+                  <div className="draftItem" key={`prev:${record.model}`}>
+                    {info.image ? <img className="draftThumbButton" src={info.image} alt="" loading="lazy" /> : <span className="draftThumbEmpty" aria-hidden="true">사진 없음</span>}
+                    <div><strong>{record.model}</strong><span>이전 저장본 · {new Date(record.savedAt).toLocaleString("ko-KR")}</span></div>
+                    <button type="button" className="green" onClick={() => void openDraftBackup(record.model)}>이전 저장본 불러오기</button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
       {draftStatus && <p className="detailMessage draftStatus">{draftStatus}</p>}
