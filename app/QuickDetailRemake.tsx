@@ -385,7 +385,7 @@ function PartCropModal({ src, label, onClose, onAdd }: { src: string; label: str
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
         <strong>{label} 부분 잘라쓰기</strong>
         <button type="button" className="softSageButton" style={{ borderRadius: 8, padding: "8px 16px", fontWeight: 800 }} disabled={working || !crops.length}
-          onClick={() => { setWorking(true); void onAdd(crops).catch(error => { setNote(error instanceof Error ? error.message : "추가하지 못했습니다."); setWorking(false); }); }}>{`잘라낸 ${crops.length}장 5번 목록에 추가`}</button>
+          onClick={() => { setWorking(true); void onAdd(crops).catch(error => { setNote(error instanceof Error ? error.message : "추가하지 못했습니다."); setWorking(false); }); }}>{`잘라낸 ${crops.length}장 4번 목록에 추가`}</button>
         <button type="button" className="softApricotButton" style={{ borderRadius: 8, padding: "8px 16px", fontWeight: 800 }} disabled={working || !crops.length} onClick={() => setCrops(list => list.slice(0, -1))}>마지막 취소</button>
         <button type="button" className="softBeigeButton" style={{ borderRadius: 8, padding: "8px 16px", fontWeight: 800 }} disabled={working} onClick={onClose}>닫기</button>
         <span style={{ fontSize: 12, color: "#4b4744" }}>{note}</span>
@@ -1017,7 +1017,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       onComplete({ dataUrl: usable, sections: [], logoApplied: false });
       setLastCut(cut);
       setCut(null);
-      setMessage("자른 상세페이지를 로고 없이 그대로 6번 상세페이지 칸에 넣었습니다. 로고가 필요하면 6번의 \"상단 로고 붙이기\"를 누르세요.");
+      setMessage("자른 상세페이지를 로고 없이 그대로 5번 상세페이지 칸에 넣었습니다. 로고가 필요하면 5번의 \"상단 로고 붙이기\"를 누르세요.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "상세페이지를 자르지 못했습니다.");
     } finally {
@@ -1058,7 +1058,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       setAddedVersion(value => value + 1);
       setLastCut(cut);
       setCut(null);
-      setMessage(`6번 상세페이지 칸에 넣고, 사진 ${items.length}장을 위쪽 등록이미지 목록에 올렸습니다. 위 목록에서 썸네일·추가이미지 칸으로 끌어 넣으세요.`);
+      setMessage(`5번 상세페이지 칸에 넣고, 사진 ${items.length}장을 위쪽 등록이미지 목록에 올렸습니다. 위 목록에서 썸네일·추가이미지 칸으로 끌어 넣으세요.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "상세페이지를 넣고 나누지 못했습니다.");
     } finally {
@@ -1176,12 +1176,12 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         alreadyAdded.current.add(source);
       }
       if (!items.length) {
-        setMessage("모든 사진이 이미 5번 쿠팡 등록이미지 목록에 들어 있습니다.");
+        setMessage("모든 사진이 이미 4번 쿠팡 등록이미지 목록에 들어 있습니다.");
         return;
       }
       onAddToList(items);
       setAddedVersion(value => value + 1);
-      setMessage(`${items.length}장을 5번 쿠팡 등록이미지 목록에 추가했습니다. 아래 이미지 목록에서 썸네일·추가이미지 칸으로 끌어 넣으세요.`);
+      setMessage(`${items.length}장을 4번 쿠팡 등록이미지 목록에 추가했습니다. 아래 이미지 목록에서 썸네일·추가이미지 칸으로 끌어 넣으세요.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "등록이미지에 추가하지 못했습니다.");
     } finally {
@@ -1356,8 +1356,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       setMessage(newlyEdited.length
         ? newlyEdited.some(section => slotKeyBySection.current[section.id])
           ? `AI 편집이 끝났습니다. 편집한 사진을 해당 칸에 넣었습니다(원래 사진은 사진 목록으로 되돌렸습니다). 제품 모양을 꼭 확인해주세요.`
-          : `AI 편집 사진 ${newlyEdited.length}장을 5번 쿠팡 등록이미지 목록에 넣었습니다. 제품 모양을 꼭 확인한 뒤 썸네일·추가이미지 칸으로 끌어 넣어주세요.`
-        : "새로 넣을 AI 편집 사진이 없습니다. 이미 5번 목록에 넣었습니다.");
+          : `AI 편집 사진 ${newlyEdited.length}장을 4번 쿠팡 등록이미지 목록에 넣었습니다. 제품 모양을 꼭 확인한 뒤 썸네일·추가이미지 칸으로 끌어 넣어주세요.`
+        : "새로 넣을 AI 편집 사진이 없습니다. 이미 4번 목록에 넣었습니다.");
       const cost = editCostRef.current;
       if (cost.photos) setMessage(current => `${current} (이번 편집 비용 약 ${cost.krw.toLocaleString("ko-KR")}원 · 사진 ${cost.photos}장, AI 그리기 ${cost.edits}번${hiRes ? " · 고화질 모드" : saveMode ? " · 절약 모드" : ""})`);
       if (editWarningsRef.current.length) setMessage(current => `${current} ⚠ 확인 필요: ${editWarningsRef.current.join(" / ")}. 위 비교 보기로 꼭 확인하고, 이상하면 그 사진만 다시 만들어 주세요.`);
@@ -1436,7 +1436,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       <div className={styles.preEditReview}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", margin: "4px 0 16px" }}>
           <h3 style={{ margin: "0 8px 0 0" }}>사진별 확인</h3>
-          <button type="button" className="existingDetailUseButton" disabled={busy || pendingAddCount === 0} title={pendingAddCount === 0 ? "지금 보이는 사진이 모두 5번 쿠팡 등록이미지 목록에 들어 있습니다." : "지금 보이는 사진을 1000×1000 여백 없는 정사각형으로 만들어 5번 쿠팡 등록이미지 목록에 넣습니다. 썸네일·추가이미지·상세페이지에 모두 쓸 수 있습니다."}
+          <button type="button" className="existingDetailUseButton" disabled={busy || pendingAddCount === 0} title={pendingAddCount === 0 ? "지금 보이는 사진이 모두 4번 쿠팡 등록이미지 목록에 들어 있습니다." : "지금 보이는 사진을 1000×1000 여백 없는 정사각형으로 만들어 4번 쿠팡 등록이미지 목록에 넣습니다. 썸네일·추가이미지·상세페이지에 모두 쓸 수 있습니다."}
             onClick={() => void addToRegistrationImages()}>{pendingAddCount === 0 ? "추가됨 ✓" : `등록이미지에 추가 (${pendingAddCount}장)`}</button>
           <label className="softApricotButton" style={{ borderRadius: 8, padding: "8px 18px", fontWeight: 800, cursor: busy || editing ? "wait" : "pointer", display: "inline-flex", alignItems: "center" }} title="내 컴퓨터의 사진을 더 붙입니다. 위 칸의 사진은 위 'AI 선택'에 체크한 뒤 '현재 AI 편집 목록에 추가' 버튼을 누르세요.">
             컴퓨터에서 추가
@@ -1489,7 +1489,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
                 {section.kind !== "wear" && <button type="button" className={productAnchorId === section.id ? styles.reviewSelected : styles.reviewAnchor} disabled={editing} title="이 제품컷의 배경·소품·조명·밝기·톤을 기준으로 정합니다. 다른 제품컷을 이 사진과 비슷한 분위기로 맞춥니다(상품 색·모양은 그대로)."
                   onClick={() => { if (productAnchorId === section.id) { setProductAnchorId(""); setMessage("기준을 해제했습니다."); return; } setProductAnchorId(section.id); setMessage(`${index + 1}번 제품컷을 기준으로 정했습니다. 맞추고 싶은 제품컷은 "다시 편집"을 누른 뒤 3번의 "AI 편집 시작"을 누르면 이 사진의 배경·조명·톤으로 다시 만듭니다. 상품 색·모양은 각 사진 그대로입니다.`); }}>{productAnchorId === section.id ? "배경·톤 기준 ✓" : "배경·톤 기준"}</button>}
                 {done && <button type="button" className={styles.reviewAnchor} disabled={editing} title="바꿀 곳(옷·배경 등)만 칠해서 그 부분만 AI로 다시 그립니다. 나머지는 원본 그대로입니다(시험판)." onClick={() => setMaskIndex(index)}>부분 편집</button>}
-                {done && <button type="button" className={styles.reviewAnchor} disabled={editing} title="완성된 사진에서 원하는 부분을 드래그해 클로즈업 사진으로 잘라 5번 목록에 추가합니다(AI 비용 없음)." onClick={() => setCropIndex(index)}>부분 잘라쓰기</button>}
+                {done && <button type="button" className={styles.reviewAnchor} disabled={editing} title="완성된 사진에서 원하는 부분을 드래그해 클로즈업 사진으로 잘라 4번 목록에 추가합니다(AI 비용 없음)." onClick={() => setCropIndex(index)}>부분 잘라쓰기</button>}
                 {previousEdits[section.id] && <button type="button" className={styles.reviewAnchor} disabled={editing} title="다시 편집하기 전의 AI 결과와 지금 결과를 서로 바꿉니다." onClick={() => restorePrevious(section.id)}>이전 결과</button>}
                 <button type="button" className={styles.reviewDelete} disabled={editing} title="AI 결과를 지우고 이 사진을 다시 편집할 수 있게 합니다. 지운 결과는 '이전 결과'로 되돌릴 수 있습니다." onClick={() => redoSection(section.id)}>다시 편집</button>
               </div>}
@@ -1574,7 +1574,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           }
           onAddToList(items);
           setAddedVersion(value => value + 1);
-          setMessage(`${cropIndex + 1}번 사진에서 클로즈업 ${items.length}장을 5번 쿠팡 등록이미지 목록에 추가했습니다.`);
+          setMessage(`${cropIndex + 1}번 사진에서 클로즈업 ${items.length}장을 4번 쿠팡 등록이미지 목록에 추가했습니다.`);
           setCropIndex(null);
         }} />;
     })()}
@@ -1661,7 +1661,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         )}
         <div className={styles.photoSourceButtons} style={{ flex: "0 0 auto", marginTop: 10 }}>
           <button type="button" disabled={busy || !poolImages.length}
-            title={poolImages.length ? "5번 쿠팡 등록이미지에서 AI로 편집할 사진을 고릅니다." : "5번 쿠팡 등록이미지에 사진이 없습니다."}
+            title={poolImages.length ? "4번 쿠팡 등록이미지에서 AI로 편집할 사진을 고릅니다." : "4번 쿠팡 등록이미지에 사진이 없습니다."}
             onClick={() => { setPickingPool(value => !value); setPickedPool([]); }}>등록이미지에서 고르기</button>
           <label style={{ cursor: busy ? "wait" : "pointer" }} title="상세페이지 없이 사진 여러 장을 바로 올립니다.">
             사진 여러 장 올리기
@@ -1798,8 +1798,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           <button type="button" className={cut.mode === "erase" ? "green" : "secondaryButton"} onClick={() => { setEraseBox(null); setCut(c => c && { ...c, mode: "erase", holeStart: null }); }} style={{ padding: "9px 12px" }} title="사진 속 작은 부분(예: 사진 사이의 + 기호)만 네모로 드래그해 주변 배경색으로 지웁니다.">부분 지우기</button>
           <button type="button" className={cut.mode === "hole" ? "green" : "secondaryButton"} onClick={() => setCut(c => c && { ...c, mode: "hole", holeStart: null })} style={{ padding: "9px 12px" }} title="지울 문구의 바로 위와 바로 아래를 클릭하면 그 사이가 빠지고, 사이트 기본 간격만 남습니다.">가운데 자르기</button>
           <button type="button" className="secondaryButton" disabled={busy} onClick={() => void confirmCutForSplit()} title="사진별로 나눠서 등록이미지에 추가하거나 AI로 새로 만들 때 씁니다.">사진분할</button>
-          <button type="button" className="purpleButton" disabled={busy} onClick={() => void useCroppedAsDetailPage()} title="자른 상세페이지를 로고 없이 그대로 6번 상세페이지 칸에 넣습니다.">상세페이지 사용</button>
-          <button type="button" className="lightGrayButton" disabled={busy} onClick={() => void useCroppedAsDetailPageAndSplit()} title="6번 상세페이지 칸에 넣고, 같은 사진을 사진별로 나눠 위쪽 등록이미지 목록에도 한 번에 올립니다.">{busy ? "처리 중…" : "상세페이지 사용 + 사진분할"}</button>
+          <button type="button" className="purpleButton" disabled={busy} onClick={() => void useCroppedAsDetailPage()} title="자른 상세페이지를 로고 없이 그대로 5번 상세페이지 칸에 넣습니다.">상세페이지 사용</button>
+          <button type="button" className="lightGrayButton" disabled={busy} onClick={() => void useCroppedAsDetailPageAndSplit()} title="5번 상세페이지 칸에 넣고, 같은 사진을 사진별로 나눠 위쪽 등록이미지 목록에도 한 번에 올립니다.">{busy ? "처리 중…" : "상세페이지 사용 + 사진분할"}</button>
           <button type="button" className="secondaryButton" disabled={!cut.history.length && cut.holeStart === null} onClick={() => setCut(c => c && (c.holeStart !== null ? { ...c, holeStart: null } : c.history.length ? { ...c, ...c.history[c.history.length - 1], holeStart: null, history: c.history.slice(0, -1) } : c))}>되돌리기</button>
           <button type="button" className="secondaryButton" disabled={cut.top === 0 && cut.bottom === 1 && !cut.holes.length && cut.dataUrl === cut.origUrl} onClick={() => setCut(c => c && { ...c, dataUrl: c.origUrl, top: 0, bottom: 1, holes: [], holeStart: null, history: [...c.history, { top: c.top, bottom: c.bottom, holes: c.holes, dataUrl: c.dataUrl }] })}>초기화</button>
         </div>

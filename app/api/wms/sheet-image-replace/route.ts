@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
       const targets: ImageTarget[] = (Array.isArray(body.targets) ? body.targets : [])
         .map((t: any) => ({ modelSku: String(t?.modelSku || "").trim(), color: String(t?.color || "").trim(), size: String(t?.size || "").trim() || undefined }))
         .filter((t: ImageTarget) => t.modelSku);
-      if (!targets.length) return NextResponse.json({ ok: false, error: "5번 옵션 사진 칸이 비어 있습니다." }, { status: 400 });
+      if (!targets.length) return NextResponse.json({ ok: false, error: "4번 옵션 사진 칸이 비어 있습니다." }, { status: 400 });
       const extra = (Array.isArray(body.extraModels) ? body.extraModels : []).map((v: unknown) => String(v || "")).filter(Boolean);
       return NextResponse.json({ ok: true, ...(await previewSheetImageReplace(model, targets, extra)) });
     }

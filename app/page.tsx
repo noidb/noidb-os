@@ -1470,7 +1470,7 @@ export default function Home() {
     }
     if (toPool.length) {
       setUploadPool(prev => toPool.reduce((list, slot) => insertIntoPool(list, poolOriginal(slot)), prev));
-      setMessage(`옵션이 바뀌어 칸이 없어진 사진 ${toPool.length}장을 5번 이미지 목록으로 되돌렸습니다. 새 옵션 칸에 다시 끌어 넣어 주세요.`);
+      setMessage(`옵션이 바뀌어 칸이 없어진 사진 ${toPool.length}장을 4번 이미지 목록으로 되돌렸습니다. 새 옵션 칸에 다시 끌어 넣어 주세요.`);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [variants, variantThumbs, optionThumbs, variantOptions.error]);
@@ -1902,7 +1902,7 @@ export default function Home() {
     try {
       const dbModel = await getDomeModelDir();
       const slot = domeThumbKey ? getSlotValue(domeThumbKey) : null;
-      if (!slot?.dataUrl) throw new Error("먼저 5번 이미지 칸의 사진 카드에서 '도매꾹썸네일'을 눌러 한 장을 골라주세요.");
+      if (!slot?.dataUrl) throw new Error("먼저 4번 이미지 칸의 사진 카드에서 '도매꾹썸네일'을 눌러 한 장을 골라주세요.");
       const blob = await makeDomeThumbBlob(slot.dataUrl);
       const savedAt = await writeModelFiles(dbModel, DOMEGGOOK_SUBFOLDER_NAME, [{ name: domeThumbName(model.trim()), blob }]);
       setDomeQuickMessage(`도매꾹 썸네일 저장 완료 → ${savedAt}\\${domeThumbName(model.trim())} (다른 파일·시트는 건드리지 않음)`);
@@ -1925,7 +1925,7 @@ export default function Home() {
     if (domeQuickBusy) return;
     if (!model.trim()) return setDomeQuickMessage("오류: 모델명을 먼저 입력해주세요.");
     const targets = sheetImageTargets();
-    if (!targets.length) return setDomeQuickMessage("오류: 5번 옵션 사진 칸(색상별 'OO 썸네일' 카드)이 비어 있습니다. 시트에 넣을 제품컷을 넣어 주세요.");
+    if (!targets.length) return setDomeQuickMessage("오류: 4번 옵션 사진 칸(색상별 'OO 썸네일' 카드)이 비어 있습니다. 시트에 넣을 제품컷을 넣어 주세요.");
     setDomeQuickBusy(true);
     setSheetImagePick(null);
     setDomeQuickMessage("구글시트 전 탭에서 바꿀 줄을 찾고 있습니다(아직 아무것도 바꾸지 않음)...");
@@ -2093,7 +2093,7 @@ export default function Home() {
       if (fresh.length) {
         const freshUrls = new Set(fresh.map(item => item.dataUrl));
         setUploadPool(prev => [...fresh, ...prev.filter(item => !freshUrls.has(item.dataUrl))]);
-        setPhotoMessage(`사진선택에서 ${fresh.length}장을 5번 사진 목록 맨 앞에 추가했습니다.${skipped ? ` (이미 있는 ${skipped}장은 건너뜀)` : ""}`);
+        setPhotoMessage(`사진선택에서 ${fresh.length}장을 4번 사진 목록 맨 앞에 추가했습니다.${skipped ? ` (이미 있는 ${skipped}장은 건너뜀)` : ""}`);
       }
       const ack: AddPhotosAck = { type: "ack", requestId: request.requestId, added: fresh.length, skipped };
       channel.postMessage(ack);
@@ -3604,9 +3604,9 @@ export default function Home() {
     if (!(domeThumbKey && getSlotValue(domeThumbKey)?.dataUrl) && !window.confirm(
       "도매꾹 썸네일이 지정되지 않았습니다. 그래도 저장할까요?\n\n" +
       "· 확인 = 그래도 저장(도매꾹 썸네일 파일 없이 저장)\n" +
-      "· 취소 = 저장 안 함 → 5번 사진 카드에서 '도매꾹썸네일'을 누른 뒤 다시 저장"
+      "· 취소 = 저장 안 함 → 4번 사진 카드에서 '도매꾹썸네일'을 누른 뒤 다시 저장"
     )) {
-      setBatchStatus("저장하지 않았습니다. 5번 이미지 칸의 사진 카드에서 '도매꾹썸네일'을 누른 뒤 다시 저장해 주세요. 구글시트와 파일은 아무것도 변경하지 않았습니다.");
+      setBatchStatus("저장하지 않았습니다. 4번 이미지 칸의 사진 카드에서 '도매꾹썸네일'을 누른 뒤 다시 저장해 주세요. 구글시트와 파일은 아무것도 변경하지 않았습니다.");
       // 2026-12-15 취소하면 5번 이미지 칸으로 화면을 옮기고 '도매꾹썸네일' 버튼을 잠깐 깜빡여 알려 준다.
       window.setTimeout(() => {
         const section = document.getElementById("coupang-images-section");
@@ -4694,7 +4694,7 @@ export default function Home() {
               title="기존 상세페이지의 ‘사이즈’ 항목을 읽어 치수 칸에 넣습니다.">
               {dimensionOcrBusy ? "치수 읽는 중..." : "기존 상세페이지에서 치수 자동입력"}
             </button>
-            {!detailPreview && !preparedDetail && !dimensionOcrMessage && <small>기존 상세페이지를 불러오면(사진선택에서 고르거나 6번 칸에 넣으면) 누를 수 있습니다.</small>}
+            {!detailPreview && !preparedDetail && !dimensionOcrMessage && <small>기존 상세페이지를 불러오면(사진선택에서 고르거나 5번 칸에 넣으면) 누를 수 있습니다.</small>}
             {dimensionOcrMessage && <small className="modelAvailable">{dimensionOcrMessage}</small>}
           </Field>
           <Field label="모델번호 숫자">
@@ -4809,25 +4809,25 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 5. 쿠팡 등록 이미지 */}
+      {/* 4. 쿠팡 등록 이미지 */}
       <section className="card full" id="coupang-images-section" style={{ scrollMarginTop: 16 }}>
         <div className="sectionTitleRow">
-          <h2>5. 쿠팡 등록 이미지</h2>
+          <h2>4. 쿠팡 등록 이미지</h2>
           <div className="sectionTitleActions">
             <button className="pillButtonBeige" type="button" disabled={Boolean(exportLoading)}
               onClick={() => { setExportArea("images"); void downloadProductImagesOnly(); }}>
               {exportLoading === "images" ? "이미지 묶는 중..." : "썸네일 + 추가이미지만 다운로드"}
             </button>
             <button className="pillButtonBeige" type="button" disabled={domeQuickBusy} onClick={() => void saveDomeThumbOnly()} title="'도매꾹썸네일'로 고른 사진 한 장만 모델명 폴더의 도매꾹 폴더에 모델명_썸네일.jpg로 저장합니다. 시트 저장·원본 이동은 하지 않습니다.">{domeQuickBusy ? "저장 중..." : "도매꾹 썸네일만 저장"}</button>
-            <button className="pillButtonBeige" type="button" disabled={domeQuickBusy} onClick={() => void previewSheetImages()} title="5번 색상별 썸네일 카드(제품컷)로 제품DB·재고과다 등 구글시트 모든 탭의 이미지 칸만 바꿉니다. 바꿀 줄을 먼저 보여 주고 체크한 줄만 바꿉니다.">{domeQuickBusy ? "처리 중..." : "구글시트 이미지 변경"}</button>
-            <button className="resetImagesButton" type="button" onClick={resetCoupangImages} title="5번의 사진 목록과 모든 칸의 사진을 비웁니다.">이미지 초기화</button>
+            <button className="pillButtonBeige" type="button" disabled={domeQuickBusy} onClick={() => void previewSheetImages()} title="4번 색상별 썸네일 카드(제품컷)로 제품DB·재고과다 등 구글시트 모든 탭의 이미지 칸만 바꿉니다. 바꿀 줄을 먼저 보여 주고 체크한 줄만 바꿉니다.">{domeQuickBusy ? "처리 중..." : "구글시트 이미지 변경"}</button>
+            <button className="resetImagesButton" type="button" onClick={resetCoupangImages} title="4번의 사진 목록과 모든 칸의 사진을 비웁니다.">이미지 초기화</button>
           </div>
         </div>
         {domeQuickMessage && <p className={domeQuickMessage.startsWith("오류") ? "error" : "detailMessage"}>{domeQuickMessage}</p>}
         {sheetImagePick && (
           <div className="dbFileList" role="group" aria-label="구글시트 이미지 바꿀 줄">
             <h3>이미지 칸을 바꿀 줄을 체크하세요 (이미지 칸만 바뀜)</h3>
-            <p className="saveExplain">5번 색상별 썸네일 카드 사진으로 바꿉니다. 재등록 목록 탭(판매중지·실적저조·그 외 재등록)과 후보가 여러 줄인 경우는 처음에 체크하지 않았습니다. 필요할 때만 직접 체크하세요.{sheetImagePick.notFound.length ? ` · 시트에서 못 찾은 옵션: ${sheetImagePick.notFound.join(", ")}` : ""}</p>
+            <p className="saveExplain">4번 색상별 썸네일 카드 사진으로 바꿉니다. 재등록 목록 탭(판매중지·실적저조·그 외 재등록)과 후보가 여러 줄인 경우는 처음에 체크하지 않았습니다. 필요할 때만 직접 체크하세요.{sheetImagePick.notFound.length ? ` · 시트에서 못 찾은 옵션: ${sheetImagePick.notFound.join(", ")}` : ""}</p>
             <ul>
               {sheetImagePick.candidates.map((item, index) => (
                 <li key={`${item.tab}-${item.row}-${item.targetSku}`}>
@@ -4863,7 +4863,7 @@ export default function Home() {
           <strong>여러 이미지를 한 번에 업로드</strong>
           <span>클릭하거나 이미지를 이곳으로 드래그한 뒤 각 등록 칸에 배치하세요.</span>
         </div>
-        <div className="uploadPoolSticky" title="5번 안에서 아래로 내려도 이 사진 목록과 추가 버튼은 화면 위에 붙어 있습니다.">
+        <div className="uploadPoolSticky" title="4번 안에서 아래로 내려도 이 사진 목록과 추가 버튼은 화면 위에 붙어 있습니다.">
         {!!uploadPool.length && (
           <div className="uploadPool">
             {uploadPool.map((item, index) => (
@@ -5065,7 +5065,7 @@ export default function Home() {
             onComplete={({ dataUrl, logoApplied }) => {
               setDetailPreview(dataUrl);
               setLogoAppliedPreview(logoApplied ? dataUrl : "");
-              setDetailMessage(logoApplied ? "자른 상세페이지에 상단 로고를 붙여 6번 상세페이지 칸에 넣었습니다." : "새 상세페이지를 6번 상세페이지 칸에 넣었습니다.");
+              setDetailMessage(logoApplied ? "자른 상세페이지에 상단 로고를 붙여 5번 상세페이지 칸에 넣었습니다." : "새 상세페이지를 5번 상세페이지 칸에 넣었습니다.");
             }}
             request={aiRequest}
             onSectionCount={setAiSectionCount}
@@ -5097,10 +5097,10 @@ export default function Home() {
 
       </section>
 
-      {/* 6. 상세페이지 */}
+      {/* 5. 상세페이지 */}
       <section className="card full">
         <div className="sectionTitleRow">
-          <h2>6. 상세페이지</h2>
+          <h2>5. 상세페이지</h2>
         </div>
         <div className="detailBrandImages">
           <div className="detailBrandBlock">
@@ -5127,13 +5127,13 @@ export default function Home() {
           </div>
         </div>
         <div className="detailListHeader">
-          <strong>상세페이지에 들어갈 사진 <span>{detailImages.length}장 · 5번 칸의 사진이 자동으로 들어옵니다</span></strong>
+          <strong>상세페이지에 들어갈 사진 <span>{detailImages.length}장 · 4번 칸의 사진이 자동으로 들어옵니다</span></strong>
           <button type="button" className="softSageButton" onClick={() => {
             dismissedDetailSlotsRef.current.clear();
             detailForceSyncRef.current = true;
             setDetailRestoreRevision(value => value + 1);
             setDetailPreview("");
-            setDetailMessage("5번 칸에 있는 사진 중 목록에 빠진 것을 다시 넣었습니다.");
+            setDetailMessage("4번 칸에 있는 사진 중 목록에 빠진 것을 다시 넣었습니다.");
           }}>빠진 사진 다시 넣기</button>
         </div>
         <div className="detailList">
@@ -5185,7 +5185,7 @@ export default function Home() {
         </div>
 
         <div className="detailActions">
-          <button type="button" className="purpleButton" title="위 사진 목록으로 780px 상세페이지(상단 로고 포함)를 만들어 확인합니다. 7번에서 저장할 때는 없으면 자동으로 만들어집니다."
+          <button type="button" className="purpleButton" title="위 사진 목록으로 780px 상세페이지(상단 로고 포함)를 만들어 확인합니다. 6번에서 저장할 때는 없으면 자동으로 만들어집니다."
             onClick={() => void buildDetailPage()}>
             상세페이지 미리보기 (780px)
           </button>
@@ -5219,9 +5219,9 @@ export default function Home() {
         )}
       </section>
 
-      {/* 7. 마지막 단계 */}
+      {/* 6. 마지막 단계 */}
       <section className="card full dbSetupCard">
-        <h2>7. 상품DB · 등록파일 일괄 생성</h2>
+        <h2>6. 상품DB · 등록파일 일괄 생성</h2>
         <div className="exportActions">
           {dbSupported && <button className="folderPickButton" type="button" onClick={pickFolder}>폴더 선택</button>}
           {dbSupported && <button className="folderPickButton" type="button" onClick={() => void (batchMode === "edit" ? openEditFolder(model, setBatchStatus) : batchMode === "domeggook" ? openDomeggookFolder(setBatchStatus) : openModelFolder(setDbStatus))}>폴더 바로가기</button>}
@@ -5353,9 +5353,9 @@ export default function Home() {
         )}
       </section>
 
-      {/* 8. 기타 파일 생성 */}
+      {/* 7. 기타 파일 생성 */}
       <section className="card full dbSetupCard">
-        <h2>8. 기타 파일 생성</h2>
+        <h2>7. 기타 파일 생성</h2>
         <div className="labelQuickPanel">
           <strong>라벨 정보</strong>
           <p>현재 상품 정보를 기본값으로 사용합니다. 바꿔야 하는 항목만 수정하세요.</p>
@@ -5381,7 +5381,7 @@ export default function Home() {
         {exportArea === "etc" && exportMessage && <p className={exportMessage.startsWith("오류") ? "error" : "detailMessage"}>{exportMessage}</p>}
         <div className="labelQuickPanel" ref={thumbOnlyPanelRef}>
           <strong>썸네일·라벨 저장</strong>
-          <p>캡처한 이미지를 이 영역에서 Ctrl+V로 붙여넣으세요. 5번 썸네일 칸처럼 끌어서 위치 이동 · 확대/축소 · 밝기 · 선명도를 조절하고, 입력한 SKU ID가 파일 이름이 됩니다. 라벨은 모델명을 입력해 필요할 때 함께 받으세요(제조연월·제조자명·수입자명은 위 라벨 정보 값). 파일은 상품등록자동저장\카테고리\모델명\수정 폴더에 저장됩니다.</p>
+          <p>캡처한 이미지를 이 영역에서 Ctrl+V로 붙여넣으세요. 4번 썸네일 칸처럼 끌어서 위치 이동 · 확대/축소 · 밝기 · 선명도를 조절하고, 입력한 SKU ID가 파일 이름이 됩니다. 라벨은 모델명을 입력해 필요할 때 함께 받으세요(제조연월·제조자명·수입자명은 위 라벨 정보 값). 파일은 상품등록자동저장\카테고리\모델명\수정 폴더에 저장됩니다.</p>
           <div className="thumbOnlyFolderRow"><span>저장 위치: {dbHandle ? `${dbHandle.name} › 카테고리 › 모델명 › 수정` : "아직 고르지 않음"}</span><button className="softBeigeButton" type="button" disabled={Boolean(exportLoading)} onClick={() => void openEditFolder()}>폴더 바로가기</button><button className="softApricotButton" type="button" disabled={Boolean(exportLoading)} onClick={() => { setExportArea("thumb"); void pickEditFolder(); }}>{dbHandle ? "저장 폴더 바꾸기" : "저장 폴더 고르기"}</button></div>
           <div className="thumbOnlyRow">
             <ImageSlot
