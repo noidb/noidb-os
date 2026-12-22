@@ -12,6 +12,7 @@ let dailyRunning = null; // { requestId, requesterTabId, step }
 
 const dailySleep = ms => new Promise(r => setTimeout(r, ms));
 async function dailyTell(run, step, status, text, result) {
+  run.lastActivity = Date.now();
   await chrome.tabs.sendMessage(run.requesterTabId, { type: "NOIDB_DAILY_STATUS", requestId: run.requestId, step, status, text, result }).catch(() => undefined);
 }
 
@@ -265,9 +266,45 @@ async function dailyRun(run, steps) {
   try {
     for (const step of steps) {
       run.step = step;
+      run.lastActivity = Date.now();
       await dailyTell(run, step, "working", "시작합니다…");
       let result;
+      if (run.cancelled) break;
       try {
+        result = await Promise.race([dailyStep(run, step, tabId), dailyStepTimeout(step)]);
+        if (result?.tabId !== undefined) tabId = result.tabId;
+        result = result?.result;
+      } catch (error) {
+        result = { ok: false, error: String(error?.message || error) };
+      }
+      if (run.cancelled) break;
+      if (!result?.ok) allOk = false;
+      await dailyTell(run, step, result?.ok ? "done" : "error", result?.ok ? (result.text || "완료") : (result?.error || "실패했습니다."), result);
+      // 1.8.2: 한 단계가 실패하면 뒤 단계를 이어 하지 않고 멈춘다(실패를 무시하고 계속 기다리게 하지 않음).
+      if (!result?.ok) {
+        const rest = steps.slice(steps.indexOf(step) + 1);
+        for (const skipped of rest) await dailyTell(run, skipped, "error", `앞 단계(${step}) 실패로 건너뜀 · 실패 이유는 해당 칸 확인`, { ok: false });
+        break;
+      }
+    }
+  } finally {
+    regActive = Math.max(0, regActive - 1);
+    if (dailyRunning === run) dailyRunning = null;
+    if (!run.cancelled) await dailyTell(run, "all", allOk ? "finished" : "finished-with-error", allOk ? "모두 끝났습니다." : "실패한 단계가 있어 멈췄습니다.");
+    if (allOk && tabId != null && !run.cancelled) await chrome.tabs.remove(tabId).catch(() => undefined);
+    await chrome.tabs.update(run.requesterTabId, { active: true }).catch(() => undefined);
+  }
+}
+
+const DAILY_STEP_LIMIT_MS = { supply: 25, orders: 30, receipts: 35, wims: 30, settlement: 30 };
+function dailyStepTimeout(step) {
+  return new Promise((_, reject) => setTimeout(() => reject(new Error(`${DAILY_STEP_LIMIT_MS[step] || 30}분 안에 끝나지 않아 멈췄습니다.`)), (DAILY_STEP_LIMIT_MS[step] || 30) * 60000));
+}
+async function dailyStep(run, step, tabId) {
+  let result;
+  {
+    {
+      {
         if (step === "receipts") ({ tabId, result } = await dailyReceipts(run, tabId));
         else if (step === "supply") ({ tabId, result } = await dailySupply(run, tabId));
         else if (step === "settlement") ({ tabId, result } = await dailySettlement(run, tabId));
@@ -281,20 +318,10 @@ async function dailyRun(run, steps) {
             result = await wimsSendAll({ tabId, settleMs: 25000, say: text => dailyTell(run, "wims", "working", `다시 시도 · ${text}`) });
           }
         } else result = { ok: false, error: "모르는 단계입니다." };
-      } catch (error) {
-        result = { ok: false, error: String(error?.message || error) };
       }
-      if (!result?.ok) allOk = false;
-      await dailyTell(run, step, result?.ok ? "done" : "error", result?.ok ? (result.text || "완료") : (result?.error || "실패했습니다."), result);
     }
-  } finally {
-    regActive = Math.max(0, regActive - 1);
-    dailyRunning = null;
-    await dailyTell(run, "all", allOk ? "finished" : "finished-with-error", allOk ? "모두 끝났습니다." : "일부 단계가 실패했습니다.");
-    // 모두 성공하면 쿠팡 탭을 닫고 NOID-B 화면으로 돌아간다. 실패하면 확인할 수 있게 남긴다.
-    if (allOk && tabId != null) await chrome.tabs.remove(tabId).catch(() => undefined);
-    await chrome.tabs.update(run.requesterTabId, { active: true }).catch(() => undefined);
   }
+  return { tabId, result };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -305,10 +332,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "NOIDB_DAILY_PING") { void globalThis.noidbSelfReloadCheck?.("ping"); sendResponse({ ok: true, version: chrome.runtime.getManifest().version, steps: DAILY_STEPS, running: dailyRunning ? { requestId: dailyRunning.requestId, step: dailyRunning.step } : null }); return false; }
   const steps = Array.isArray(message.steps) ? message.steps.filter(s => DAILY_STEPS.includes(s)) : [];
   if (typeof message.requestId !== "string" || !steps.length) { sendResponse({ accepted: false, error: "실행할 단계가 없습니다." }); return false; }
-  if (dailyRunning) { sendResponse({ accepted: false, error: "이미 자동 업데이트가 진행 중입니다." }); return false; }
-  if (typeof regActive === "number" && regActive > 0) { sendResponse({ accepted: false, error: "쿠팡 자동 입력이 진행 중입니다. 끝난 뒤 다시 눌러 주세요." }); return false; }
-  dailyRunning = { requestId: message.requestId, requesterTabId: sender.tab.id, step: steps[0], options: message.options && typeof message.options === "object" ? message.options : {} };
+  void (async () => {
+    if (dailyRunning) {
+      // 1.8.2: 멈춘 잠금은 풀고 새로 시작한다(요청 화면 탭이 사라짐 / 같은 탭이 새로고침돼 새로 요청 / 4분째 아무 변화 없음).
+      const old = dailyRunning;
+      const tabGone = await chrome.tabs.get(old.requesterTabId).then(() => false, () => true);
+      const reloaded = old.requesterTabId === sender.tab.id && old.requestId !== message.requestId;
+      const quiet = Date.now() - (old.lastActivity || 0) > 4 * 60000;
+      if (tabGone || reloaded || quiet || message.force === true) { old.cancelled = true; dailyRunning = null; }
+      else { sendResponse({ accepted: false, error: `다른 업데이트(${old.step} 단계)가 진행 중입니다. 쿠팡 탭을 확인하세요. 멈췄다면 4분 뒤 자동으로 풀립니다.` }); return; }
+    }
+  if (typeof regActive === "number" && regActive > 0) { sendResponse({ accepted: false, error: "쿠팡 자동 입력이 진행 중입니다. 끝난 뒤 다시 눌러 주세요." }); return; }
+  dailyRunning = { requestId: message.requestId, requesterTabId: sender.tab.id, step: steps[0], lastActivity: Date.now(), options: message.options && typeof message.options === "object" ? message.options : {} };
   sendResponse({ accepted: true, steps });
   void dailyRun(dailyRunning, steps);
-  return false;
+  })();
+  return true;
 });

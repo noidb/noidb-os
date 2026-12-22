@@ -4,15 +4,17 @@
 (() => {
   "use strict";
   if (window.top !== window || location.origin !== "https://supplier.coupang.com") return;
-  const PAGE_SIZE = 1000; // 1000개 한 번에 약 17초(2026-12-18 실측, 전체 약 6,600개)
+  const PAGE_SIZE = 500; // 1.8.2: 500개씩(한 번에 약 8초) — 더 자주 진행이 보이고 한 번 실패해도 덜 기다린다(전체 약 6,600개)
   let job = null; // { done, text, result }
   const clean = value => String(value ?? "").replace(/\s+/g, " ").trim();
   const pick = (item, keys) => { for (const key of keys) if (item && item[key] != null && clean(item[key])) return clean(item[key]); return ""; };
-  async function page(pageNumber) {
+  async function page(pageNumber, label) {
     for (let attempt = 1; attempt <= 3; attempt++) {
+      const startedAt = Date.now();
+      const ticker = setInterval(() => { if (job) job.text = `[1단계 쿠팡에서 읽는 중] ${label} · 쿠팡 응답 기다리는 중 ${Math.round((Date.now() - startedAt) / 1000)}초${attempt > 1 ? ` (${attempt}번째 시도)` : ""}`; }, 1000);
       try {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 90000);
+        const timer = setTimeout(() => controller.abort(), 45000);
         const response = await fetch("/plan/v1/ticket/sku/listTicketSku?locale=ko", {
           method: "POST", credentials: "same-origin", cache: "no-store", signal: controller.signal,
           headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
@@ -26,9 +28,9 @@
         if (!Array.isArray(body?.content)) throw new Error("쿠팡 상품공급상태 응답 형식이 바뀌었습니다.");
         return body;
       } catch (error) {
-        if (attempt === 3) throw error;
+        if (attempt === 3) throw new Error(`${label} 읽기 실패: ${error?.name === "AbortError" ? "쿠팡이 45초 안에 답하지 않았습니다" : String(error?.message || error)}`);
         await new Promise(r => setTimeout(r, 2000 * attempt));
-      }
+      } finally { clearInterval(ticker); }
     }
     return null;
   }
@@ -37,7 +39,7 @@
     let sampleKeys = [];
     let total = null;
     for (let pageNumber = 1; pageNumber <= 500; pageNumber++) {
-      const body = await page(pageNumber);
+      const body = await page(pageNumber, `${rows.size.toLocaleString()}${total ? `/${total.toLocaleString()}` : ""}개 읽음`);
       const content = body.content;
       if (pageNumber === 1) {
         sampleKeys = Object.keys(content[0] || {});
@@ -54,7 +56,7 @@
           orderStatus: pick(item, ["orderStatus", "orderingStatus", "orderStatusName", "orderingStatusName"]),
         });
       }
-      job.text = `상품공급상태 ${rows.size.toLocaleString()}${total ? `/${total.toLocaleString()}` : ""}개 읽는 중`;
+      job.text = `[1단계 쿠팡에서 읽는 중] 상품공급상태 ${rows.size.toLocaleString()}${total ? `/${total.toLocaleString()}` : ""}개 읽는 중`;
       if (content.length < PAGE_SIZE || (total && rows.size >= total)) break;
     }
     const list = [...rows.values()];

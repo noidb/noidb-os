@@ -139,12 +139,12 @@ export default function DailyRoutine() {
       // 1번은 확장이 읽은 전체 SKU를 드라이브에 파일로 저장한 뒤, 1번 칸을 열어 기존 '최신파일 확인'으로 자동 반영한다.
       const supplyRows = (m as { result?: { payload?: { rows?: unknown } } }).result?.payload?.rows;
       if (step === "supply-status" && m.status === "done" && Array.isArray(supplyRows)) {
-        setAuto(current => ({ ...current, [step]: { status: "working", text: `${m.text || ""} · 드라이브에 저장 중…` } }));
+        setAuto(current => ({ ...current, [step]: { status: "working", text: `[2단계 드라이브에 파일 저장 중] ${m.text || ""}` } }));
         void fetch("/api/wms/supply-status/auto-file", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rows: supplyRows }) })
           .then(async response => {
             const data = await response.json().catch(() => ({}));
             if (!response.ok || !data.ok) throw new Error(data.error || "상품공급상태 파일을 저장하지 못했습니다.");
-            setAuto(current => ({ ...current, [step]: { status: "working", text: `${data.fileName} 저장 · 반영 확인 중…` } }));
+            setAuto(current => ({ ...current, [step]: { status: "working", text: `[3단계 제품DB 반영 확인 중] ${data.fileName} 저장 완료` } }));
             setSupplyAutoApply(true);
             setRunKey(value => value + 1);
             setOpen("supply-status");
@@ -346,9 +346,9 @@ export default function DailyRoutine() {
                     const info = progressRef.current[item.id];
                     if (!info) return null;
                     const sec = (ms: number) => { const total = Math.max(0, Math.floor(ms / 1000)); return total >= 60 ? `${Math.floor(total / 60)}분 ${total % 60}초` : `${total}초`; };
-                    const match = /(\d+)\s*\/\s*(\d+)/.exec(info.text || "");
-                    const done = match ? Number(match[1]) : 0;
-                    const total = match ? Number(match[2]) : 0;
+                    const match = /([\d,]+)\s*\/\s*([\d,]+)/.exec(info.text || "");
+                    const done = match ? Number(match[1].replace(/,/g, "")) : 0;
+                    const total = match ? Number(match[2].replace(/,/g, "")) : 0;
                     const waitingLogin = info.status === "login";
                     const stuckMs = item.id === "settlement-inbound" ? 3 * 60000 : 5 * 60000;
                     const quiet = nowTick - info.changedAt;
