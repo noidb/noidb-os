@@ -532,6 +532,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   useEffect(() => { setReviewHost(reviewHostId ? document.getElementById(reviewHostId) : null); }, [reviewHostId]);
   // 2026-11-17 AI 편집 중단하기: 진행 중인 요청을 끊고, 남은 사진은 보내지 않는다. 끝난 사진은 보관된다.
   const [editing, setEditing] = useState(false);
+  /** 2026-12-22 지금 AI가 편집하고 있는 사진(카드에 '작업 중' 표시). */
+  const [workingId, setWorkingId] = useState("");
   const [stopping, setStopping] = useState(false);
   const stopRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -1179,6 +1181,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
             : undefined;
           const chosenStyle = effStyleId && effStyleId !== section.id ? (byId.get(effStyleId) ?? workingSections.find(item => item.id === effStyleId)) : undefined;
           const styleAnchor = section.kind !== "wear" && chosenStyle && chosenStyle.kind !== "wear" ? chosenStyle : undefined;
+          setWorkingId(section.id);
           edited = await editSection(section, lookAnchor, controller.signal, styleAnchor);
           if (stopRef.current) { byId.set(section.id, edited); setEditedSections(Array.from(byId.values())); throw new Error("STOPPED"); }
           byId.set(section.id, edited);
@@ -1220,6 +1223,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       }
     } finally {
       abortRef.current = null;
+      setWorkingId("");
       setStopping(false);
       setEditing(false);
       setBusy(false);
@@ -1313,10 +1317,13 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
               {/* 2026-12-02 "편집 완료/선택" 표시가 사진을 가리지 않게 사진 위 별도 줄에 둔다. */}
               <label title={done ? "AI 편집이 끝난 사진입니다." : "체크한 사진만 AI로 편집합니다."}
                 style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 5, margin: "6px 0 6px 6px", padding: "3px 9px 3px 6px", borderRadius: 8, background: "#fff", border: "1px solid #60766a", color: "#3f4943", fontSize: 12, fontWeight: 800, cursor: done || editing ? "default" : "pointer" }}>
-                <input type="checkbox" checked={done || !original} disabled={done || editing} onChange={() => toggleChecked(section.id)} style={{ width: 16, height: 16, margin: 0, accentColor: "#60766a" }} />
-                {done ? "편집 완료" : "선택"}
+                {editing && !done && !original
+                  ? <span aria-hidden style={{ width: 16, height: 16, borderRadius: 3, background: "#60766a", color: "#fff", display: "inline-grid", placeItems: "center", fontSize: 12, lineHeight: 1 }}>✓</span>
+                  : <input type="checkbox" checked={done || !original} disabled={done || editing} onChange={() => toggleChecked(section.id)} style={{ width: 16, height: 16, margin: 0, accentColor: "#60766a" }} />}
+                {done ? "편집 완료" : editing && !original ? (workingId === section.id ? "작업 중…" : "대기 중") : "선택"}
               </label>
               {/* eslint-disable-next-line @next/next/no-img-element */}
+              {workingId === section.id && !done && <div style={{ position: "absolute", left: 0, right: 0, top: 36, aspectRatio: "1", zIndex: 2, background: "rgba(255,255,255,.62)", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, pointerEvents: "none", color: "#25211e", fontWeight: 800, fontSize: 14 }}><span className={styles.spinner} style={{ borderColor: "#60766a55", borderTopColor: "#60766a", width: 18, height: 18 }} />AI 편집 중…</div>}
               {done || editing
                 ? <img loading="lazy" decoding="async" src={shown} alt={`사진 ${index + 1}`} title="누르면 크게 봅니다" style={{ cursor: "zoom-in" }} onClick={() => setZoomIndex(index)} />
                 : <ZoomableThumb src={pristineRef.current[section.id] || section.dataUrl} alt={`사진 ${index + 1}`} view={thumbViews[section.id] || DEFAULT_THUMB_VIEW} disabled={false} onView={view => void changeThumbView(section.id, view)} onOpen={() => setZoomIndex(index)} />}
