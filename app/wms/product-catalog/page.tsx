@@ -2036,10 +2036,15 @@ export default function ProductCatalogPage() {
             <div style={{ color: wmsColors.warnText, fontWeight: 900, fontSize: 16 }}>{status === "reregister" ? "실적저조 SKU · 재등록 작업 묶음" : status === "other-rereg" ? "그 외 재등록 SKU · 재등록 작업 묶음" : status === "stopped" ? "판매중지 SKU · 재등록 작업 묶음" : status === "rocket-new" ? "Wing 등록검토 · Wing에만 있는 상품" : "모델별 목록"} · {reregistrationGroups.length}개 모델</div>
             {status === "rocket-new" && <p style={{ margin: "6px 0 10px", fontSize: 12, color: wmsColors.ink }}>쿠팡 Wing에만 있고 로켓(Supplier Hub)에는 없는 상품입니다. 로켓에 같은 상품이나 같은 모델이 있는 것은 중복 반려를 막으려고 뺐어요. 오래돼 등록하지 않을 상품은 "삭제"로 목록에서 빼세요(쿠팡·Wing 상품은 그대로). 사진검색은 구글드라이브 사진 폴더 전체에서 모델명으로 찾아서 처음 한 번은 오래 걸릴 수 있어요.</p>}
             {!manualExclusions && <p style={{ fontSize: 12 }}>재등록 제외 목록을 확인하는 중입니다. 확인 전에는 등록 준비를 할 수 없습니다.</p>}
-            {manualExclusions && Object.values(manualExclusions).filter(entry => !query || clean(`${entry.modelName} ${allModelGroups.get(clean(entry.modelName))?.productName || ""}`).includes(clean(query))).length > 0 && <div style={{ margin: "8px 0 12px", padding: 12, border: `1px solid ${wmsColors.border}`, borderRadius: 8, background: "#fff" }}>
-              <strong style={{ fontSize: 12 }}>재등록 제외 모델</strong>
-              {Object.values(manualExclusions).map(entry => ({ entry, productName: allModelGroups.get(clean(entry.modelName))?.productName || "" })).filter(({ entry, productName }) => !query || clean(`${entry.modelName} ${productName}`).includes(clean(query))).map(({ entry, productName }) => <div key={clean(entry.modelName)} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 7, fontSize: 12 }}><b>{entry.modelName}</b><span style={{ color: wmsColors.ink, fontWeight: 700 }}>{productName || "상품명 없음(제품DB에 없음)"}</span><span>사유: {entry.reason}</span><button type="button" onClick={() => void changeExclusion(entry.modelName, null)} disabled={Boolean(savingExclusion)} style={neutralPillStyle}>제외 해제</button></div>)}
-            </div>}
+            {manualExclusions && (() => {
+              const shownExclusions = Object.values(manualExclusions).map(entry => ({ entry, productName: allModelGroups.get(clean(entry.modelName))?.productName || "" })).filter(({ entry, productName }) => !query || clean(`${entry.modelName} ${productName}`).includes(clean(query)));
+              if (!shownExclusions.length) return null;
+              // 평소에는 접어 두고 제목 줄만 보여 준다(누르면 펼쳐짐).
+              return <details style={{ margin: "8px 0 12px", padding: 12, border: `1px solid ${wmsColors.border}`, borderRadius: 8, background: "#fff" }}>
+                <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 900 }}>재등록 제외 모델 {shownExclusions.length}개 ▸ (눌러서 펼치기)</summary>
+                {shownExclusions.map(({ entry, productName }) => <div key={clean(entry.modelName)} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 7, fontSize: 12 }}><b>{entry.modelName}</b><span style={{ color: wmsColors.ink, fontWeight: 700 }}>{productName || "상품명 없음(제품DB에 없음)"}</span><span>사유: {entry.reason}</span><button type="button" onClick={() => void changeExclusion(entry.modelName, null)} disabled={Boolean(savingExclusion)} style={neutralPillStyle}>제외 해제</button></div>)}
+              </details>;
+            })()}
             <div style={{ display: "grid", gap: 8 }}>
               {reregistrationGroups.slice(0, groupLimit).map(group => renderGroupCard(group))}
             </div>
