@@ -637,6 +637,9 @@ export default function Home() {
   const [product, setProduct] = useState<Product>({ ...DEFAULT_PRODUCT });
   // 신상품 등록용 보조 입력: 부가세 미포함 단가를 넣으면 원가(부가세포함)가 자동으로 채워진다. 저장되는 값은 원가(부가세포함) 하나뿐.
   const [costExVatInput, setCostExVatInput] = useState("");
+  // 쿠팡 공급가 = 쿠팡 판매가×0.58(반올림, 구글시트 공급가 수식과 동일), 마진 = 공급가 − 원가(부가세포함)
+  const couponSupply = parseNumber(product.price) > 0 ? Math.round(parseNumber(product.price) * 0.58) : null;
+  const couponMargin = couponSupply !== null && parseNumber(product.cost) > 0 ? couponSupply - parseNumber(product.cost) : null;
   const [supplierOptions, setSupplierOptions] = useState<string[]>(DEFAULT_SUPPLIERS);
   const productOptions = useProductOptions();
   productOptionsSnapshot = productOptions.config;
@@ -4891,6 +4894,16 @@ export default function Home() {
           <Field label="쿠팡 판매가">
             <input inputMode="numeric" value={product.price} onChange={e => update("price", e.target.value)} />
           </Field>
+          <Field label="쿠팡 공급가 (판매가×0.58, 자동)">
+            <div className="calcReadout">{couponSupply !== null ? `${couponSupply.toLocaleString("ko-KR")}원` : "-"}</div>
+          </Field>
+          <Field label="마진 (공급가−원가, 자동)">
+            <div className={`calcReadout${couponMargin !== null && couponMargin < 0 ? " negative" : ""}`}>
+              {couponMargin !== null ? `${couponMargin.toLocaleString("ko-KR")}원${couponSupply ? ` (${((couponMargin / couponSupply) * 100).toFixed(1)}%)` : ""}` : "-"}
+            </div>
+          </Field>
+          </div>
+          <div className="priceRow priceRowWholesale">
           <Field label="도매매 판매가">
             <input inputMode="numeric" value={product.domemaePrice ?? DEFAULT_DOMEMAE_PRICE} placeholder={DEFAULT_DOMEMAE_PRICE}
               onChange={e => {
