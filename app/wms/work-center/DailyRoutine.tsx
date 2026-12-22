@@ -178,6 +178,19 @@ export default function DailyRoutine() {
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [mark]);
+  // 2026-12-22: 확장의 '모두 끝났어요' 신호가 사라지면 버튼이 계속 회색이던 문제. 진행 중이면 확장에 주기적으로 물어보고, 확장이 쉬고 있다고 하면 잠금을 푼다.
+  useEffect(() => {
+    if (!autoRunning) return;
+    const onPong = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const m = event.data as { type?: string; ok?: boolean; running?: unknown };
+      if (m?.type !== "NOIDB_DAILY_PONG") return;
+      if (m.ok === false || m.running === null) setAutoRunning(false);
+    };
+    window.addEventListener("message", onPong);
+    const timer = window.setInterval(() => window.postMessage({ type: "NOIDB_DAILY_PING" }, window.location.origin), 8000);
+    return () => { window.removeEventListener("message", onPong); window.clearInterval(timer); };
+  }, [autoRunning]);
   // 확장에 보내는 단계 이름(6번은 'settlement')과 화면 칸 id
   const AUTO_STEPS: Array<{ step: string; id: RoutineId }> = [{ step: "supply", id: "supply-status" }, { step: "orders", id: "new-orders" }, { step: "receipts", id: "receipts" }, { step: "wims", id: "wims" }, { step: "settlement", id: "settlement-inbound" }];
   // 2026-12-18 사용자 요청: 오른쪽 위 '전체 업데이트'(매주 월요일)는 전부, 칸마다 '업데이트'는 그 칸만 실행한다.
