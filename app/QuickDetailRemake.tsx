@@ -476,7 +476,7 @@ function ZoomableThumb({ src, alt, view, disabled, onView, onOpen }: { src: stri
   const zoomed = !isDefaultThumbView(local);
   return (
     <div ref={frameRef} title={disabled ? "" : active ? "휠: 확대·축소 / 끌기: 위치 이동 / 더블클릭: 크게 보기" : "클릭하면 휠로 확대·축소, 끌어서 위치 이동(더블클릭: 크게 보기)"}
-      style={{ position: "relative", overflow: "hidden", aspectRatio: "1", touchAction: "none", cursor: disabled ? "zoom-in" : active ? "grab" : "pointer", outline: active ? "2px solid #60766a" : "2px solid transparent", outlineOffset: -2 }}
+      style={{ position: "relative", overflow: "hidden", aspectRatio: "1", display: "block", margin: 0, gridTemplateColumns: "none", background: "#f7f7f7", touchAction: "none", cursor: disabled ? "zoom-in" : active ? "grab" : "pointer", outline: active ? "2px solid #60766a" : "2px solid transparent", outlineOffset: -2 }}
       onDoubleClick={onOpen}
       onPointerDown={event => {
         if (event.button !== 0 || disabled) return;
@@ -495,7 +495,7 @@ function ZoomableThumb({ src, alt, view, disabled, onView, onOpen }: { src: stri
       onPointerUp={() => { dragRef.current = null; }}
       onPointerCancel={() => { dragRef.current = null; }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img decoding="async" src={src} alt={alt} draggable={false} style={{ width: "100%", height: "100%", aspectRatio: "1", objectFit: "cover", display: "block", userSelect: "none", transformOrigin: "center", transform: `translate(${local.x * 100}%, ${local.y * 100}%) scale(${local.zoom})` }} />
+      <img decoding="async" src={src} alt={alt} draggable={false} style={{ width: "100%", height: "100%", aspectRatio: "1", objectFit: zoomed ? "cover" : "contain", display: "block", userSelect: "none", transformOrigin: "center", transform: `translate(${local.x * 100}%, ${local.y * 100}%) scale(${local.zoom})` }} />
       {active && <span style={{ position: "absolute", right: 6, bottom: 6, background: "rgba(37,37,37,.72)", color: "#fff", fontSize: 11, fontWeight: 700, padding: "3px 7px", borderRadius: 999, pointerEvents: "none" }}>휠 확대·축소 · 끌어 이동</span>}
       {active && zoomed && <button type="button" style={{ position: "absolute", left: 6, bottom: 6, background: "rgba(37,37,37,.72)", color: "#fff", border: 0, fontSize: 11, fontWeight: 700, padding: "3px 8px", borderRadius: 999, cursor: "pointer" }}
         onPointerDown={event => event.stopPropagation()} onClick={() => apply(DEFAULT_THUMB_VIEW)}>원래 크기</button>}
