@@ -101,6 +101,19 @@ export async function ensureDbModelDir(dbRoot: FileSystemDirectoryHandle, model:
 }
 
 /** 모델명 → 성별 글자·숫자 부분(wm011335 → w, 011335). 모양이 다르면 null. */
+/** 2026-12-22 숫자가 같거나, 남녀공용(un)처럼 줄어든 숫자(6자리 이상)가 긴 숫자의 끝과 같으면(25041107 ↔ 041107) 같은 모델번호로 본다. */
+function sameModelNumber(a: string, b: string) {
+  if (a === b) return true;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return short.length >= 6 && long.endsWith(short);
+}
+
+function sameModelParts(a: { gender: string; number: string }, b: { gender: string; number: string }) {
+  if (a.number === b.number) return a.gender === b.gender;
+  // 남녀공용 저장 때 성별 글자도 u로 바뀐다(mb → un).
+  return sameModelNumber(a.number, b.number) && (a.gender === b.gender || a.gender === "u" || b.gender === "u");
+}
+
 function modelParts(value: string) {
   const m = value.trim().toLowerCase().match(/^([a-z])([a-z])(\d{4,})/);
   return m ? { gender: m[1], letter: m[2], number: m[3], code: m[0] } : null;
@@ -117,7 +130,7 @@ export function isSimilarModelFolder(folderName: string, model: string) {
   const lower = folderName.trim().toLowerCase();
   const have = modelParts(lower);
   if (!want || !have || lower === model.trim().toLowerCase()) return false;
-  if (have.gender !== want.gender || have.number !== want.number) return false;
+  if (!sameModelParts(have, want)) return false;
   const rest = lower.slice(have.code.length);
   if (/^[0-9]/.test(rest)) return false;
   if (rest && !/^[\s_\-(.]/.test(rest)) return false;
@@ -164,7 +177,7 @@ export function recordedOutsideFolders(paths: string[], models: string[]) {
     for (let i = segments.length - 2; i >= 0; i -= 1) {
       const name = segments[i];
       const have = modelParts(name);
-      if (!have || !wanted.some(want => want.gender === have.gender && want.number === have.number)) continue;
+      if (!have || !wanted.some(want => sameModelParts(want, have))) continue;
       const rest = name.toLowerCase().slice(have.code.length);
       if (/^[0-9]/.test(rest) || (rest && !/^[\s_\-(.]/.test(rest)) || (rest.match(MODEL_CODE) || []).length) break;
       const rel = segments.slice(0, i + 1).join("\\");
