@@ -1092,6 +1092,8 @@ export default function Home() {
     if (!model) return;
     let active = true;
     void (async () => {
+      // 2026-12-22 새로고침이면 처음 상태로 다시 채우지 않고 새로고침 전 임시저장을 그대로 다시 연다(주소에 ?newPhotoModel이 남아 있어 매번 기본값으로 덮였다).
+      if (await restoreDraftOnReload(model)) return;
       // 2026-12-21 사진(용량 큼)을 읽는 동안 기본정보 칸이 비어 보이지 않게, 기본정보 채우기를 먼저 하고 사진은 마지막에 읽는다.
       const letters = model.match(/^([wmu])([a-z]+?)\d/);
       const gender = letters?.[1] === "m" ? "남성" : letters?.[1] === "u" ? "남녀공용" : "여성";
@@ -1188,6 +1190,8 @@ export default function Home() {
     if (!requestedModel) return;
     let active = true;
     void (async () => {
+      // 2026-12-22 새로고침이면 제품DB 값으로 다시 채우지 않고 새로고침 전 임시저장을 그대로 다시 연다.
+      if (await restoreDraftOnReload(requestedModel)) return;
       try {
         const exclusionsResponse = await fetch("/api/wms/reregistration-exclusions", { cache: "no-store" });
         if (!exclusionsResponse.ok) throw new Error("재등록 제외 목록을 확인하지 못했습니다.");
@@ -3297,6 +3301,31 @@ export default function Home() {
     if (expected && !sameModel) return false;
     loadDraft(record);
     setDraftStatus(`${record.model} 작업하던 내용을 그대로 다시 열었습니다.`);
+    return true;
+  };
+
+  /**
+   * 2026-12-22 주소에 ?newPhotoModel·reregisterModel·rocketModel이 남은 채 F5 새로고침하면, 처음 열 때처럼 기본값·제품DB값으로 다시 채워
+   * 임시저장한 입력(색상·사이즈·창고번호·상품명 수정 등)이 사라지고 곧이어 자동 임시저장이 그 빈 상태로 덮어썼다.
+   * 새로고침·뒤로가기일 때만, 같은 모델의 임시저장이 있으면 그것을 그대로 연다(등록 준비 버튼으로 새로 연 경우는 예전처럼 새로 채운다).
+   */
+  const restoreDraftOnReload = async (requestedModel: string) => {
+    try {
+      const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+      if (!nav || (nav.type !== "reload" && nav.type !== "back_forward")) return false;
+    } catch { return false; }
+    const wanted = requestedModel.trim().toLowerCase();
+    let record = await getProductDraft(requestedModel).catch(() => null);
+    if (!record) {
+      let last = "";
+      try { last = localStorage.getItem(LAST_OPEN_MODEL_KEY) || ""; } catch { /* 무시 */ }
+      const lastRecord = last ? await getProductDraft(last).catch(() => null) : null;
+      const d = lastRecord?.data as any;
+      if (lastRecord && [lastRecord.model, d?.product?.modelName, d?.reregisterModelName].some(value => String(value || "").trim().toLowerCase() === wanted)) record = lastRecord;
+    }
+    if (!record) return false;
+    loadDraft(record);
+    setDraftStatus(`${record.model} 새로고침 전에 작업하던 내용을 그대로 다시 열었습니다.`);
     return true;
   };
 
