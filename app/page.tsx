@@ -4892,13 +4892,13 @@ export default function Home() {
             <input inputMode="numeric" value={product.cost} onChange={e => { setCostExVatInput(""); update("cost", e.target.value); }} />
           </Field>
           <Field label="쿠팡 판매가">
-            <input inputMode="numeric" value={product.price} onChange={e => update("price", e.target.value)} />
+            <input className="redPriceInput" inputMode="numeric" value={product.price} onChange={e => update("price", e.target.value)} />
           </Field>
           <Field label="쿠팡 공급가 (판매가×0.58, 자동)">
             <div className="calcReadout">{couponSupply !== null ? `${couponSupply.toLocaleString("ko-KR")}원` : "-"}</div>
           </Field>
           <Field label="마진 (공급가−원가, 자동)">
-            <div className={`calcReadout${couponMargin !== null && couponMargin < 0 ? " negative" : ""}`}>
+            <div className="calcReadout marginReadout">
               {couponMargin !== null ? `${couponMargin.toLocaleString("ko-KR")}원${couponSupply ? ` (${((couponMargin / couponSupply) * 100).toFixed(1)}%)` : ""}` : "-"}
             </div>
           </Field>
