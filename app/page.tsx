@@ -1793,10 +1793,6 @@ export default function Home() {
     }
   };
 
-  const removePhoto = (id: string) => {
-    setPhotos(prev => prev.filter(p => p.id !== id));
-  };
-
   const setPhotoCrop = (id: string, crop: PhotoView) => {
     setPhotos(prev => prev.map(p => p.id === id ? { ...p, crop: isDefaultPhotoView(crop) ? undefined : crop } : p));
   };
@@ -4721,8 +4717,6 @@ export default function Home() {
             dragging={draggingPhotos}
             onFiles={files => { void addPhotoFiles(files); }}
             onCrop={crop => { if (photos[0]) setPhotoCrop(photos[0].id, crop); }}
-            onZoomView={() => { if (photos[0]) setLightbox(photos[0].dataUrl); }}
-            onRemove={() => { if (photos[0]) removePhoto(photos[0].id); }}
           />
         </div>
         <button className="aiButton" type="button" disabled={loading} onClick={analyzeImage}>
@@ -5833,9 +5827,9 @@ function formatBytes(bytes: number) {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(bytes / 1024))}KB`;
 }
 // 2026-12-18 1번 제품사진 카드: 사진이 없으면 클릭·끌어놓기·Ctrl+V 입력칸, 있으면 한 번 클릭한 뒤 휠로 확대·축소하고 끌어서 옮긴다(5번 칸과 같은 방식).
-function AnalysisPhotoCard({ photo, dragging, onFiles, onCrop, onZoomView, onRemove }: {
+function AnalysisPhotoCard({ photo, dragging, onFiles, onCrop }: {
   photo: ProductPhoto | null; dragging: boolean; onFiles: (files: FileList) => void;
-  onCrop: (crop: PhotoView) => void; onZoomView: () => void; onRemove: () => void;
+  onCrop: (crop: PhotoView) => void;
 }) {
   const [active, setActive] = useState(false);
   const [view, setView] = useState<PhotoView>(photo?.crop || { zoom: 1, x: 0, y: 0 });
@@ -5915,10 +5909,8 @@ function AnalysisPhotoCard({ photo, dragging, onFiles, onCrop, onZoomView, onRem
     );
   }
 
-  const zoomed = !isDefaultPhotoView(view);
   return (
     <div className={"photoCard primary" + (dragging ? " dragging" : "")}>
-      {fileInput}
       <span className="badgePrimary">AI분석</span>
       <div ref={frameRef} className={"analysisPhotoFrame" + (active ? " active" : "")}
         title={active ? "휠: 확대·축소 / 끌기: 위치 이동" : "클릭하면 휠로 확대·축소할 수 있습니다"}
@@ -5947,12 +5939,6 @@ function AnalysisPhotoCard({ photo, dragging, onFiles, onCrop, onZoomView, onRem
             setSize(dims);
           }} />
         {active && <span className="analysisPhotoHint">휠로 확대·축소</span>}
-      </div>
-      <div className="photoActions">
-        {zoomed && <button type="button" onClick={() => apply({ zoom: 1, x: 0, y: 0 })}>원래 크기</button>}
-        <button type="button" onClick={onZoomView}>확대</button>
-        <button type="button" onClick={() => fileRef.current?.click()}>사진 바꾸기</button>
-        <button type="button" onClick={onRemove}>삭제</button>
       </div>
     </div>
   );
