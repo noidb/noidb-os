@@ -4887,6 +4887,7 @@ export default function Home() {
             {uploadPool.map((item, index) => (
               <div className="uploadPoolItem" key={`${item.fileName}-${index}`} draggable
                 onDragStart={e => e.dataTransfer.setData("application/x-laura-pool-index", String(index))}>
+                <button type="button" className="poolRemoveButton" aria-label={`${item.fileName} 목록에서 삭제`} title="이 사진만 목록에서 삭제" onClick={event => { event.stopPropagation(); setUploadPool(prev => prev.filter((_, itemIndex) => itemIndex !== index)); }}>×</button>
                 <PoolThumb src={item.dataUrl} alt={item.fileName} onOpen={() => { setLightboxList(uploadPool.map(pool => pool.dataUrl)); setLightboxInfo(""); setLightbox(item.dataUrl); }} />
                 <span>{item.fileName}</span>
                 {/* 2026-11-17 분석용 사진은 제품사진선택에서 정하고, 안 쓸 사진은 칸에 넣지 않으므로 이 목록에는 사진·크기·파일명만 둔다. */}
