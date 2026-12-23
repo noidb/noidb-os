@@ -1708,11 +1708,13 @@ export default function Home() {
       // 상세페이지 전체를 한 번에 읽으면 작은 글씨가 잘못 읽힌다('길이'→'20]', '6cm'→'607').
       // 그래서 사이즈 줄만 잘라 크게 키워 다시 읽고, 단위가 제대로 붙은 결과를 고른다(필요할 때만).
       const results: DimensionParse[] = first.text ? [first] : [];
-      if (sizeLine && (!first.text || first.uncertain.length || first.score < 12 * first.text.split(",").length)) {
+      // 첫 OCR 결과가 단위까지 그럴듯해도 숫자는 틀릴 수 있다(예: 6cm→8cm).
+      // 사이즈 줄은 항상 여러 배율로 다시 읽어 서로 비교한다.
+      if (sizeLine) {
         // 숫자 칸('83cm', '6cm')은 한글 글자인식이 cm를 '07'·'00'으로 잘못 읽기 쉬워서, 숫자만 영어 글자인식으로 한 번 더 읽는다.
         const numberWorker = await getDimensionNumberWorker();
         await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, preserve_interword_spaces: "1" });
-        for (const scale of [3, 2, 4]) {
+        for (const scale of [3, 4, 2, 5]) {
           const lineHeight = sizeLine.bbox.y1 - sizeLine.bbox.y0;
           const crop = cropForOcr(image, { ...sizeLine.bbox, x1: image.naturalWidth }, scale, 12, Math.max(6, Math.round(lineHeight * 0.35)));
           if (!crop) break;
@@ -1732,7 +1734,6 @@ export default function Home() {
           const line = lineTexts[findSizeLineIndex(lineTexts)] || lineTexts.find(item => /\d/.test(item)) || "";
           const parsed = parseDimensionLine(line);
           if (parsed.text) results.push(parsed);
-          if (parsed.text && !parsed.uncertain.length && !/(^|, )\d/.test(parsed.text)) break;
         }
         await worker.setParameters({ preserve_interword_spaces: "0" });
       }

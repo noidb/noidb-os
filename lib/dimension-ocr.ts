@@ -184,7 +184,13 @@ export function extractDimensionFromOcrText(fullText: string): DimensionParse & 
 /** 여러 번 읽은 결과 중 가장 믿을 만한 것을 고른다(단위가 제대로 붙은 항목이 많은 쪽). */
 export function pickBestDimension<T extends DimensionParse>(results: T[]): T | undefined {
   // 단위(cm 등)가 하나도 제대로 안 읽힌 결과는 쓰지 않는다(예: 'FREE'를 '66'으로 잘못 읽음).
-  return results.filter(result => result.text && result.confirmed > 0).sort((a, b) => b.score - a.score)[0];
+  const usable = results.filter(result => result.text && result.confirmed > 0);
+  const frequency = new Map<string, number>();
+  usable.forEach(result => frequency.set(result.text, (frequency.get(result.text) || 0) + 1));
+  return usable.sort((a, b) => {
+    const repeat = (frequency.get(b.text) || 0) - (frequency.get(a.text) || 0);
+    return repeat || b.score - a.score;
+  })[0];
 }
 
 // ── 속도 개선(2026-12-14): 상세페이지 전체를 한 번에 읽지 않고 가로 구역으로 나눠, 정보표처럼 보이는 구역부터 읽다가 치수를 찾으면 멈춘다.
