@@ -4659,9 +4659,9 @@ export default function Home() {
         <CategoryManager config={productOptions.config} send={productOptions.send} setConfig={productOptions.setConfig}
           initialCategory={categoryManagerFor} onClose={() => setCategoryManagerFor(null)} />
       )}
-      {/* 3. 기본정보 */}
+      {/* 2. 기본정보 */}
       <section className="card full basicInfoCard" id="basic-info-section">
-        <h2>3. 기본정보 확인</h2>
+        <h2>2. 기본정보 확인</h2>
         <div className="formGrid">
           <Field label={<>거래처<ManageLink onClick={() => setManageList("suppliers")} /></>}>
             <OptionSelect label="거래처" value={product.supplier} items={availableSuppliers}
@@ -4823,10 +4823,10 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 4. 쿠팡 등록 이미지 */}
+      {/* 3. 등록 이미지 */}
       <section className="card full" id="coupang-images-section" style={{ scrollMarginTop: 16 }}>
         <div className="sectionTitleRow">
-          <h2>4. 쿠팡 등록 이미지</h2>
+          <h2>3. 등록 이미지</h2>
           <div className="sectionTitleActions">
             <button className="pillButtonBeige" type="button" disabled={Boolean(exportLoading)}
               onClick={() => { setExportArea("images"); void downloadProductImagesOnly(); }}>
