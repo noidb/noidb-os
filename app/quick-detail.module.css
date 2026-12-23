@@ -164,8 +164,11 @@
 /* 2026-12-22 사진 칸에서 바로 AI 편집: 1번 상세페이지는 5번으로 보내고, 2번 설정은 전체 폭을 써서 항상 펼친 짧은 가로 도구줄로 둔다. */
 .slotSettingsSteps{grid-template-columns:minmax(0,1fr)}
 .sourceOnlySteps{grid-template-columns:minmax(0,1fr)}
-.sourceOnlySteps>article{padding-bottom:16px}
-.sourceOnlySteps>article:first-child .quickUpload{min-height:72px}
+.detailSourcePanel{margin:0 0 14px!important;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important}
+.sourceOnlySteps>article{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:0!important;background:transparent!important;border:0!important}
+.sourceOnlySteps>article>.stepHead,.sourceOnlySteps .photoSourceButtons,.sourceOnlySteps [aria-hidden]{display:none}
+.sourceOnlySteps>article:first-child .quickUpload,.sourceOnlySteps>article>button{min-height:54px!important;margin:0!important;padding:8px!important}
+.sourceOnlySteps>article>p,.sourceOnlySteps>article>.secondaryButton{grid-column:1/-1}
 .slotSettings{display:grid;grid-template-columns:170px minmax(265px,.78fr) minmax(430px,1.22fr);grid-template-areas:"head styles colors" "controls controls controls";gap:10px 14px;align-items:center}
 .slotSettings .stepHead{grid-area:head;margin:0}
 .slotSettings .styleChoices{grid-area:styles;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}

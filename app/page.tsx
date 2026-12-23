@@ -5120,30 +5120,6 @@ export default function Home() {
             setPhotoMessage(`${items.length}장을 위쪽 사진 목록에 추가했습니다. 썸네일·추가이미지 칸으로 끌어 넣으세요.`);
           }}
         />
-        <div className="detailBrandImages">
-          <div className="detailBrandBlock">
-            <strong>상단 로고 이미지</strong>
-            <img loading="lazy" decoding="async" src={detailHeader?.dataUrl || DEFAULT_DETAIL_HEADER} alt="상단 로고 이미지" />
-            <label className="detailBrandUpload"
-              onDragOver={event => event.preventDefault()}
-              onDrop={event => { event.preventDefault(); void changeDetailBrandImage("header", event.dataTransfer.files?.[0]); }}>
-              이미지 변경하기
-              <input type="file" accept="image/jpeg,image/jpg,image/png" onChange={event => { void changeDetailBrandImage("header", event.target.files?.[0]); event.target.value = ""; }} />
-            </label>
-            {detailHeader && <button type="button" className="secondaryButton" onClick={() => { setDetailHeader(null); setDetailPreview(""); }}>NOID-B 기본 로고로 되돌리기</button>}
-          </div>
-          <div className="detailBrandBlock">
-            <strong>하단 로고·안내 이미지 (선택)</strong>
-            {detailFooter ? <img loading="lazy" decoding="async" src={detailFooter.dataUrl} alt="하단 이미지" /> : <span>올리지 않으면 흰 여백으로 끝납니다.</span>}
-            <label className="detailBrandUpload"
-              onDragOver={event => event.preventDefault()}
-              onDrop={event => { event.preventDefault(); void changeDetailBrandImage("footer", event.dataTransfer.files?.[0]); }}>
-              하단 이미지 올리기
-              <input type="file" accept="image/jpeg,image/jpg,image/png" onChange={event => { void changeDetailBrandImage("footer", event.target.files?.[0]); event.target.value = ""; }} />
-            </label>
-            {detailFooter && <button type="button" className="secondaryButton" onClick={() => { setDetailFooter(null); setDetailPreview(""); }}>하단 이미지 빼기</button>}
-          </div>
-        </div>
         <div className="detailListHeader">
           <strong>상세페이지에 들어갈 사진 <span>{detailImages.length}장 · 4번 칸의 사진이 자동으로 들어옵니다</span></strong>
           <button type="button" className="softSageButton" onClick={() => {
@@ -5235,6 +5211,33 @@ export default function Home() {
             </div>
           </div>
         )}
+        <details className="detailBrandDetails">
+          <summary>상단·하단 로고 이미지 설정</summary>
+          <div className="detailBrandImages">
+            <div className="detailBrandBlock">
+              <strong>상단 로고 이미지</strong>
+              <img loading="lazy" decoding="async" src={detailHeader?.dataUrl || DEFAULT_DETAIL_HEADER} alt="상단 로고 이미지" />
+              <label className="detailBrandUpload"
+                onDragOver={event => event.preventDefault()}
+                onDrop={event => { event.preventDefault(); void changeDetailBrandImage("header", event.dataTransfer.files?.[0]); }}>
+                이미지 변경하기
+                <input type="file" accept="image/jpeg,image/jpg,image/png" onChange={event => { void changeDetailBrandImage("header", event.target.files?.[0]); event.target.value = ""; }} />
+              </label>
+              {detailHeader && <button type="button" className="secondaryButton" onClick={() => { setDetailHeader(null); setDetailPreview(""); }}>NOID-B 기본 로고로 되돌리기</button>}
+            </div>
+            <div className="detailBrandBlock">
+              <strong>하단 로고·안내 이미지 (선택)</strong>
+              {detailFooter ? <img loading="lazy" decoding="async" src={detailFooter.dataUrl} alt="하단 이미지" /> : <span>올리지 않으면 흰 여백으로 끝납니다.</span>}
+              <label className="detailBrandUpload"
+                onDragOver={event => event.preventDefault()}
+                onDrop={event => { event.preventDefault(); void changeDetailBrandImage("footer", event.dataTransfer.files?.[0]); }}>
+                하단 이미지 올리기
+                <input type="file" accept="image/jpeg,image/jpg,image/png" onChange={event => { void changeDetailBrandImage("footer", event.target.files?.[0]); event.target.value = ""; }} />
+              </label>
+              {detailFooter && <button type="button" className="secondaryButton" onClick={() => { setDetailFooter(null); setDetailPreview(""); }}>하단 이미지 빼기</button>}
+            </div>
+          </div>
+        </details>
       </section>
 
       {/* 6. 마지막 단계 */}

@@ -1640,7 +1640,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     </>
   );
 
-  return <div ref={panelRef} className={styles.quickPanel} style={{ maxWidth: "none", margin: "14px 0 18px", scrollMarginTop: 12 }}>
+  return <div ref={panelRef} className={`${styles.quickPanel} ${sourceOnly ? styles.detailSourcePanel : ""}`} style={{ maxWidth: "none", margin: "14px 0 18px", scrollMarginTop: 12 }}>
     {!slotMode && !sourceOnly && <div className={styles.quickIntro}>
       <div><h3 style={{ fontSize: 17, margin: 0 }}>AI 사진편집</h3></div>
     </div>}
