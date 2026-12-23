@@ -1021,7 +1021,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       onComplete({ dataUrl: usable, sections: [], logoApplied: false });
       setLastCut(cut);
       setCut(null);
-      setMessage("자른 상세페이지를 로고 없이 그대로 5번 상세페이지 칸에 넣었습니다. 로고가 필요하면 5번의 \"상단 로고 붙이기\"를 누르세요.");
+      setMessage("자른 상세페이지를 로고 없이 그대로 4번 상세페이지 칸에 넣었습니다. 로고가 필요하면 4번의 \"상단 로고 붙이기\"를 누르세요.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "상세페이지를 자르지 못했습니다.");
     } finally {
@@ -1062,7 +1062,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       setAddedVersion(value => value + 1);
       setLastCut(cut);
       setCut(null);
-      setMessage(`5번 상세페이지 칸에 넣고, 사진 ${items.length}장을 위쪽 등록이미지 목록에 올렸습니다. 위 목록에서 썸네일·추가이미지 칸으로 끌어 넣으세요.`);
+      setMessage(`4번 상세페이지 칸에 넣고, 사진 ${items.length}장을 위쪽 등록이미지 목록에 올렸습니다. 위 목록에서 썸네일·추가이미지 칸으로 끌어 넣으세요.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "상세페이지를 넣고 나누지 못했습니다.");
     } finally {
@@ -1815,8 +1815,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           <button type="button" className={cut.mode === "erase" ? "green" : "secondaryButton"} onClick={() => { setEraseBox(null); setCut(c => c && { ...c, mode: "erase", holeStart: null }); }} style={{ padding: "9px 12px" }} title="사진 속 작은 부분(예: 사진 사이의 + 기호)만 네모로 드래그해 주변 배경색으로 지웁니다.">부분 지우기</button>
           <button type="button" className={cut.mode === "hole" ? "green" : "secondaryButton"} onClick={() => setCut(c => c && { ...c, mode: "hole", holeStart: null })} style={{ padding: "9px 12px" }} title="지울 문구의 바로 위와 바로 아래를 클릭하면 그 사이가 빠지고, 사이트 기본 간격만 남습니다.">가운데 자르기</button>
           <button type="button" className="secondaryButton" disabled={busy} onClick={() => void confirmCutForSplit()} title="사진별로 나눠서 등록이미지에 추가하거나 AI로 새로 만들 때 씁니다.">사진분할</button>
-          <button type="button" className="purpleButton" disabled={busy} onClick={() => void useCroppedAsDetailPage()} title="자른 상세페이지를 로고 없이 그대로 5번 상세페이지 칸에 넣습니다.">상세페이지 사용</button>
-          <button type="button" className="lightGrayButton" disabled={busy} onClick={() => void useCroppedAsDetailPageAndSplit()} title="5번 상세페이지 칸에 넣고, 같은 사진을 사진별로 나눠 위쪽 등록이미지 목록에도 한 번에 올립니다.">{busy ? "처리 중…" : "상세페이지 사용 + 사진분할"}</button>
+          <button type="button" className="purpleButton" disabled={busy} onClick={() => void useCroppedAsDetailPage()} title="자른 상세페이지를 로고 없이 그대로 4번 상세페이지 칸에 넣습니다.">상세페이지 사용</button>
+          <button type="button" className="lightGrayButton" disabled={busy} onClick={() => void useCroppedAsDetailPageAndSplit()} title="4번 상세페이지 칸에 넣고, 같은 사진을 사진별로 나눠 위쪽 등록이미지 목록에도 한 번에 올립니다.">{busy ? "처리 중…" : "상세페이지 사용 + 사진분할"}</button>
           <button type="button" className="secondaryButton" disabled={!cut.history.length && cut.holeStart === null} onClick={() => setCut(c => c && (c.holeStart !== null ? { ...c, holeStart: null } : c.history.length ? { ...c, ...c.history[c.history.length - 1], holeStart: null, history: c.history.slice(0, -1) } : c))}>되돌리기</button>
           <button type="button" className="secondaryButton" disabled={cut.top === 0 && cut.bottom === 1 && !cut.holes.length && cut.dataUrl === cut.origUrl} onClick={() => setCut(c => c && { ...c, dataUrl: c.origUrl, top: 0, bottom: 1, holes: [], holeStart: null, history: [...c.history, { top: c.top, bottom: c.bottom, holes: c.holes, dataUrl: c.dataUrl }] })}>초기화</button>
         </div>

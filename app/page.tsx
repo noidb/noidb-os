@@ -796,6 +796,8 @@ export default function Home() {
   const [aiSectionCount, setAiSectionCount] = useState(0);
   const [aiEditorHost, setAiEditorHost] = useState<HTMLElement | null>(null);
   useEffect(() => { setAiEditorHost(document.getElementById("ai-editor-host")); }, []);
+  const [quoteQueueHost, setQuoteQueueHost] = useState<HTMLElement | null>(null);
+  useEffect(() => { setQuoteQueueHost(document.getElementById("quote-queue-host")); }, []);
   const [dragDetailIndex, setDragDetailIndex] = useState<number | null>(null);
 
   const [uploadPool, setUploadPool] = useState<SlotImage[]>([]);
@@ -5095,10 +5097,10 @@ export default function Home() {
 
       </section>
 
-      {/* 5. 상세페이지 */}
+      {/* 4. 상세페이지 */}
       <section className="card full">
         <div className="sectionTitleRow">
-          <h2>5. 상세페이지</h2>
+          <h2>4. 상세페이지</h2>
         </div>
         <QuickDetailRemake
           sourceOnly
@@ -5242,9 +5244,9 @@ export default function Home() {
         </details>
       </section>
 
-      {/* 6. 마지막 단계 */}
+      {/* 5. 등록파일 생성 */}
       <section className="card full dbSetupCard">
-        <h2>6. 상품DB · 등록파일 일괄 생성</h2>
+        <h2>5. 등록파일 생성</h2>
         <div className="exportActions">
           {dbSupported && <button className="folderPickButton" type="button" onClick={pickFolder}>폴더 선택</button>}
           {dbSupported && <button className="folderPickButton" type="button" onClick={() => void (batchMode === "edit" ? openEditFolder(model, setBatchStatus) : batchMode === "domeggook" ? openDomeggookFolder(setBatchStatus) : openModelFolder(setDbStatus))}>폴더 바로가기</button>}
@@ -5374,11 +5376,12 @@ export default function Home() {
             {folderPathMessage && <span className="registrationPathMessage">{folderPathMessage}</span>}
           </div>
         )}
+        <div id="quote-queue-host" />
       </section>
 
-      {/* 7. 기타 파일 생성 */}
+      {/* 6. 기타파일 생성 */}
       <section className="card full dbSetupCard">
-        <h2>7. 기타 파일 생성</h2>
+        <h2>6. 기타파일 생성</h2>
         <div className="labelQuickPanel">
           <strong>라벨 정보</strong>
           <p>현재 상품 정보를 기본값으로 사용합니다. 바꿔야 하는 항목만 수정하세요.</p>
@@ -5466,7 +5469,7 @@ export default function Home() {
             </div>
           </div>
         </div>
-        <div className="quoteQueuePanel">
+        {quoteQueueHost && createPortal(<div className="quoteQueuePanel">
           <div className="quoteQueueHeader">
             <div><h3>카테고리별 묶음 견적서</h3><p>등록할 때 자동 누적되며 같은 성별·카테고리끼리 최대 1,000 SKU행으로 나뉩니다.</p></div>
             <div style={{ display: "flex", gap: "8px", flexShrink: 0 }}>
@@ -5544,7 +5547,7 @@ export default function Home() {
               </div>
             ))}
           </div>
-        </div>
+        </div>, quoteQueueHost)}
       </section>
 
       {/* 2026-10-21: '9. 등록 진행상황(WIMS 상품등록상태)'은 입고센터 '최신정보 업데이트' 5번으로 옮겨 여기서는 뺐다. */}
