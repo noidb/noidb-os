@@ -673,6 +673,13 @@ button:focus-visible{outline:3px solid rgba(83,109,120,.24);outline-offset:2px}
 /* 2026-10-23 치수 자동입력 버튼: 자동 상품명 사용 버튼과 같은 모양, 연핑크, 글자 길이에 맞춤 */
 .dimensionAutoButton{background:#f2dfd8;border-color:#dfbdb2;color:#7f4032}
 .dimensionAutoButton:hover:not(:disabled){background:#ecd2c9}
+/* 등록 방식 선택 버튼은 기능 구분용 색만 다르고, 크기·글꼴·여백·모서리는 똑같이 유지한다. */
+.registrationActionButton{width:100%;min-height:38px;margin-top:7px;padding:7px 11px;border:1px solid #b9cbbc;border-radius:8px;font:inherit;font-size:13px;font-weight:800;line-height:1.25;cursor:pointer;box-sizing:border-box}
+.registrationActionButton:disabled{opacity:.6;cursor:default}
+.registrationActionButton.dimensionAutoButton{background:#f2dfd8;border-color:#dfbdb2;color:#7f4032}
+.registrationActionButton.dimensionAutoButton:hover:not(:disabled){background:#ecd2c9}
+.registrationNewProductButton{background:#e5dace;border-color:#cfc0b0;color:#302d29}
+.registrationNewProductButton:hover:not(:disabled){background:#dcd0c2}
 /* 검색태그: 한 행 전체를 쓰고 길면 줄바꿈해서 전부 보이게 */
 .formGrid .fullRowField{grid-column:1/-1}
 .field textarea.searchTagsArea{width:100%;padding:12px;border:1px solid #d1d5db;border-radius:10px;background:#fff;resize:none;overflow:hidden;line-height:1.5;min-height:46px;font:inherit;font-size:15px}

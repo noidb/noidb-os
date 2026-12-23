@@ -4699,7 +4699,7 @@ export default function Home() {
           <Field label={<>치수<span className="requiredMark">(필수입력)</span></>}>
             <input value={product.dimension} onChange={e => { const typed = keepCaretLowercaseUnits(e.target); update("dimension", typed.startsWith("\"") || typed.startsWith("“") ? stripWrappingQuotes(typed) : typed); }}
               placeholder="예: 폭 8mm, 길이 42cm" />
-            <button type="button" className="existingDetailUseButton compactFieldButton dimensionAutoButton" disabled={dimensionOcrBusy || (!detailPreview && !preparedDetail)}
+            <button type="button" className="registrationActionButton dimensionAutoButton" disabled={dimensionOcrBusy || (!detailPreview && !preparedDetail)}
               onClick={() => void fillDimensionFromExistingDetail()}
               onPointerEnter={prewarmDimensionOcr} onFocus={prewarmDimensionOcr}
               title="기존 상세페이지의 ‘사이즈’ 항목을 읽어 치수 칸에 넣습니다.">
@@ -4711,7 +4711,7 @@ export default function Home() {
           <Field label="모델번호 숫자">
             <input value={product.modelNo} readOnly={modelLocked} onChange={e => update("modelNo", e.target.value)} />
             {modelLocked && (
-              <button type="button" className="softBeigeButton" style={{ marginTop: 6 }}
+              <button type="button" className="registrationActionButton registrationNewProductButton"
                 onClick={() => {
                   if (!window.confirm(`지금 모델 ${reregisterModelName}의 기존 상품을 덮어쓰지 않고, 모델번호를 바꿔 새 상품으로 등록합니다. 계속할까요?`)) return;
                   setReregisterModelName("");
