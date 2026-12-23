@@ -4596,7 +4596,7 @@ export default function Home() {
       )}
       {draftStatus && <p className="detailMessage draftStatus">{draftStatus}</p>}
 
-      {/* 1. 제품사진 */}
+      {/* 1. AI 상품분석 */}
       <section
         className="card full"
         ref={photoAreaRef}
@@ -4611,7 +4611,7 @@ export default function Home() {
           void dropPhotoData(e.dataTransfer);
         }}
       >
-        <h2>1. 제품사진</h2>
+        <h2>1. AI 상품분석</h2>
         <p className="note">
           이곳에는 상품 확인과 이미지 검색에 사용할 사진을 넣어주세요.
           실제 쿠팡에 사용할 이미지는 아래 이미지 등록칸에 직접 넣습니다.
