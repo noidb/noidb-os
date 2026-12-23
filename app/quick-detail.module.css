@@ -165,9 +165,9 @@
 .slotSettingsSteps{grid-template-columns:minmax(0,1fr)}
 .sourceOnlySteps{grid-template-columns:minmax(0,1fr)}
 .detailSourcePanel{margin:0 0 14px!important;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important}
-.sourceOnlySteps>article{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:0!important;background:transparent!important;border:0!important}
+.sourceOnlySteps>article{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:0!important;background:transparent!important;border:0!important;align-items:stretch}
 .sourceOnlySteps>article>.stepHead,.sourceOnlySteps .photoSourceButtons,.sourceOnlySteps [aria-hidden]{display:none}
-.sourceOnlySteps>article:first-child .quickUpload,.sourceOnlySteps>article>button{min-height:54px!important;margin:0!important;padding:8px!important}
+.sourceOnlySteps>article:first-child .quickUpload,.sourceOnlySteps>article>button{grid-column:auto!important;width:auto!important;min-width:0;min-height:54px!important;margin:0!important;padding:8px!important;box-sizing:border-box}
 .sourceOnlySteps>article>p,.sourceOnlySteps>article>.secondaryButton{grid-column:1/-1}
 .slotSettings{display:grid;grid-template-columns:170px minmax(265px,.78fr) minmax(430px,1.22fr);grid-template-areas:"head styles colors" "controls controls controls";gap:10px 14px;align-items:center}
 .slotSettings .stepHead{grid-area:head;margin:0}
