@@ -792,6 +792,7 @@ export default function Home() {
   };
   // 2026-11-17 칸마다 [AI 편집] / 체크한 칸 한꺼번에 AI 편집. 결과는 같은 칸으로 돌아온다.
   const [aiCheckedSlots, setAiCheckedSlots] = useState<string[]>([]);
+  const [aiWorkingSlots, setAiWorkingSlots] = useState<string[]>([]);
   const [aiRequest, setAiRequest] = useState<{ token: number; append?: boolean; images: Array<{ dataUrl: string; name: string; slotKey: string }> } | null>(null);
   const [aiSectionCount, setAiSectionCount] = useState(0);
   const [aiEditorHost, setAiEditorHost] = useState<HTMLElement | null>(null);
@@ -2604,6 +2605,7 @@ export default function Home() {
     }
     if (!images.length) return;
     setAiPanel(true);
+    setAiWorkingSlots(images.map(image => image.slotKey));
     setAiRequest(prev => ({ token: (prev?.token || 0) + 1, append, images }));
     setAiCheckedSlots([]);
     // 사진 칸 위의 고정 설정 영역은 그대로 두고, 선택한 칸만 바로 편집한다.
@@ -2615,7 +2617,7 @@ export default function Home() {
   ].filter(key => getSlotValue(key)?.dataUrl);
   const toggleAiChecked = (key: string) => setAiCheckedSlots(prev => prev.includes(key) ? prev.filter(item => item !== key) : [...prev, key]);
   const aiSlotProps = (key: string) => ({
-    aiEdit: { checked: aiCheckedSlots.includes(key), showCheck: false, onToggle: () => toggleAiChecked(key), onEdit: () => requestAiEdit([key]) },
+    aiEdit: { checked: aiCheckedSlots.includes(key), working: aiWorkingSlots.includes(key), onToggle: () => toggleAiChecked(key), onEdit: () => requestAiEdit([key]) },
     domeThumb: { selected: domeThumbKey === key, onToggle: () => setDomeThumbKey(prev => prev === key ? null : key) },
   });
 
@@ -4913,6 +4915,9 @@ export default function Home() {
 
         {/* 사진 카드의 AI 편집은 아래 목록으로 복제하지 않고, 이 목록 바로 위의 설정으로 실행한다. */}
         <div id="ai-editor-host" />
+        {aiCheckedSlots.length > 0 && <button type="button" className="softSageButton" style={{ marginBottom: 10 }} onClick={() => void requestAiEdit(aiCheckedSlots)}>
+          선택한 {aiCheckedSlots.length}장 AI 편집
+        </button>}
 
         <div className="imageSlotGrid" key={draftRestoreRevision}>
           <ImageSlot
@@ -5091,6 +5096,7 @@ export default function Home() {
               setPhotoMessage(toSlots.length
                 ? `AI 편집 사진 ${toSlots.length}장을 해당 칸에 넣었습니다. 원래 사진은 위쪽 사진 목록으로 되돌렸습니다.${toPool.length ? ` 나머지 ${toPool.length}장은 목록 맨 앞에 추가했습니다.` : ""}`
                 : `${items.length}장을 위쪽 사진 목록 맨 앞에 추가했습니다. 썸네일·추가이미지 칸으로 끌어 넣으세요.`);
+              setAiWorkingSlots([]);
             }}
           />
         </div>, aiEditorHost)}
@@ -6295,7 +6301,7 @@ function ImageSlot({
   /** 이 칸의 사진을 다음 빈 칸에 복사한다(복사 버튼). */
   onCopy?: () => void;
   /** 2026-11-17 AI 선택 체크와 [AI 편집] 버튼. 편집 결과는 이 칸으로 돌아온다. */
-  aiEdit?: { checked: boolean; showCheck?: boolean; onToggle: () => void; onEdit: () => void };
+  aiEdit?: { checked: boolean; showCheck?: boolean; working?: boolean; onToggle: () => void; onEdit: () => void };
   coverSquare?: boolean;
   /** false면 빈 칸을 눌러도 파일 선택 창(탐색기)을 열지 않는다. 붙여넣기 전용 칸에서 칸을 눌러 붙여넣기를 준비할 때 창이 뜨지 않게 한다. */
   pickOnClick?: boolean;
@@ -6434,7 +6440,7 @@ function ImageSlot({
       />
       <div className="slotActions">
         {value && aiEdit && aiEdit.showCheck !== false && <label className="slotAiCheck" title="체크한 칸을 한꺼번에 AI 편집합니다."><input type="checkbox" checked={aiEdit.checked} onChange={aiEdit.onToggle} /> AI 선택</label>}
-        {value && aiEdit && <button type="button" className="softSageButton" onClick={aiEdit.onEdit} title="사진 칸 위의 분위기·컬러·의상 설정으로 이 사진만 바로 AI 편집합니다.">AI 편집</button>}
+        {value && aiEdit && <button type="button" className="softSageButton" disabled={aiEdit.working} onClick={aiEdit.onEdit} title="사진 칸 위의 분위기·컬러·의상 설정으로 이 사진만 바로 AI 편집합니다.">{aiEdit.working ? "AI 편집 중…" : "AI 편집"}</button>}
         {value && <button type="button" className={value.locked ? "secondaryButton" : "green"} onClick={() => onChange({ ...value, locked: !value.locked })}>{value.locked ? "수정" : "저장"}</button>}
         {value && domeThumb && <button type="button" className={(domeThumb.selected ? "softSageButton" : "softBeigeButton") + " slotDomeThumb"} onClick={domeThumb.onToggle} title="도매꾹 썸네일로 쓸 사진을 한 장 지정합니다. 다시 누르면 해제됩니다. 도매꾹용 저장 때 모델명_썸네일.jpg로 저장됩니다.">{domeThumb.selected ? "✓ 도매꾹썸네일" : "도매꾹썸네일"}</button>}
         {value && onCopy && <button type="button" onClick={onCopy} title="같은 사진을 다음 빈 칸에 복사합니다. 복사본은 확대·위치를 따로 조절할 수 있습니다. (칸 위에서 Ctrl+C → 다른 칸 위에서 Ctrl+V도 됩니다)">복사</button>}
