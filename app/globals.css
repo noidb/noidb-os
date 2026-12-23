@@ -439,6 +439,8 @@ button:focus-visible{outline:3px solid rgba(83,109,120,.24);outline-offset:2px}
 .detailItemButtons .removeButton,.slotActions .removeButton,.sourcingImageCard button,.uploadPoolItem button,.draftItem .removeButton,.quoteGroupActions .dangerTextButton{
   background:var(--brand-clay-soft)!important;color:#7f4032!important;border-color:#dfbdb2!important
 }
+/* 사진 목록 삭제: 작고 옅은 회색 원 안에 X를 정확히 중앙 배치한다. */
+.uploadPoolSticky .uploadPoolItem .poolRemoveButton{display:grid!important;place-items:center!important;top:5px!important;right:5px!important;width:18px!important;height:18px!important;min-height:18px!important;padding:0!important;border:0!important;border-radius:50%!important;background:#f0f0f0!important;color:#8b8b8b!important;font-size:13px!important;line-height:18px!important;font-weight:500!important;box-shadow:none!important}.uploadPoolSticky .uploadPoolItem .poolRemoveButton:hover{background:#e2e2e2!important;color:#606060!important}
 
 /* Status and selected states */
 .good,.saved,.message,.detailMessage,.modelAvailable,.slotFilename{color:#47695a}

@@ -4897,6 +4897,7 @@ export default function Home() {
         )}
 
         {slotCopyMessage && <p className="note">{slotCopyMessage}</p>}
+        <div id="ai-editor-host" />
         </div>
 
         {variantOptions.error && <p className="error">{variantOptions.error} 색상에는 블랙,화이트처럼 색상만, 사이즈에는 S,M처럼 사이즈만 입력해주세요.</p>}
@@ -4909,8 +4910,6 @@ export default function Home() {
           </div>)}</div>
         </div>}
 
-        {/* 사진 카드의 AI 편집은 아래 목록으로 복제하지 않고, 이 목록 바로 위의 설정으로 실행한다. */}
-        <div id="ai-editor-host" />
         {aiCheckedSlots.length > 0 && <button type="button" className="softSageButton" style={{ marginBottom: 10 }} onClick={() => void requestAiEdit(aiCheckedSlots)}>
           선택한 {aiCheckedSlots.length}장 AI 편집
         </button>}
