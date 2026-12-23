@@ -652,7 +652,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   // 2026-12-16 제품컷 '기준': 완성된 다른 제품컷의 배경·소품·조명·톤을 따라 하게 한다(착용컷 기준 얼굴과 별개, 임시저장에는 저장 안 함).
   const [productAnchorId, setProductAnchorId] = useState("");
   // 2026-12-16 제품컷 기준이 같은 상품일 때 상품 색·밝기도 기준에 맞춘다(기본 꺼짐, 임시저장 안 함).
-  const [matchProductColor, setMatchProductColor] = useState(true);
+  const [matchProductColor, setMatchProductColor] = useState(false);
   // 2026-12-16 아직 제품컷/착용컷을 구분하기 전인 사진을 '기준'으로 정한 경우: AI 편집을 시작할 때 구분 결과에 따라 착용컷 기준·제품컷 기준으로 나뉜다.
   const [unsortedAnchorId, setUnsortedAnchorId] = useState("");
   const [pickedPool, setPickedPool] = useState<string[]>([]);
@@ -1218,7 +1218,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     return promise;
   }
 
-  async function editSection(section: QuickDetailSection, lookAnchor?: QuickDetailSection, signal?: AbortSignal, styleAnchor?: QuickDetailSection) {
+  async function editSection(section: QuickDetailSection, lookAnchor?: QuickDetailSection, signal?: AbortSignal, styleAnchor?: QuickDetailSection): Promise<QuickDetailSection | null> {
     const isWear = section.kind === "wear";
     if (isWear && !wearLookRef.current) wearLookRef.current = makeWearLook(style);
     // 서버가 한 번에 받는 용량(약 4.5MB)을 넘지 않도록 보내기 전에 사진을 줄인다.
@@ -1242,7 +1242,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     });
     // 서버가 JSON이 아닌 글자(용량 초과·시간 초과 등)를 돌려줘도 알아보기 쉬운 안내가 나오게 한다.
     const raw = await response.text();
-    let data: { imageDataUrl?: string; error?: string; warnings?: string[]; costKrw?: number; editCount?: number } = {};
+    let data: { imageDataUrl?: string; error?: string; warnings?: string[]; approved?: boolean; costKrw?: number; editCount?: number } = {};
     try { data = JSON.parse(raw) as typeof data; } catch { /* JSON이 아닌 응답 */ }
     if (!response.ok || !data.imageDataUrl) {
       if (data.error) throw new Error(data.error);
@@ -1252,6 +1252,10 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     }
     if (typeof data.costKrw === "number") { editCostRef.current.krw += data.costKrw; editCostRef.current.edits += data.editCount || 1; editCostRef.current.photos += 1; }
     if (data.warnings?.length) editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: ${data.warnings.join(", ")}`);
+    if (data.approved === false) {
+      editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: 제품 또는 배경 기준 검수를 통과하지 않아 AI 완료 사진으로 넣지 않았습니다.`);
+      return null;
+    }
     // '밝은 주얼리 화이트'일 때만 결과 사진을 살짝 밝게·색 쏠림 없이 보정한다(고급 아이보리·모던 그레이는 그대로).
     return { ...section, dataUrl: style === "clean" ? await brightenWhiteBalance(data.imageDataUrl) : data.imageDataUrl };
   }
@@ -1329,7 +1333,12 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           const chosenStyle = effStyleId && effStyleId !== section.id ? (byId.get(effStyleId) ?? workingSections.find(item => item.id === effStyleId)) : undefined;
           const styleAnchor = section.kind !== "wear" && chosenStyle && chosenStyle.kind !== "wear" ? chosenStyle : undefined;
           setWorkingId(section.id);
-          edited = await editSection(section, lookAnchor, controller.signal, styleAnchor);
+          const generated = await editSection(section, lookAnchor, controller.signal, styleAnchor);
+          if (!generated) {
+            runIndex += 1;
+            continue;
+          }
+          edited = generated;
           if (stopRef.current) { byId.set(section.id, edited); setEditedSections(Array.from(byId.values())); throw new Error("STOPPED"); }
           byId.set(section.id, edited);
           setEditedSections(Array.from(byId.values()));
