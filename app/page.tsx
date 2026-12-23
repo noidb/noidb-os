@@ -4908,7 +4908,7 @@ export default function Home() {
         </div>}
 
         {/* 사진 카드의 AI 편집은 아래 목록으로 복제하지 않고, 이 목록 바로 위의 고정 설정으로 실행한다. */}
-        <div id="ai-editor-host" style={{ position: "sticky", top: 8, zIndex: 4 }} />
+        <div id="ai-editor-host" />
         <div className="imageSlotGrid" key={draftRestoreRevision}>
           <ImageSlot
             slotKey="mainWear"
