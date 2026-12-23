@@ -781,7 +781,8 @@ export default function Home() {
   const [incomingDetailToken, setIncomingDetailToken] = useState(0);
   const [preparedDetail, setPreparedDetail] = useState<PreparedDetail | null>(null);
   // 2026-11-17 5번 안의 AI 사진편집 칸 열림 상태. 마지막 상태를 기억해 다시 열 때 바로 같은 모양으로 보인다.
-  const [aiPanelOpen, setAiPanelOpen] = useState(false);
+  // 사진 카드 바로 위의 1·2번 설정은 항상 보이게 한다. 사진은 여기로 복제하지 않는다.
+  const [aiPanelOpen, setAiPanelOpen] = useState(true);
   useEffect(() => {
     try { if (window.localStorage.getItem("noidb-ai-panel-open") === "1") setAiPanelOpen(true); } catch { /* 저장 공간 없음 */ }
   }, []);
@@ -793,6 +794,8 @@ export default function Home() {
   const [aiCheckedSlots, setAiCheckedSlots] = useState<string[]>([]);
   const [aiRequest, setAiRequest] = useState<{ token: number; append?: boolean; images: Array<{ dataUrl: string; name: string; slotKey: string }> } | null>(null);
   const [aiSectionCount, setAiSectionCount] = useState(0);
+  const [aiEditorHost, setAiEditorHost] = useState<HTMLElement | null>(null);
+  useEffect(() => { setAiEditorHost(document.getElementById("ai-editor-host")); }, []);
   const [dragDetailIndex, setDragDetailIndex] = useState<number | null>(null);
 
   const [uploadPool, setUploadPool] = useState<SlotImage[]>([]);
@@ -2600,12 +2603,8 @@ export default function Home() {
     setAiPanel(true);
     setAiRequest(prev => ({ token: (prev?.token || 0) + 1, append, images }));
     setAiCheckedSlots([]);
-    // 2026-12-22 칸의 'AI 편집'·'체크한 칸 AI 편집'을 누르면 아래 AI 사진편집 화면으로 부드럽게 내려간다(접혀 있으면 위에서 펼친다).
-    window.setTimeout(() => {
-      const target = document.getElementById("aiEditAnchor");
-      if (target) { target.style.scrollMarginTop = "12px"; target.scrollIntoView({ behavior: "smooth", block: "start" }); }
-    }, 250);
-    // 2026-11-18 사진만 담고 AI 편집은 시작하지 않으므로 화면은 그대로 둔다(아래 2번에서 분위기·컬러를 고른 뒤 3번 버튼을 눌러야 시작).
+    // 사진 칸 위의 고정 설정 영역은 그대로 두고, 선택한 칸만 바로 편집한다.
+    // 카드의 AI 편집은 위 고정 1·2번 설정으로 바로 실행된다.
   };
   /** 2026-12-16 사진이 들어 있는 모든 칸(메인착용컷·전체옵션·옵션별·디테일·착용컷·추가칸) 키. 빈 칸은 제외. */
   const allFilledAiSlotKeys = (): string[] => [
@@ -2613,7 +2612,7 @@ export default function Home() {
   ].filter(key => getSlotValue(key)?.dataUrl);
   const toggleAiChecked = (key: string) => setAiCheckedSlots(prev => prev.includes(key) ? prev.filter(item => item !== key) : [...prev, key]);
   const aiSlotProps = (key: string) => ({
-    aiEdit: { checked: aiCheckedSlots.includes(key), onToggle: () => toggleAiChecked(key), onEdit: () => requestAiEdit([key]) },
+    aiEdit: { checked: aiCheckedSlots.includes(key), showCheck: false, onToggle: () => toggleAiChecked(key), onEdit: () => requestAiEdit([key]) },
     domeThumb: { selected: domeThumbKey === key, onToggle: () => setDomeThumbKey(prev => prev === key ? null : key) },
   });
 
@@ -4907,6 +4906,8 @@ export default function Home() {
           </div>)}</div>
         </div>}
 
+        {/* 사진 카드의 AI 편집은 아래 목록으로 복제하지 않고, 이 목록 바로 위의 고정 설정으로 실행한다. */}
+        <div id="ai-editor-host" style={{ position: "sticky", top: 8, zIndex: 4 }} />
         <div className="imageSlotGrid" key={draftRestoreRevision}>
           <ImageSlot
             slotKey="mainWear"
@@ -5044,24 +5045,7 @@ export default function Home() {
             />
           ))}
         </div>
-        {/* 2026-11-17 AI 사진편집 패널을 칸 카드 바로 아래로 옮김: 칸에서 'AI 편집'을 누르고 위로 올라가지 않고 진행 상황·중단하기를 볼 수 있다. 접기/펼치기 버튼은 위에 그대로 있다. */}
-        {/* 2026-11-30 사진 목록 위 버튼 줄(AI 사진편집 접기·기존상세페이지 사용·빈 칸 자동 채우기)을 없애고, 열기/접기 버튼만 패널 바로 위로 옮김. 기존상세페이지 사용은 패널 1번 칸 안으로 옮김. */}
-        <div id="aiEditAnchor" className="aiEditHeader">
-          <button type="button" className="aiEditToggle" aria-expanded={aiPanelOpen} onClick={() => setAiPanel(!aiPanelOpen)}>
-            {aiPanelOpen ? "▼ AI 사진편집 접기" : "▶ AI 사진편집 열기"}
-          </button>
-          {/* 2026-12-02 '체크한 칸 AI 편집'을 사진 칸 위 버튼줄에서 접기 버튼 바로 옆으로 옮김(연세이지, 한 줄 유지). */}
-          <button type="button" className="softSageButton aiEditCheckedButton" disabled={!aiCheckedSlots.filter(key => getSlotValue(key)).length}
-            title="각 칸의 'AI 선택'에 체크한 사진을 아래 AI 사진편집에 담습니다. 분위기·컬러를 고르고 3번 버튼을 눌러야 편집이 시작됩니다(사진 1장마다 AI 사용량)."
-            onClick={() => requestAiEdit(aiCheckedSlots, aiSectionCount > 0)}>{aiSectionCount > 0 ? "현재 AI 편집 목록에 추가" : "체크한 칸 AI 편집"} ({aiCheckedSlots.filter(key => getSlotValue(key)).length}장)</button>
-          <button type="button" className="softBeigeButton aiEditCheckedButton" disabled={!allFilledAiSlotKeys().length}
-            title="사진이 들어 있는 모든 칸의 'AI 선택'을 한 번에 체크합니다. 빈 칸은 건드리지 않습니다."
-            onClick={() => setAiCheckedSlots(allFilledAiSlotKeys())}>전체 선택</button>
-          <button type="button" className="softBeigeButton aiEditCheckedButton" disabled={!aiCheckedSlots.length}
-            title="체크한 'AI 선택'을 모두 해제합니다."
-            onClick={() => setAiCheckedSlots([])}>전체 해제</button>
-        </div>
-        <div id="aiPanelBox" style={{ display: aiPanelOpen ? "block" : "none" }}>
+        {aiPanelOpen && aiEditorHost && createPortal(<div id="aiPanelBox">
           <QuickDetailRemake
             headerUrl={detailHeader?.dataUrl || DEFAULT_DETAIL_HEADER}
             footerUrl={detailFooter?.dataUrl || ""}
@@ -5081,7 +5065,7 @@ export default function Home() {
             }}
             request={aiRequest}
             onSectionCount={setAiSectionCount}
-            reviewHostId="aiReviewHost"
+            slotMode
             onAddToList={items => {
               // 2026-11-17 칸에서 시작한 AI 편집(slotKey 있음)은 같은 칸에 넣고, 원래 사진은 목록으로 되돌린다.
               const toSlots = items.filter(item => item.slotKey);
@@ -5103,9 +5087,7 @@ export default function Home() {
                 : `${items.length}장을 위쪽 사진 목록 맨 앞에 추가했습니다. 썸네일·추가이미지 칸으로 끌어 넣으세요.`);
             }}
           />
-        </div>
-        {/* 2026-11-17 AI 사진편집의 '사진별 확인'이 이 자리에 나타난다(칸에서 맞추고 → AI 선택 → 바로 아래에서 확인). */}
-        <div id="aiReviewHost" />
+        </div>, aiEditorHost)}
 
       </section>
 
@@ -6281,7 +6263,7 @@ function ImageSlot({
   /** 이 칸의 사진을 다음 빈 칸에 복사한다(복사 버튼). */
   onCopy?: () => void;
   /** 2026-11-17 AI 선택 체크와 [AI 편집] 버튼. 편집 결과는 이 칸으로 돌아온다. */
-  aiEdit?: { checked: boolean; onToggle: () => void; onEdit: () => void };
+  aiEdit?: { checked: boolean; showCheck?: boolean; onToggle: () => void; onEdit: () => void };
   coverSquare?: boolean;
   /** false면 빈 칸을 눌러도 파일 선택 창(탐색기)을 열지 않는다. 붙여넣기 전용 칸에서 칸을 눌러 붙여넣기를 준비할 때 창이 뜨지 않게 한다. */
   pickOnClick?: boolean;
@@ -6419,8 +6401,8 @@ function ImageSlot({
         }}
       />
       <div className="slotActions">
-        {value && aiEdit && <label className="slotAiCheck" title="체크한 칸을 아래 '체크한 칸 AI 편집'으로 한꺼번에 편집합니다."><input type="checkbox" checked={aiEdit.checked} onChange={aiEdit.onToggle} /> AI 선택</label>}
-        {value && aiEdit && <button type="button" className="softSageButton" onClick={aiEdit.onEdit} title="이 칸의 사진을 아래 AI 사진편집에 담습니다. 분위기·컬러를 고르고 3번 버튼을 눌러야 편집이 시작됩니다(AI 사용량 1장).">AI 편집</button>}
+        {value && aiEdit && aiEdit.showCheck !== false && <label className="slotAiCheck" title="체크한 칸을 한꺼번에 AI 편집합니다."><input type="checkbox" checked={aiEdit.checked} onChange={aiEdit.onToggle} /> AI 선택</label>}
+        {value && aiEdit && <button type="button" className="softSageButton" onClick={aiEdit.onEdit} title="사진 칸 위의 분위기·컬러·의상 설정으로 이 사진만 바로 AI 편집합니다.">AI 편집</button>}
         {value && <button type="button" className={value.locked ? "secondaryButton" : "green"} onClick={() => onChange({ ...value, locked: !value.locked })}>{value.locked ? "수정" : "저장"}</button>}
         {value && domeThumb && <button type="button" className={(domeThumb.selected ? "softSageButton" : "softBeigeButton") + " slotDomeThumb"} onClick={domeThumb.onToggle} title="도매꾹 썸네일로 쓸 사진을 한 장 지정합니다. 다시 누르면 해제됩니다. 도매꾹용 저장 때 모델명_썸네일.jpg로 저장됩니다.">{domeThumb.selected ? "✓ 도매꾹썸네일" : "도매꾹썸네일"}</button>}
         {value && onCopy && <button type="button" onClick={onCopy} title="같은 사진을 다음 빈 칸에 복사합니다. 복사본은 확대·위치를 따로 조절할 수 있습니다. (칸 위에서 Ctrl+C → 다른 칸 위에서 Ctrl+V도 됩니다)">복사</button>}

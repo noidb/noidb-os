@@ -96,6 +96,10 @@
 @media(max-width:760px){.shotGrid{grid-template-columns:1fr}.shotOptionRow label{width:100%;min-width:0}}
 
 .dbSetupCard{margin-bottom:16px}
+/* 자주 쓰는 카테고리별 묶음 견적서는 7번의 가끔 쓰는 라벨·기타 파일보다 먼저 보이게 한다. */
+.dbSetupCard{display:flex;flex-direction:column}
+.dbSetupCard>h2{order:-2}
+.dbSetupCard>.quoteQueuePanel{order:-1;margin-top:0;margin-bottom:18px}
 .dbSaveAllButton{min-height:52px;font-size:17px}
 .dbFileList{margin-top:14px;border:1px solid #e5e7eb;border-radius:12px;padding:12px 14px;background:#fafafa}
 .dbFileList h3{margin:0 0 8px;font-size:15px}

@@ -90,6 +90,8 @@ type Props = {
   onSectionCount?: (count: number) => void;
   /** 2026-11-17 "사진별 확인"을 그릴 자리(요소 id). 칸 아래에 두려고 쓴다. 없으면 이 자리에 그대로 그린다. */
   reviewHostId?: string;
+  /** 4번 사진 칸에서 바로 편집할 때: 사진을 아래에 복제하지 않고, 1·2번 설정만 사진 목록 위에 보여 준다. */
+  slotMode?: boolean;
   /** 5번 쿠팡 등록이미지(목록·칸)의 사진. 상세페이지 없이 여기서 골라 바로 AI 편집을 시작할 수 있다. */
   poolImages?: Array<{ dataUrl: string; fileName: string }>;
   /** 2026-12-11 지금 5번 이미지 목록·칸에 실제로 있는 사진(dataUrl·source). 여기서 빠진 사진은 '추가됨'으로 보지 않고 다시 넣을 수 있게 한다. */
@@ -635,7 +637,7 @@ function ZoomableThumb({ src, alt, view, disabled, onView, onOpen }: { src: stri
   );
 }
 
-export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, onSectionCount, reviewHostId, poolImages = [], presentImages }: Props) {
+export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, onSectionCount, reviewHostId, slotMode = false, poolImages = [], presentImages }: Props) {
   const [domeSplitBusy, setDomeSplitBusy] = useState(false);
   const [domeSplitMessage, setDomeSplitMessage] = useState("");
   const [pickingPool, setPickingPool] = useState(false);
@@ -661,7 +663,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const [autoRun, setAutoRun] = useState(false);
   // 2026-11-17 "사진별 확인"을 칸 아래(reviewHostId 자리)에 그린다.
   const [reviewHost, setReviewHost] = useState<HTMLElement | null>(null);
-  useEffect(() => { setReviewHost(reviewHostId ? document.getElementById(reviewHostId) : null); }, [reviewHostId]);
+  useEffect(() => { setReviewHost(!slotMode && reviewHostId ? document.getElementById(reviewHostId) : null); }, [reviewHostId, slotMode]);
   // 2026-11-17 AI 편집 중단하기: 진행 중인 요청을 끊고, 남은 사진은 보내지 않는다. 끝난 사진은 보관된다.
   const [editing, setEditing] = useState(false);
   /** 2026-12-22 지금 AI가 편집하고 있는 사진(카드에 '작업 중' 표시). */
@@ -958,7 +960,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       appendSections(fresh.map(image => image.dataUrl), "위 칸에서 고른", fresh.map(image => image.slotKey));
       return;
     }
-    void startFromPhotos(request.images, `칸에서 고른 사진 ${request.images.length}장`, false, true);
+    void startFromPhotos(request.images, `칸에서 고른 사진 ${request.images.length}장`, slotMode, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request?.token]);
   useEffect(() => {
@@ -1637,10 +1639,10 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   );
 
   return <div ref={panelRef} className={styles.quickPanel} style={{ maxWidth: "none", margin: "14px 0 18px", scrollMarginTop: 12 }}>
-    <div className={styles.quickIntro}>
+    {!slotMode && <div className={styles.quickIntro}>
       <div><h3 style={{ fontSize: 17, margin: 0 }}>AI 사진편집</h3></div>
-    </div>
-    <div className={styles.quickSteps} onDragEnter={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragOver={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragLeave={event => { event.preventDefault(); setDragging(false); }} onDrop={dropFile}>
+    </div>}
+    <div className={styles.quickSteps} style={slotMode ? { gridTemplateColumns: "minmax(260px, .8fr) minmax(420px, 1.2fr)" } : undefined} onDragEnter={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragOver={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragLeave={event => { event.preventDefault(); setDragging(false); }} onDrop={dropFile}>
       <article>
         <div className={styles.stepHead}><span>1</span><h3>상세페이지</h3></div>
         {/* 2026-12-14 순서: 기존 상세페이지 사용 → 상세페이지 업로드 → 도매꾹 분할저장. 세 버튼 글자 크기·굵기 통일, 업로드 설명 문구 삭제(클릭·끌어놓기·Ctrl+V 동작은 그대로). */}
@@ -1728,7 +1730,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           )}
         </div>
       </article>
-      <article>
+      {!slotMode && <article>
         <div className={styles.stepHead}><span>3</span><h3>AI 사진편집</h3></div>
         <button type="button" className={styles.quickCreate} disabled={!originalSections.length || busy} onClick={() => void create()}>{busy ? `작업 중… (${Math.min(progress + 1, Math.max(runTotal, 1))}/${Math.max(runTotal, 1)})` : pendingCount > 0 && completedEdits > 0 ? `체크한 ${pendingCount}장 AI 편집` : "AI 편집 시작"}</button>
         {editing && <button type="button" className={`softPinkButton ${styles.stopButton}`} disabled={stopping} onClick={stopEditing}>{stopping ? "중단하는 중…" : "중단하기"}</button>}
@@ -1737,7 +1739,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           onClick={() => void confirmCutForSplit()}>{busy && cut ? "나누는 중…" : "상세페이지 분할"}</button>
         {/* 2026-11-30 사진이 있으면 안내문은 아래 "사진별 확인" 줄 한 곳에만 보인다(같은 글이 두 번 나오지 않게). 사진이 없을 때만 여기에 보인다. */}
         {message && originalSections.length === 0 && <p>{message}</p>}
-      </article>
+      </article>}
     </div>
 
     {pickingPool && (
@@ -1874,6 +1876,6 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       </div>
     )}
 
-    {reviewHost ? createPortal(reviewBlock, reviewHost) : reviewBlock}
+    {!slotMode && (reviewHost ? createPortal(reviewBlock, reviewHost) : reviewBlock)}
   </div>;
 }
