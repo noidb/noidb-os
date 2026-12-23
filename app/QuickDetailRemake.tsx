@@ -1640,7 +1640,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     </>
   );
 
-  return <div ref={panelRef} className={`${styles.quickPanel} ${sourceOnly ? styles.detailSourcePanel : ""}`} style={{ maxWidth: "none", margin: "14px 0 18px", scrollMarginTop: 12 }}>
+  return <div ref={panelRef} className={`${styles.quickPanel} ${sourceOnly ? styles.detailSourcePanel : ""} ${slotMode ? styles.slotEditorPanel : ""}`} style={{ maxWidth: "none", margin: "14px 0 18px", scrollMarginTop: 12 }}>
     {!slotMode && !sourceOnly && <div className={styles.quickIntro}>
       <div><h3 style={{ fontSize: 17, margin: 0 }}>AI 사진편집</h3></div>
     </div>}
@@ -1685,7 +1685,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         <div aria-hidden style={{ flex: preparedDetail ? "0.5 1 0" : "0.25 1 0", minHeight: 0 }} />
       </article>}
       {!sourceOnly && <article className={slotMode ? styles.slotSettings : undefined}>
-        <div className={styles.stepHead}><span>2</span><h3>분위기·컬러·의상 선택</h3></div>
+        <div className={styles.stepHead}><span>2</span><h3>{slotMode ? "AI 편집" : "분위기·컬러·의상 선택"}</h3></div>
         <div className={styles.styleChoices}>{STYLE_OPTIONS.map(option => <label key={option.value} title={option.description} className={style === option.value ? styles.selectedStyle : ""}><input type="radio" name="quick-style" value={option.value} checked={style === option.value} onChange={() => { setStyle(option.value); invalidateResult(); }} /><strong>{option.title}</strong></label>)}</div>
         <div className={`${styles.colorPick} ${slotMode ? styles.slotColors : ""}`}>
           <strong>제품 컬러</strong>
