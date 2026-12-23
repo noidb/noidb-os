@@ -4618,35 +4618,37 @@ export default function Home() {
         </p>
         {photoMessage && <p className="detailMessage">{photoMessage}</p>}
         {/* 2026-12-18 분석 사진은 한 장 → 입력칸을 카드 안으로 합침. 사진이 없으면 카드가 입력칸, 있으면 클릭 후 휠로 확대·축소. */}
-        <div className="photoGrid">
-          <AnalysisPhotoCard
-            photo={photos[0] || null}
-            dragging={draggingPhotos}
-            onFiles={files => { void addPhotoFiles(files); }}
-            onCrop={crop => { if (photos[0]) setPhotoCrop(photos[0].id, crop); }}
-          />
-        </div>
-        <button className="aiButton" type="button" disabled={loading} onClick={analyzeImage}>
-          {loading ? "분석 중..." : "AI 사진분석"}
-        </button>
-        {message && <p className={message.startsWith("오류") ? "error" : "message"}>{message}</p>}
-      </section>
-
-      {/* 2. AI 결과 */}
-      <section className="card full">
-        <h2>2. AI 분석 결과</h2>
-        <div className="results">
-          <Result label="사진 특징" value={analysis.visualFeatures?.join(", ") || "-"} />
-          <Result label="각인" value={analysis.engraving || "-"} alert={counterfeitAlert} />
-          <Result
-            label="가품 위험도"
-            value={counterfeitAlert
-              ? "⚠ 확인필요 — 상표·로고·디자인을 꼼꼼히 확인하세요."
-              : analysis.counterfeitRisk || "-"}
-            alert={counterfeitAlert}
-          />
-          <Result label="검토 이유" value={analysis.counterfeitReason || "-"} alert={counterfeitAlert} />
-          <Result label="신뢰도" value={analysis.confidence != null ? `${analysis.confidence}%` : "-"} />
+        <div className="photoAnalysisLayout">
+          <div className="analysisPhotoColumn">
+            <div className="photoGrid">
+              <AnalysisPhotoCard
+                photo={photos[0] || null}
+                dragging={draggingPhotos}
+                onFiles={files => { void addPhotoFiles(files); }}
+                onCrop={crop => { if (photos[0]) setPhotoCrop(photos[0].id, crop); }}
+              />
+            </div>
+            <button className="aiButton" type="button" disabled={loading} onClick={analyzeImage}>
+              {loading ? "분석 중..." : "AI 사진분석"}
+            </button>
+            {message && <p className={message.startsWith("오류") ? "error" : "message"}>{message}</p>}
+          </div>
+          <div className="analysisResultPanel">
+            <h3>AI 분석 결과</h3>
+            <div className="results">
+              <Result label="사진 특징" value={analysis.visualFeatures?.join(", ") || "-"} />
+              <Result label="각인" value={analysis.engraving || "-"} alert={counterfeitAlert} />
+              <Result
+                label="가품 위험도"
+                value={counterfeitAlert
+                  ? "⚠ 확인필요 — 상표·로고·디자인을 꼼꼼히 확인하세요."
+                  : analysis.counterfeitRisk || "-"}
+                alert={counterfeitAlert}
+              />
+              <Result label="검토 이유" value={analysis.counterfeitReason || "-"} alert={counterfeitAlert} />
+              <Result label="신뢰도" value={analysis.confidence != null ? `${analysis.confidence}%` : "-"} />
+            </div>
+          </div>
         </div>
       </section>
 
