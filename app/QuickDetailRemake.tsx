@@ -92,6 +92,8 @@ type Props = {
   reviewHostId?: string;
   /** 4번 사진 칸에서 바로 편집할 때: 사진을 아래에 복제하지 않고, 1·2번 설정만 사진 목록 위에 보여 준다. */
   slotMode?: boolean;
+  /** 5번 상세페이지에서 기존 상세페이지를 가져오고 자르는 1번 작업만 따로 보여 준다. */
+  sourceOnly?: boolean;
   /** 5번 쿠팡 등록이미지(목록·칸)의 사진. 상세페이지 없이 여기서 골라 바로 AI 편집을 시작할 수 있다. */
   poolImages?: Array<{ dataUrl: string; fileName: string }>;
   /** 2026-12-11 지금 5번 이미지 목록·칸에 실제로 있는 사진(dataUrl·source). 여기서 빠진 사진은 '추가됨'으로 보지 않고 다시 넣을 수 있게 한다. */
@@ -637,7 +639,7 @@ function ZoomableThumb({ src, alt, view, disabled, onView, onOpen }: { src: stri
   );
 }
 
-export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, onSectionCount, reviewHostId, slotMode = false, poolImages = [], presentImages }: Props) {
+export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, onSectionCount, reviewHostId, slotMode = false, sourceOnly = false, poolImages = [], presentImages }: Props) {
   const [domeSplitBusy, setDomeSplitBusy] = useState(false);
   const [domeSplitMessage, setDomeSplitMessage] = useState("");
   const [pickingPool, setPickingPool] = useState(false);
@@ -1639,11 +1641,11 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   );
 
   return <div ref={panelRef} className={styles.quickPanel} style={{ maxWidth: "none", margin: "14px 0 18px", scrollMarginTop: 12 }}>
-    {!slotMode && <div className={styles.quickIntro}>
+    {!slotMode && !sourceOnly && <div className={styles.quickIntro}>
       <div><h3 style={{ fontSize: 17, margin: 0 }}>AI 사진편집</h3></div>
     </div>}
-    <div className={styles.quickSteps} style={slotMode ? { gridTemplateColumns: "minmax(260px, .8fr) minmax(420px, 1.2fr)" } : undefined} onDragEnter={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragOver={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragLeave={event => { event.preventDefault(); setDragging(false); }} onDrop={dropFile}>
-      <article>
+    <div className={`${styles.quickSteps} ${slotMode ? styles.slotSettingsSteps : sourceOnly ? styles.sourceOnlySteps : ""}`} onDragEnter={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragOver={event => { event.preventDefault(); if (!busy) setDragging(true); }} onDragLeave={event => { event.preventDefault(); setDragging(false); }} onDrop={dropFile}>
+      {(!slotMode || sourceOnly) && <article>
         <div className={styles.stepHead}><span>1</span><h3>상세페이지</h3></div>
         {/* 2026-12-14 순서: 기존 상세페이지 사용 → 상세페이지 업로드 → 도매꾹 분할저장. 세 버튼 글자 크기·굵기 통일, 업로드 설명 문구 삭제(클릭·끌어놓기·Ctrl+V 동작은 그대로). */}
         {preparedDetail && (
@@ -1681,11 +1683,11 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         </div>
         {/* 2026-12-02 위 두 칸(기존상세페이지 사용·상세페이지 올리기) 높이를 20% 줄이고, 줄어든 만큼 아래 줄이 위로 올라오도록 칸 아래에 빈 공간(0.5)을 둠: 두 칸 1:1:빈공간 0.5 → 각 칸 남는 높이의 40%(기존 50%의 80%) */}
         <div aria-hidden style={{ flex: preparedDetail ? "0.5 1 0" : "0.25 1 0", minHeight: 0 }} />
-      </article>
-      <article>
+      </article>}
+      {!sourceOnly && <article className={slotMode ? styles.slotSettings : undefined}>
         <div className={styles.stepHead}><span>2</span><h3>분위기·컬러·의상 선택</h3></div>
         <div className={styles.styleChoices}>{STYLE_OPTIONS.map(option => <label key={option.value} title={option.description} className={style === option.value ? styles.selectedStyle : ""}><input type="radio" name="quick-style" value={option.value} checked={style === option.value} onChange={() => { setStyle(option.value); invalidateResult(); }} /><strong>{option.title}</strong></label>)}</div>
-        <div className={styles.colorPick}>
+        <div className={`${styles.colorPick} ${slotMode ? styles.slotColors : ""}`}>
           <strong>제품 컬러</strong>
           <div role="radiogroup" aria-label="제품 컬러">
             {COLOR_OPTIONS.map(option => <button key={option.value} type="button" role="radio" aria-checked={color === option.value} disabled={busy}
@@ -1695,7 +1697,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
             </button>)}
           </div>
         </div>
-        <div className={styles.colorPick}>
+        <div className={`${styles.colorPick} ${slotMode ? styles.slotControls : ""}`}>
           <strong>의상</strong>
           {/* 2026-12-11 의상 선택도 '제품 컬러'처럼 칸이 보이는 카드형(아이콘 원+이름+짧은 설명)으로 바꿈. 값(auto·winter·summer)은 그대로. */}
           <div role="radiogroup" aria-label="의상 선택" className={styles.outfitChoices}>
@@ -1706,22 +1708,26 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
               <i aria-hidden style={{ background: dot, borderColor: dot }} />{title}
             </button>)}
           </div>
-          <input type="text" value={outfitNote} maxLength={200} disabled={busy} placeholder="옷 추가 요청 (예: 흰색 롱코트에 베이지 터틀넥) · 200자까지" aria-label="의상 추가 요청"
-            onChange={event => { setOutfitNote(event.target.value); invalidateResult(); }}
-            style={{ marginTop: 0, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
-          {/* 2026-12-16 모델(얼굴·머리·포즈) 요청 칸. 착용컷에만 쓰이고, 기준을 누른 사진은 포즈 요청만 따른다. */}
-          <input type="text" value={modelNote} maxLength={200} disabled={busy} placeholder="모델 요청 (예: 20대 초반 한국 여성, 단발머리 · 정면, 손 내리고) · 200자까지" aria-label="모델 요청"
-            onChange={event => { setModelNote(event.target.value); invalidateResult(); }}
-            style={{ marginTop: 6, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
-          <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 고개 각도·시선·손 위치를 사진마다 조금씩 다르게 합니다. 기준을 누른 사진이나 모델 요청에 포즈를 적은 사진에는 적용되지 않습니다.">
-            <input type="checkbox" checked={poseVary} disabled={busy} onChange={event => { setPoseVary(event.target.checked); invalidateResult(); }} />포즈 약간 바꾸기 (고개·시선·손, 상품은 그대로)
-          </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 2880px 고화질로 만듭니다(1장 약 250원). 완성된 사진 카드의 '부분 잘라쓰기'로 클로즈업을 여러 장 잘라 쓸 수 있습니다. 끄면 원래 크기로 돌아갑니다.">
-            <input type="checkbox" checked={hiRes} disabled={busy} onChange={event => setHiRes(event.target.checked)} />고화질 모드 (사진 2880px, 1장 약 250원 · 완성 후 '부분 잘라쓰기')
-          </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 1536px 대신 1024px로 만듭니다. 1장 비용이 약 30% 줄고 사진이 조금 작아집니다. 이 컴퓨터에서 계속 기억합니다.">
-            <input type="checkbox" checked={saveMode} disabled={busy} onChange={event => { const on = event.target.checked; setSaveMode(on); try { localStorage.setItem("noidb-ai-edit-save-mode", on ? "1" : "0"); } catch { /* 저장소 사용 불가 */ } }} />절약 모드 (사진 1024px, 1장 비용 약 30% 절약)
-          </label>
+          <div className={slotMode ? styles.slotInputs : undefined}>
+            <input type="text" value={outfitNote} maxLength={200} disabled={busy} placeholder="옷 추가 요청 (예: 흰색 롱코트에 베이지 터틀넥) · 200자까지" aria-label="의상 추가 요청"
+              onChange={event => { setOutfitNote(event.target.value); invalidateResult(); }}
+              style={{ marginTop: 0, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
+            {/* 2026-12-16 모델(얼굴·머리·포즈) 요청 칸. 착용컷에만 쓰이고, 기준을 누른 사진은 포즈 요청만 따른다. */}
+            <input type="text" value={modelNote} maxLength={200} disabled={busy} placeholder="모델 요청 (예: 20대 초반 한국 여성, 단발머리 · 정면, 손 내리고) · 200자까지" aria-label="모델 요청"
+              onChange={event => { setModelNote(event.target.value); invalidateResult(); }}
+              style={{ marginTop: 6, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
+          </div>
+          <div className={slotMode ? styles.slotToggles : undefined}>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 고개 각도·시선·손 위치를 사진마다 조금씩 다르게 합니다. 기준을 누른 사진이나 모델 요청에 포즈를 적은 사진에는 적용되지 않습니다.">
+              <input type="checkbox" checked={poseVary} disabled={busy} onChange={event => { setPoseVary(event.target.checked); invalidateResult(); }} />포즈 약간 바꾸기 (고개·시선·손, 상품은 그대로)
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 2880px 고화질로 만듭니다(1장 약 250원). 완성된 사진 카드의 '부분 잘라쓰기'로 클로즈업을 여러 장 잘라 쓸 수 있습니다. 끄면 원래 크기로 돌아갑니다.">
+              <input type="checkbox" checked={hiRes} disabled={busy} onChange={event => setHiRes(event.target.checked)} />고화질 모드 (사진 2880px, 1장 약 250원 · 완성 후 '부분 잘라쓰기')
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 1536px 대신 1024px로 만듭니다. 1장 비용이 약 30% 줄고 사진이 조금 작아집니다. 이 컴퓨터에서 계속 기억합니다.">
+              <input type="checkbox" checked={saveMode} disabled={busy} onChange={event => { const on = event.target.checked; setSaveMode(on); try { localStorage.setItem("noidb-ai-edit-save-mode", on ? "1" : "0"); } catch { /* 저장소 사용 불가 */ } }} />절약 모드 (사진 1024px, 1장 비용 약 30% 절약)
+            </label>
+          </div>
           {(productAnchorId || unsortedAnchorId) && (
             <label style={{ display: "flex", alignItems: "flex-start", gap: 6, marginTop: 6, fontSize: 12 }} title="제품컷 '기준'으로 고른 사진이 같은 상품일 때만 켜세요. 켜면 기준 사진의 상품 색감(채도·밝기·금속 광택)에 맞춰 상품 색을 보정합니다. 모양·각도·확대·개수는 편집 사진 그대로입니다. 끄면 상품 색은 각 사진 그대로 고정합니다. 제품 컬러를 '원본 유지'로 둘 때만 적용됩니다.">
               <input type="checkbox" checked={matchProductColor} disabled={busy} style={{ marginTop: 2 }} onChange={event => { setMatchProductColor(event.target.checked); invalidateResult(); }} />
@@ -1729,8 +1735,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
             </label>
           )}
         </div>
-      </article>
-      {!slotMode && <article>
+      </article>}
+      {!slotMode && !sourceOnly && <article>
         <div className={styles.stepHead}><span>3</span><h3>AI 사진편집</h3></div>
         <button type="button" className={styles.quickCreate} disabled={!originalSections.length || busy} onClick={() => void create()}>{busy ? `작업 중… (${Math.min(progress + 1, Math.max(runTotal, 1))}/${Math.max(runTotal, 1)})` : pendingCount > 0 && completedEdits > 0 ? `체크한 ${pendingCount}장 AI 편집` : "AI 편집 시작"}</button>
         {editing && <button type="button" className={`softPinkButton ${styles.stopButton}`} disabled={stopping} onClick={stopEditing}>{stopping ? "중단하는 중…" : "중단하기"}</button>}
@@ -1876,6 +1882,6 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       </div>
     )}
 
-    {!slotMode && (reviewHost ? createPortal(reviewBlock, reviewHost) : reviewBlock)}
+    {!slotMode && !sourceOnly && (reviewHost ? createPortal(reviewBlock, reviewHost) : reviewBlock)}
   </div>;
 }

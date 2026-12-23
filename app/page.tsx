@@ -4907,8 +4907,9 @@ export default function Home() {
           </div>)}</div>
         </div>}
 
-        {/* 사진 카드의 AI 편집은 아래 목록으로 복제하지 않고, 이 목록 바로 위의 고정 설정으로 실행한다. */}
+        {/* 사진 카드의 AI 편집은 아래 목록으로 복제하지 않고, 이 목록 바로 위의 설정으로 실행한다. */}
         <div id="ai-editor-host" />
+
         <div className="imageSlotGrid" key={draftRestoreRevision}>
           <ImageSlot
             slotKey="mainWear"
@@ -5097,6 +5098,28 @@ export default function Home() {
         <div className="sectionTitleRow">
           <h2>5. 상세페이지</h2>
         </div>
+        <QuickDetailRemake
+          sourceOnly
+          headerUrl={detailHeader?.dataUrl || DEFAULT_DETAIL_HEADER}
+          footerUrl={detailFooter?.dataUrl || ""}
+          modelName={model}
+          category={product.category}
+          productGender={product.gender}
+          poolImages={quickRemakePool}
+          incomingFile={incomingDetailFile}
+          incomingToken={incomingDetailToken}
+          preparedDetail={preparedDetail}
+          onDomeSplitOnly={saveDomeSplitOnly}
+          onComplete={({ dataUrl, logoApplied }) => {
+            setDetailPreview(dataUrl);
+            setLogoAppliedPreview(logoApplied ? dataUrl : "");
+            setDetailMessage(logoApplied ? "자른 상세페이지에 상단 로고를 붙여 5번 상세페이지 칸에 넣었습니다." : "새 상세페이지를 5번 상세페이지 칸에 넣었습니다.");
+          }}
+          onAddToList={items => {
+            setUploadPool(prev => [...items, ...prev]);
+            setPhotoMessage(`${items.length}장을 위쪽 사진 목록에 추가했습니다. 썸네일·추가이미지 칸으로 끌어 넣으세요.`);
+          }}
+        />
         <div className="detailBrandImages">
           <div className="detailBrandBlock">
             <strong>상단 로고 이미지</strong>

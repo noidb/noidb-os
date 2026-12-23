@@ -161,6 +161,32 @@
 .quickSteps .colorPick>strong{display:block;font-size:14px;font-weight:800;color:#3f4943;border-left:3px solid #60766a;padding-left:7px;line-height:1.2}
 /* 2026-12-15 '제품 컬러'·'의상' 소제목 위아래가 답답해서 여백을 조금 늘림: 소제목 위 8→14px, 소제목~칩 4→8px(PC 다른 모양은 그대로). */
 .quickSteps .colorPick{margin-top:14px;gap:8px}
+/* 2026-12-22 사진 칸에서 바로 AI 편집: 1번 상세페이지는 5번으로 보내고, 2번 설정은 전체 폭을 써서 항상 펼친 짧은 가로 도구줄로 둔다. */
+.slotSettingsSteps{grid-template-columns:minmax(0,1fr)}
+.sourceOnlySteps{grid-template-columns:minmax(0,1fr)}
+.sourceOnlySteps>article{padding-bottom:16px}
+.sourceOnlySteps>article:first-child .quickUpload{min-height:72px}
+.slotSettings{display:grid;grid-template-columns:170px minmax(265px,.78fr) minmax(430px,1.22fr);grid-template-areas:"head styles colors" "controls controls controls";gap:10px 14px;align-items:center}
+.slotSettings .stepHead{grid-area:head;margin:0}
+.slotSettings .styleChoices{grid-area:styles;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.slotSettings .styleChoices label{display:flex;align-items:center;justify-content:center;gap:5px;min-height:34px;padding:5px 7px;white-space:nowrap}
+.slotSettings .styleChoices strong{font-size:12px;letter-spacing:-.04em}
+.slotSettings .slotColors{grid-area:colors;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;margin:0;gap:9px}
+.slotSettings .slotColors>strong{white-space:nowrap}
+.slotSettings .slotColors>div{grid-template-columns:repeat(8,minmax(0,1fr));gap:3px}
+.slotSettings .slotColors button{min-height:38px;padding:3px 1px;font-size:10px}
+.slotSettings .slotColors button i{width:17px;height:17px}
+.slotSettings .slotControls{grid-area:controls;display:grid;grid-template-columns:auto 245px minmax(0,1fr);grid-template-areas:"title outfits toggles" "inputs inputs inputs";align-items:center;gap:7px 10px;margin:0;padding-top:7px;border-top:1px solid #ece8e2}
+.slotSettings .slotControls>strong{grid-area:title;white-space:nowrap}
+.slotSettings .slotControls>.outfitChoices{grid-area:outfits;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.slotSettings .slotControls>.outfitChoices>button{min-height:32px;padding:4px;font-size:11px}
+.slotInputs{grid-area:inputs;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.slotInputs input+input{margin-top:0!important}
+.slotToggles{grid-area:toggles;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.slotToggles label{min-width:0;margin-top:0!important;white-space:nowrap;font-size:11px!important;letter-spacing:-.04em}
+.slotSettings .slotControls>label:last-child{grid-column:1/-1;margin-top:0!important}
+@media(max-width:1100px){.slotSettings{grid-template-columns:160px minmax(0,1fr);grid-template-areas:"head styles" "colors colors" "controls controls"}.slotSettings .slotColors{grid-template-columns:auto minmax(0,1fr)}}
+@media(max-width:760px){.slotSettings{display:block}.slotSettings .stepHead,.slotSettings .styleChoices,.slotSettings .slotColors,.slotSettings .slotControls{margin-bottom:9px}.slotSettings .styleChoices{grid-template-columns:1fr}.slotSettings .slotColors{display:block}.slotSettings .slotColors>strong{margin-bottom:5px}.slotSettings .slotColors>div{grid-template-columns:repeat(4,minmax(0,1fr))}.slotSettings .slotControls{display:grid;grid-template-columns:1fr;grid-template-areas:"title" "outfits" "toggles" "inputs"}.slotToggles,.slotInputs{grid-template-columns:1fr}.slotToggles label{white-space:normal}}
 /* 2026-12-22 카드 폭이 좁으면 버튼이 다음 줄로 내려가고, 한 줄에 안 들어가는 긴 이름도 카드 밖으로 잘리지 않게 한다. */
 .reviewActions{flex-wrap:wrap}
 .reviewActions button{flex:1 1 auto;min-width:0;max-width:100%;box-sizing:border-box;padding:0 8px;white-space:normal;line-height:1.2}
