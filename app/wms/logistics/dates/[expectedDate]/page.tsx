@@ -13,7 +13,7 @@ import { closeReservedDownloadTarget, downloadBlobPreservingPage, reserveDownloa
 import { WMS_MOBILE_WIDTH, wmsColors, wmsGhostButton, wmsPrimaryButton, wmsSecondaryButton } from "@/lib/wms/ui-tokens";
 import ShipmentWorkflowStepCard from "../../ShipmentWorkflowStepCard";
 import { loadShipmentPrintGroupsByDate, detectShipmentNumbersByDate } from "@/lib/wms/load-shipment-print-groups";
-import { buildFourUpLabelPdf, buildLogisticsBarTenderWorkbook, buildMergedManifestPdf, buildShipmentPrintZip } from "@/lib/wms/shipment-print-client";
+import { buildCombinedShipmentDocumentsPdf, buildLogisticsBarTenderWorkbook, buildShipmentPrintZip } from "@/lib/wms/shipment-print-client";
 
 /**
  * 입고예정일 단위 처리 화면 (2026-09-18 — 그룹(물류센터) 하나씩 따로 열어야 했던 문제 수정).
@@ -227,6 +227,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   const autoStartRef = useRef<(() => Promise<void>) | null>(null);
   const autoStartStarted = useRef(false);
   const [autoStartMessage, setAutoStartMessage] = useState<string | null>(null);
+  const autoHanjinWaitingRef = useRef(false);
   useEffect(() => {
     if (autoStartStarted.current || !groups?.length || previewLoading || !preview) return;
     const params = new URLSearchParams(window.location.search);
@@ -417,9 +418,9 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     }
   }
 
-  async function handleGenerateShipment({ openCoupang = false }: { openCoupang?: boolean } = {}) {
-    if (generatingShipment || !groups?.every(group => group.invoiceFileName)) return;
-    if (fixtureMode) { setShipmentError("개발용 데이터에서는 실제 파일 생성 API를 호출하지 않습니다. ‘테스트 단계 기록 채우기’를 사용하세요."); return; }
+  async function handleGenerateShipment({ openCoupang = false }: { openCoupang?: boolean } = {}): Promise<boolean> {
+    if (generatingShipment || !groups?.every(group => group.invoiceFileName)) return false;
+    if (fixtureMode) { setShipmentError("개발용 데이터에서는 실제 파일 생성 API를 호출하지 않습니다. ‘테스트 단계 기록 채우기’를 사용하세요."); return false; }
     const downloadTarget = reserveDownloadTarget();
     // 2026-12-03: 클릭하는 순간 쿠팡 쉽먼트 탭을 먼저 연다(파일 생성이 끝난 뒤 열면 브라우저가 팝업으로 막는다). 생성이 실패하면 닫는다.
     let coupangTab: Window | null = null;
@@ -455,12 +456,44 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
       const now = new Date().toISOString();
       await updateAllGroups(group => ({ ...group, shipmentFileName: fileName, shipmentFileGeneratedAt: now, shipmentInvoiceNumbers: group.purchaseOrderNumbers.map(purchaseOrderNumber => ({ purchaseOrderNumber, invoiceNumber: trackingByPo[purchaseOrderNumber] || "" })), barcodeFileName: undefined, barcodeGeneratedAt: undefined, outputSetGeneratedAt: undefined, outputSetFiles: undefined, updatedAt: now }));
       setShipmentMessage(`쉽먼트파일 생성 완료 · ${fileName}${trackingNumbers ? ` · 송장번호 ${trackingNumbers}` : ""}${driveSaved ? " · Drive 자동저장 완료" : ""}`);
+      return true;
     } catch (error) {
       closeReservedDownloadTarget(downloadTarget);
       if (coupangTab && !coupangTab.closed) coupangTab.close();
       setShipmentError(error instanceof Error ? error.message : "쉽먼트파일 생성 중 오류가 발생했습니다.");
+      return false;
     } finally {
       setGeneratingShipment(false);
+    }
+  }
+
+  /** 한진 전용 크롬이 만든 재출력 세부내역이 Drive에 올라오면, 안전 검증 뒤 쉽먼트·쿠팡 PDF 단계로 이어 간다. */
+  async function continueAfterHanjinPrint() {
+    if (autoHanjinWaitingRef.current) return;
+    autoHanjinWaitingRef.current = true;
+    const deadline = Date.now() + 15 * 60 * 1000;
+    try {
+      while (Date.now() < deadline) {
+        await new Promise(resolve => window.setTimeout(resolve, 5000));
+        const response = await fetch("/api/wms/hanjin-upload/shipment-preview", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ purchaseOrderNumbers, invoiceGroups }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) continue;
+        if (!data.preview?.canGenerate) {
+          setAutoStartMessage(`한진 결과를 확인 중… 송장번호 ${data.preview?.matchedPurchaseOrderCount || 0}/${purchaseOrderNumbers.length}건`);
+          continue;
+        }
+        setAutoStartMessage("한진 결과 확인 완료 · 쉽먼트 업로드파일을 만드는 중…");
+        if (!await handleGenerateShipment()) return;
+        setAutoStartMessage("쉽먼트파일 생성 완료 · 쿠팡에서 Label·내역서 받기를 자동으로 시작합니다.");
+        window.location.assign(`https://supplier.coupang.com/ibs/asn/active#noidb-date=${encodeURIComponent(expectedDate)}`);
+        return;
+      }
+      setAutoStartMessage("15분 안에 한진 결과파일을 찾지 못했습니다. 한진 전용 크롬의 출력 상태를 확인한 뒤 3번 ‘쉽먼트파일 생성’을 눌러 주세요.");
+    } finally {
+      autoHanjinWaitingRef.current = false;
     }
   }
 
@@ -656,7 +689,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     }
   }
 
-  async function handleGenerateOutputSet() {
+  async function handleGenerateOutputSet(openCombinedForPrinting = false) {
     if (generatingOutputSet) return;
     if (hasUnsavedShipmentNumbers) { setOutputSetError("변경한 쉽먼트번호를 전체 저장한 뒤 출력세트를 생성하세요."); return; }
     if (fixtureMode) { setOutputSetError("개발용 데이터에서는 실제 파일 생성 API를 호출하지 않습니다. ‘테스트 단계 기록 채우기’를 사용하세요."); return; }
@@ -668,18 +701,17 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     setOutputSetMessage(null);
     try {
       const filledGroups = await autoFillShipmentNumbers(groups || [], shipmentFileName);
-      setOutputSetMessage("부착문서·동봉내역서·바코드를 만드는 중…");
+      setOutputSetMessage("한 번에 출력할 부착문서·동봉내역서와 바코드를 만드는 중…");
       const { groups: printGroups } = await loadShipmentPrintGroupsByDate(expectedDate, purchaseOrderNumbers, shipmentFileName, {
         expectedShipmentNumbers: filledGroups.flatMap(group => group.shipmentNumbers),
       });
-      const [labelsPdf, manifestsPdf, barcodeXlsx] = await Promise.all([
-        buildFourUpLabelPdf(printGroups), buildMergedManifestPdf(printGroups), buildLogisticsBarTenderWorkbook(printGroups),
+      const [documentsPdf, barcodeXlsx] = await Promise.all([
+        buildCombinedShipmentDocumentsPdf(printGroups), buildLogisticsBarTenderWorkbook(printGroups),
       ]);
       const outputDateToken = expectedDate.replace(/-/g, "");
       const outputFiles = [
-        { name: "01_부착문서_4분할.pdf", bytes: labelsPdf },
-        { name: "02_동봉내역서_통합.pdf", bytes: manifestsPdf },
-        { name: `03_바코드출력_${outputDateToken}_최종.xlsx`, bytes: barcodeXlsx },
+        { name: "01_부착문서_동봉내역서_통합.pdf", bytes: documentsPdf },
+        { name: `02_바코드출력_${outputDateToken}_최종.xlsx`, bytes: barcodeXlsx },
       ];
       // 2026-11-05: 컴퓨터로 내려받지 않고(탐색기 저장 창 없이) G드라이브 '쉽먼트출력세트/입고예정일' 폴더에 바로 저장한다.
       // 저장에 실패하면 파일을 잃지 않도록 그때만 예전처럼 ZIP으로 내려받게 한다.
@@ -703,8 +735,11 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
       }
       const now = new Date().toISOString();
       // 쉽먼트번호를 채운 최신 묶음(filledGroups)에 기록을 얹는다 — 낡은 groups에 얹으면 번호·등록기록이 지워진다.
-      await updateAllGroups(group => applyOutputSetRecord(group, `03_바코드출력_${outputDateToken}_최종.xlsx`, now), filledGroups);
+      await updateAllGroups(group => applyOutputSetRecord(group, `02_바코드출력_${outputDateToken}_최종.xlsx`, now), filledGroups);
       setOutputSetMessage(resultMessage);
+      if (openCombinedForPrinting) {
+        window.location.href = `noidbprint:${outputDateToken}`;
+      }
     } catch (error) {
       closeReservedDownloadTarget(downloadTarget);
       setOutputSetMessage(null);
@@ -778,17 +813,23 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   const shipmentGeneratedForAll = groups.every(group => group.shipmentFileName);
   autoOutputRef.current = () => {
     document.getElementById("output-set-step")?.scrollIntoView({ behavior: "smooth", block: "center" });
-    if (shipmentGeneratedForAll && !hasUnsavedShipmentNumbers) void handleGenerateOutputSet();
+    if (shipmentGeneratedForAll && !hasUnsavedShipmentNumbers) void handleGenerateOutputSet(true);
     else setOutputSetError("쉽먼트파일을 먼저 생성해야 출력세트를 자동으로 만들 수 있습니다.");
   };
   autoStartRef.current = async () => {
-    if (invoiceGeneratedForAll) { setAutoStartMessage("송장파일은 이미 만들어져 있어요. 아래 2번의 '송장 자동 출력'을 눌러 주세요."); return; }
+    if (invoiceGeneratedForAll) {
+      setAutoStartMessage("송장파일이 이미 있어 한진 출력부터 다시 이어갑니다.");
+      window.location.href = "hanjinauto:run";
+      void continueAfterHanjinPrint();
+      return;
+    }
     if (!preview?.canGenerate) { setAutoStartMessage("송장 생성 전 확인이 필요해서 자동으로 진행하지 못했어요. 2번의 안내를 확인해 주세요."); return; }
     setAutoStartMessage("발주확정 기록 + 송장파일 생성 중…");
     const ok = await handleConfirmAndGenerateInvoice();
     if (!ok) { setAutoStartMessage("자동 진행이 중간에 멈췄어요. 아래 빨간 안내를 확인해 주세요."); return; }
-    setAutoStartMessage("송장파일을 만들었고 한진 송장 자동 출력을 열었어요. 출력이 끝나면 3번 '쉽먼트파일 생성'을 눌러 주세요.");
+    setAutoStartMessage("송장파일을 만들었어요. 한진 출력 결과를 기다린 뒤 쉽먼트·PDF·통합 출력문서까지 자동으로 이어갑니다.");
     window.location.href = "hanjinauto:run";
+    void continueAfterHanjinPrint();
   };
   const barcodeGeneratedForAll = groups.every(group => group.barcodeFileName);
   const outputSetGeneratedForAll = groups.every(group => group.outputSetGeneratedAt);
@@ -986,7 +1027,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
         </div>
         {outputSetGeneratedForAll && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px", marginTop: "8px" }}>
-            {([["folder", "드라이브 웹 폴더 열기"], ["labels", "부착문서 열기"], ["manifests", "동봉내역서 열기"], ["barcode", "바코드 파일 열기"]] as [OutputSetLinkKind, string][]).map(([kind, label]) => (
+            {([["folder", "드라이브 웹 폴더 열기"], ["combined", "통합 PDF 열기 · 한 번 출력"], ["barcode", "바코드 파일 열기"]] as [OutputSetLinkKind, string][]).map(([kind, label]) => (
               <button key={kind} type="button" className={kind === "folder" ? "softSageButton" : "softBeigeButton"} disabled={Boolean(openingLink)} onClick={() => void handleOpenOutputLink(kind)} style={{ width: "100%", opacity: openingLink ? 0.6 : 1 }}>
                 {openingLink === kind ? "여는 중..." : label}
               </button>

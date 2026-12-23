@@ -510,6 +510,18 @@ export async function buildMergedManifestPdf(groups: ShipmentPrintGroup[]): Prom
   return output.save();
 }
 
+/** 부착문서와 동봉내역서를 인쇄 순서대로 한 PDF에 넣는다. 한 번의 인쇄 작업으로 두 문서를 함께 출력한다. */
+export async function buildCombinedShipmentDocumentsPdf(groups: ShipmentPrintGroup[]): Promise<Uint8Array> {
+  const [labels, manifests] = await Promise.all([buildFourUpLabelPdf(groups), buildMergedManifestPdf(groups)]);
+  const output = await PDFDocument.create();
+  for (const bytes of [labels, manifests]) {
+    const source = await PDFDocument.load(bytes);
+    const pages = await output.copyPages(source, source.getPageIndices());
+    pages.forEach(page => output.addPage(page));
+  }
+  return output.save();
+}
+
 function canvas(width = 561, height = 295): HTMLCanvasElement {
   const element = document.createElement("canvas");
   element.width = width;

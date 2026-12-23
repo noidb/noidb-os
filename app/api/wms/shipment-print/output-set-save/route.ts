@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         ok: true, found: true, folder: token,
         folderUrl: `https://drive.google.com/drive/folders/${folderId}`,
-        labelsUrl: fileUrl("01_"), manifestsUrl: fileUrl("02_"), barcodeUrl: fileUrl("03_"),
+        combinedUrl: fileUrl("01_부착문서_동봉내역서_통합"), labelsUrl: fileUrl("01_"), manifestsUrl: fileUrl("02_"), barcodeUrl: fileUrl("03_"),
       }, { headers });
     }
 

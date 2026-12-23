@@ -5,8 +5,7 @@ import type { PickingWaveItem, ShipmentOutputGeneration } from "@/lib/wms/pickin
 import { loadShipmentPrintGroups } from "@/lib/wms/load-shipment-print-groups";
 import {
   buildBarTenderWorkbook,
-  buildFourUpLabelPdf,
-  buildMergedManifestPdf,
+  buildCombinedShipmentDocumentsPdf,
   buildShipmentPrintZip,
   buildTransactionStatementPdf,
 } from "@/lib/wms/shipment-print-client";
@@ -38,16 +37,15 @@ export default function ShipmentOutputSetSection({ waveId, items, generation, ge
       const data = await centerLabelResponse.json().catch(() => ({}));
       throw new Error(data.error || "물류센터 라벨을 생성하지 못했습니다.");
     }
-    const [labelsPdf, manifestsPdf, barcodeXlsx, transactionPdf, centerLabelXlsx] = await Promise.all([
-      buildFourUpLabelPdf(groups), buildMergedManifestPdf(groups), buildBarTenderWorkbook(groups), buildTransactionStatementPdf(groups),
+    const [documentsPdf, barcodeXlsx, transactionPdf, centerLabelXlsx] = await Promise.all([
+      buildCombinedShipmentDocumentsPdf(groups), buildBarTenderWorkbook(groups), buildTransactionStatementPdf(groups),
       centerLabelResponse.arrayBuffer().then(buffer => new Uint8Array(buffer)),
     ]);
     const outputFiles = [
-      { name: "01_부착문서_4분할.pdf", bytes: labelsPdf },
-      { name: "02_동봉내역서_통합.pdf", bytes: manifestsPdf },
-      { name: `03_바코드출력_${outputDateToken}_최종.xlsx`, bytes: barcodeXlsx },
-      { name: "04_물류센터_라벨.xlsx", bytes: centerLabelXlsx },
-      { name: "05_거래명세서.pdf", bytes: transactionPdf },
+      { name: "01_부착문서_동봉내역서_통합.pdf", bytes: documentsPdf },
+      { name: `02_바코드출력_${outputDateToken}_최종.xlsx`, bytes: barcodeXlsx },
+      { name: "03_물류센터_라벨.xlsx", bytes: centerLabelXlsx },
+      { name: "04_거래명세서.pdf", bytes: transactionPdf },
     ];
     const zip = await buildShipmentPrintZip(outputFiles);
     const fileName = `Shipment_출력세트_${outputDateToken}_${activeGeneration.generationId}.zip`;

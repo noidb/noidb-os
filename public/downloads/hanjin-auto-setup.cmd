@@ -19,6 +19,13 @@ reg add "HKCU\Software\Classes\hanjinauto" /ve /t REG_SZ /d "URL:Hanjin Auto Pri
 reg add "HKCU\Software\Classes\hanjinauto" /v "URL Protocol" /t REG_SZ /d "" /f >nul
 reg add "HKCU\Software\Classes\hanjinauto\shell\open\command" /ve /t REG_SZ /d "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"%DIR%\run.ps1\"" /f >nul
 if errorlevel 1 goto failed
+rem Output-set print helper: waits for the combined PDF in Google Drive and sends it to the Windows default printer.
+powershell -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing 'https://noidb-os.vercel.app/downloads/print_shipment_documents.ps1' -OutFile '%DIR%\print_shipment_documents.ps1' -TimeoutSec 30 } catch { exit 1 }"
+if errorlevel 1 goto failed
+reg add "HKCU\Software\Classes\noidbprint" /ve /t REG_SZ /d "URL:NOID-B Output Set Print" /f >nul
+reg add "HKCU\Software\Classes\noidbprint" /v "URL Protocol" /t REG_SZ /d "" /f >nul
+reg add "HKCU\Software\Classes\noidbprint\shell\open\command" /ve /t REG_SZ /d "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"%DIR%\print_shipment_documents.ps1\" \"%%1\"" /f >nul
+if errorlevel 1 goto failed
 rem Dedicated Hanjin Chrome: debug port (this PC only) + silent printing.
 set "CHROME="
 for /f "tokens=2,*" %%A in ('reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe" /ve 2^>nul ^| find "REG_SZ"') do set "CHROME=%%B"
