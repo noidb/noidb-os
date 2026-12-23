@@ -4896,11 +4896,6 @@ export default function Home() {
           </div>
         )}
 
-        <div className="slotAddButtons">
-          <button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button>
-          <button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button>
-          <button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button>
-        </div>
         {slotCopyMessage && <p className="note">{slotCopyMessage}</p>}
         </div>
 
@@ -5078,6 +5073,7 @@ export default function Home() {
             request={aiRequest}
             onSectionCount={setAiSectionCount}
             slotMode
+            slotButtons={<><button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button><button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button><button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button></>}
             onAddToList={items => {
               // 2026-11-17 칸에서 시작한 AI 편집(slotKey 있음)은 같은 칸에 넣고, 원래 사진은 목록으로 되돌린다.
               const toSlots = items.filter(item => item.slotKey);

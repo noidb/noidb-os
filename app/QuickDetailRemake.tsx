@@ -94,6 +94,7 @@ type Props = {
   slotMode?: boolean;
   /** 5번 상세페이지에서 기존 상세페이지를 가져오고 자르는 1번 작업만 따로 보여 준다. */
   sourceOnly?: boolean;
+  slotButtons?: React.ReactNode;
   /** 5번 쿠팡 등록이미지(목록·칸)의 사진. 상세페이지 없이 여기서 골라 바로 AI 편집을 시작할 수 있다. */
   poolImages?: Array<{ dataUrl: string; fileName: string }>;
   /** 2026-12-11 지금 5번 이미지 목록·칸에 실제로 있는 사진(dataUrl·source). 여기서 빠진 사진은 '추가됨'으로 보지 않고 다시 넣을 수 있게 한다. */
@@ -639,7 +640,7 @@ function ZoomableThumb({ src, alt, view, disabled, onView, onOpen }: { src: stri
   );
 }
 
-export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, onSectionCount, reviewHostId, slotMode = false, sourceOnly = false, poolImages = [], presentImages }: Props) {
+export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, onSectionCount, reviewHostId, slotMode = false, sourceOnly = false, slotButtons, poolImages = [], presentImages }: Props) {
   const [domeSplitBusy, setDomeSplitBusy] = useState(false);
   const [domeSplitMessage, setDomeSplitMessage] = useState("");
   const [pickingPool, setPickingPool] = useState(false);
@@ -1747,6 +1748,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         {message && originalSections.length === 0 && <p>{message}</p>}
       </article>}
     </div>
+    {slotMode && slotButtons && <div className={styles.slotEditorButtons}>{slotButtons}</div>}
 
     {pickingPool && (
       <div style={{ marginTop: 16, padding: 12, border: "1px solid #d8d3cc", borderRadius: 10, background: "#faf9f7" }}>
