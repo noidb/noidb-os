@@ -646,6 +646,52 @@ function ZoomableThumb({ src, alt, view, disabled, onView, onOpen }: { src: stri
   );
 }
 
+type LightboxItem = { key: string; label: string; load: () => Promise<string | null> };
+/** 2026-12-24 보관한 사진 크게 보기: 휠 확대, 끌어서 이동, ←/→ 넘기기, ESC·바깥 클릭으로 닫기. */
+function PhotoLightbox({ items, start, onClose }: { items: LightboxItem[]; start: number; onClose: () => void }) {
+  const [index, setIndex] = useState(start);
+  const [src, setSrc] = useState("");
+  const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const item = items[index];
+  useEffect(() => {
+    let alive = true;
+    setSrc(""); setView({ zoom: 1, x: 0, y: 0 });
+    void item?.load().then(value => { if (alive) setSrc(value || ""); });
+    return () => { alive = false; };
+  }, [index, item]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+      else if (event.key === "ArrowLeft") setIndex(current => Math.max(0, current - 1));
+      else if (event.key === "ArrowRight") setIndex(current => Math.min(items.length - 1, current + 1));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [items.length, onClose]);
+  if (!item) return null;
+  const navButton = { position: "absolute" as const, top: "50%", transform: "translateY(-50%)", width: 44, height: 64, border: 0, borderRadius: 8, background: "rgba(255,255,255,.85)", fontSize: 24, cursor: "pointer" };
+  return createPortal(
+    <div role="dialog" aria-label="보관한 사진 크게 보기" onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(20,20,20,.88)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <div onClick={event => event.stopPropagation()} onWheel={event => { event.preventDefault(); setView(current => ({ ...current, zoom: Math.max(1, Math.min(8, current.zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15))) })); }}
+        onPointerDown={event => { drag.current = { x: event.clientX, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId); }}
+        onPointerMove={event => { const start0 = drag.current; if (!start0) return; drag.current = { x: event.clientX, y: event.clientY }; setView(current => ({ ...current, x: current.x + event.clientX - start0.x, y: current.y + event.clientY - start0.y })); }}
+        onPointerUp={() => { drag.current = null; }} onDoubleClick={() => setView({ zoom: 1, x: 0, y: 0 })}
+        style={{ width: "min(92vw, 92vh)", height: "min(92vw, 92vh)", overflow: "hidden", borderRadius: 8, background: "#111", cursor: "grab", touchAction: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {src
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={src} alt={item.label} draggable={false} style={{ maxWidth: "100%", maxHeight: "100%", transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`, userSelect: "none" }} />
+          : <span style={{ color: "#ddd", fontSize: 14 }}>사진을 불러오는 중…</span>}
+      </div>
+      <div onClick={event => event.stopPropagation()} style={{ position: "absolute", top: 12, left: 0, right: 0, textAlign: "center", color: "#fff", fontSize: 13, fontWeight: 700 }}>{item.label} · {index + 1}/{items.length} · 휠 확대 · 끌어서 이동 · ←→ 넘기기 · ESC 닫기</div>
+      {index > 0 && <button type="button" aria-label="이전 사진" onClick={event => { event.stopPropagation(); setIndex(index - 1); }} style={{ ...navButton, left: 16 }}>‹</button>}
+      {index < items.length - 1 && <button type="button" aria-label="다음 사진" onClick={event => { event.stopPropagation(); setIndex(index + 1); }} style={{ ...navButton, right: 16 }}>›</button>}
+      <button type="button" aria-label="닫기" onClick={onClose} style={{ position: "absolute", top: 10, right: 16, height: 34, padding: "0 14px", border: 0, borderRadius: 8, background: "#e9ddcf", fontWeight: 700, cursor: "pointer" }}>닫기 (ESC)</button>
+    </div>,
+    document.body,
+  );
+}
+
 export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, slotAnchorSelected = false, onEditingChange, request = null, onSectionCount, reviewHostId, slotMode = false, sourceOnly = false, slotButtons, poolImages = [], presentImages }: Props) {
   const [domeSplitBusy, setDomeSplitBusy] = useState(false);
   const [domeSplitMessage, setDomeSplitMessage] = useState("");
@@ -1534,6 +1580,18 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
     window.addEventListener(KEPT_CHANGED_EVENT, load);
     return () => window.removeEventListener(KEPT_CHANGED_EVENT, load);
   }, []);
+  const [lightbox, setLightbox] = useState<{ items: LightboxItem[]; start: number } | null>(null);
+  const openKeptLightbox = (startId: string) => {
+    const items: LightboxItem[] = kept.map(item => ({ key: item.id, label: `${item.modelName} ${new Date(item.savedAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`, load: async () => { const full = await getKeptPhoto(item.id); return full?.source || full?.dataUrl || item.thumb; } }));
+    setLightbox({ items, start: Math.max(0, kept.findIndex(item => item.id === startId)) });
+  };
+  const openDraftLightbox = async (light: QuickDetailDraft) => {
+    const draft = await getQuickDraft(light.id);
+    if (!draft) { setMessage("작업을 읽지 못했습니다. 다시 눌러 주세요."); return; }
+    const edited = new Map(draft.editedSections.map(item => [item.id, item]));
+    const items: LightboxItem[] = draft.originalSections.map((section, index) => ({ key: `${light.id}-${section.id}`, label: `${draft.modelName || "작업"} ${index + 1}${edited.has(section.id) ? " (AI 편집)" : ""}`, load: async () => (edited.get(section.id) || section).dataUrl }));
+    if (items.length) setLightbox({ items, start: 0 });
+  };
   async function addKeptToPool(light: KeptPhoto) {
     const full = await getKeptPhoto(light.id);
     if (!full) { setMessage("보관한 사진을 읽지 못했습니다. 다시 눌러 주세요."); return; }
@@ -1549,19 +1607,23 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
         {kept.map(item => (
           <span key={item.id} style={{ display: "inline-flex", flexDirection: "column", alignItems: "stretch", gap: 4, padding: 6, border: "1px solid #d8d3cc", borderRadius: 8, background: "#f4f1ec", fontSize: 11, width: 128 }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={item.thumb} alt={item.fileName} title="누르면 위쪽 사진 목록에 넣습니다" style={{ width: "100%", height: 116, objectFit: "cover", borderRadius: 6, cursor: "pointer" }} onClick={() => void addKeptToPool(item)} />
+            <img src={item.thumb} alt={item.fileName} title="누르면 크게 봅니다(휠 확대·끌어 이동·←→ 넘기기)" style={{ width: "100%", height: 116, objectFit: "cover", borderRadius: 6, cursor: "zoom-in" }} onClick={() => openKeptLightbox(item.id)} />
             <strong style={{ wordBreak: "break-all" }}>{item.modelName}</strong>
             <span style={{ color: "#77716a" }}>{new Date(item.savedAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
-            <button type="button" className="secondaryButton compactFieldButton" onClick={() => void deleteKeptPhotos([item.id])}>삭제</button>
+            <span style={{ display: "flex", gap: 4 }}>
+              <button type="button" className="secondaryButton compactFieldButton" style={{ flex: 1 }} onClick={() => void addKeptToPool(item)} title="위쪽 사진 목록에 넣습니다">목록에 넣기</button>
+              <button type="button" className="secondaryButton compactFieldButton" onClick={() => void deleteKeptPhotos([item.id])}>삭제</button>
+            </span>
           </span>
         ))}
       </div>
       {(latestDraft || oldDrafts.length > 0) && <details style={{ marginTop: 4 }}>
-        <summary style={{ cursor: "pointer", fontSize: 12, color: "#77716a" }}>방금 작업·예전 자동 보관 {drafts.length}개 (누르면 AI 편집한 사진을 위쪽 사진 목록에 넣습니다)</summary>
+        <summary style={{ cursor: "pointer", fontSize: 12, color: "#77716a" }}>방금 작업·예전 자동 보관 {drafts.length}개 (이름을 누르면 AI 편집한 사진을 위쪽 사진 목록에 넣고, 🔍는 크게 봅니다)</summary>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
           {[...(latestDraft ? [latestDraft] : []), ...oldDrafts].map(draft => (
             <span key={draft.id} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #d8d3cc", borderRadius: 8, background: "#f4f1ec", fontSize: 12 }}>
               <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void loadDraftToPool(draft)}>{draft.id === LATEST_DRAFT_ID ? "방금 작업(임시) · " : draft.id.startsWith("auto-") ? `자동 보관 ${new Date(draft.savedAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ` : "예전 · "}{draft.modelName || "이름 없는 작업"} · {draft.originalSections.length}장 · AI {draft.editedSections.length}장{draft.result ? " · 완성" : ""}</button>
+              <button type="button" className="secondaryButton compactFieldButton" onClick={() => void openDraftLightbox(draft)} title="이 작업의 사진을 크게 봅니다">🔍</button>
               <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void removeDraft(draft.id)}>삭제</button>
             </span>
           ))}
@@ -2019,5 +2081,6 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
 
     {!slotMode && !sourceOnly && (reviewHost ? createPortal(reviewBlock, reviewHost) : reviewBlock)}
     {slotMode && draftsHost && (drafts.length > 0 || kept.length > 0) && createPortal(slotDraftList, draftsHost)}
+    {lightbox && <PhotoLightbox items={lightbox.items} start={lightbox.start} onClose={() => setLightbox(null)} />}
   </div>;
 }
