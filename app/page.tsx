@@ -1039,7 +1039,7 @@ export default function Home() {
       const legacyKey = localStorage.getItem(LAURA_DRAFT_STORAGE_KEY) ? LAURA_DRAFT_STORAGE_KEY : LEGACY_DRAFT_STORAGE_KEY;
       const legacyRaw = localStorage.getItem(legacyKey);
       const raw = localStorage.getItem(DRAFT_STORAGE_KEY) || legacyRaw;
-      if (!raw) { void restoreLastOpenDraft(); return; }
+      if (!raw) return;
       if (legacyRaw) {
         localStorage.setItem(DRAFT_STORAGE_KEY, raw);
         localStorage.removeItem(legacyKey);
@@ -3009,6 +3009,7 @@ export default function Home() {
       uploadPool, title, tags,
       labelManufactureYearMonth, labelManufacturerName, labelImporterName, reregisterModelName, reregisterOldTitle, rocketNewModel, logoAppliedPreview,
       registrationUploadReady: registrationUploadReadyRef.current?.model === model ? registrationUploadReadyRef.current : null,
+      costExVatInput, extra01, extra02, extra03, titleBackup, tagsBackup,
     },
   });
 
@@ -3016,6 +3017,13 @@ export default function Home() {
     if (draftSavingRef.current) return;
     if (!model) {
       setDraftStatus("모델명을 먼저 입력해주세요.");
+      return;
+    }
+    const hasWork = Boolean(product.modelName?.trim() || product.colors?.trim() || product.coupangTitle?.trim() || product.dimension?.trim() || photos.length || uploadPool.length
+      || mainWear || allOptions || detailCut || wear01 || wear02 || extra01 || extra02 || extra03 || customSlots.length || detailImages.length
+      || Object.keys(variantThumbs).length || Object.keys(optionThumbs).length);
+    if (!hasWork) {
+      setDraftStatus("아직 입력한 내용이 없어서 임시저장하지 않았습니다.");
       return;
     }
     draftSavingRef.current = true;
@@ -3182,6 +3190,14 @@ export default function Home() {
       ? String(data.reregisterModelName)
       : prev && prev.trim().toLowerCase() === draftModel ? prev : "");
     setUploadPool(Array.isArray(data.uploadPool) ? data.uploadPool : []);
+    setCostExVatInput(typeof data.costExVatInput === "string" ? data.costExVatInput : "");
+    setExtra01(data.extra01 || null);
+    setExtra02(data.extra02 || null);
+    setExtra03(data.extra03 || null);
+    setTitleBackup(typeof data.titleBackup === "string" ? data.titleBackup : "");
+    setTagsBackup(typeof data.tagsBackup === "string" ? data.tagsBackup : "");
+    // 저장해 둔 사이즈는 사용자가 정한 값이니 AI 분석이 기본값으로 덮지 않게 한다.
+    sizesUserEditedRef.current = Boolean((data.product?.sizes || "").trim());
     restoreRegistrationReady(data.registrationUploadReady, String(data.product?.category || ""), String(data.product?.modelName || record.model || ""));
     setShowDrafts(false);
     setDraftStatus(data.cloudOnly
@@ -3237,43 +3253,6 @@ export default function Home() {
     return true;
   };
 
-  // 2026-12-17 새로고침·창을 닫았다 다시 열면 마지막으로 작업하던 상품을 자동으로 이어서 연다(임시저장 버튼을 안 눌러도 됨).
-  const restoreLastOpenDraft = async () => {
-    let last = "";
-    try { last = localStorage.getItem(LAST_OPEN_MODEL_KEY) || ""; } catch { return; }
-    if (!last) return;
-    const record = await getProductDraft(last).catch(() => null);
-    if (!record) return;
-    loadDraft(record);
-    setDraftStatus(`${record.model} 마지막 작업을 이어서 열었습니다. (새 상품은 위의 '전체 초기화')`);
-  };
-
-  // 2026-12-17 자동 임시저장: 내용이 바뀌고 몇 초 지나면 이 기기에 저장(사진 포함), 다른 기기 동기화는 3분에 한 번만.
-  const lastCloudSyncRef = useRef(0);
-  const autoSaveDraft = async () => {
-    if (draftSavingRef.current || !model.trim()) return;
-    draftSavingRef.current = true;
-    try {
-      const record = buildDraftRecord();
-      await saveProductDraft(record);
-      try { localStorage.setItem(LAST_OPEN_MODEL_KEY, record.model); } catch { /* 무시 */ }
-      setDrafts(current => mergeProductDrafts(current, [record]));
-      setDraftStatus(`${record.model} 자동 임시저장됨 ${new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`);
-      if (Date.now() - lastCloudSyncRef.current > 180000) {
-        lastCloudSyncRef.current = Date.now();
-        void postGoogleSheet({
-          action: "cloudDraftSave",
-          record: {
-            model: record.model,
-            savedAt: record.savedAt,
-            data: { product, analysis, title, tags,
-              labelManufactureYearMonth, labelManufacturerName, labelImporterName, reregisterModelName, rocketNewModel, cloudOnly: true },
-          },
-        }, AbortSignal.timeout(15000)).catch(() => undefined);
-      }
-    } catch { /* 자동 저장 실패는 조용히 넘기고 다음 변경 때 다시 시도 */ }
-    finally { draftSavingRef.current = false; }
-  };
   const openDraftFull = async (record: ProductDraftRecord) => {
     if (!(record.data as any)?.__slim) { loadDraft(record); return; }
     const full = await getProductDraft(record.model).catch(() => null);
@@ -3290,23 +3269,7 @@ export default function Home() {
     if (full) { loadDraft(full); setDraftStatus(`${name} 덮어쓰기 전 저장본을 불러왔습니다. 맞으면 '임시저장'을 눌러 다시 저장하세요.`); }
     else setDraftStatus("이전 저장본을 읽지 못했습니다. 다시 눌러 주세요.");
   };
-  const autoSaveDraftRef = useRef(autoSaveDraft);
-  autoSaveDraftRef.current = autoSaveDraft;
-  useEffect(() => {
-    if (!model.trim()) return;
-    const timer = window.setTimeout(() => { void autoSaveDraftRef.current(); }, 15000);
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, product, analysis, photos, mainWear, allOptions, optionThumbs, variantThumbs, detailCut, wear01, wear02, customSlots,
-    detailImages, detailHeader, detailFooter, detailPreview, uploadPool, title, tags,
-    labelManufactureYearMonth, labelManufacturerName, labelImporterName]);
-  // 창을 숨기거나 닫기 직전(새로고침 포함)에도 한 번 더 저장을 시도한다.
-  useEffect(() => {
-    const flush = () => { if (document.visibilityState === "hidden") void autoSaveDraftRef.current(); };
-    document.addEventListener("visibilitychange", flush);
-    window.addEventListener("pagehide", flush);
-    return () => { document.removeEventListener("visibilitychange", flush); window.removeEventListener("pagehide", flush); };
-  }, []);
+  // 2026-12-24 자동 임시저장은 모두 껐다. 사용자가 '임시저장' 버튼을 누를 때만 그 화면 상태를 통째로 저장한다.
 
   // 2026-11-11 검수 화면의 '이 컴퓨터에서 열기'가 임시저장 목록에 넣어 둔 상품을 바로 연다(주소 ?openDraft=모델명).
   useEffect(() => {

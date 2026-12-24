@@ -29,7 +29,7 @@ export function mergeProductDrafts(...groups: ListedProductDraft[][]): ListedPro
   }
   return [...records.values()]
     .sort((a, b) => b.savedAt - a.savedAt)
-    .slice(0, 20)
+    .slice(0, 200)
     .map(record => {
       const localCopy = localCopies.get(record.model);
       return !isLocalDraft(record) && localCopy ? { ...record, localCopy } : record;

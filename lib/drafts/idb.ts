@@ -2,7 +2,7 @@ const DB_NAME = "laura-product-drafts";
 const LEGACY_DB_NAME = ["noi", "db-product-drafts"].join("");
 const STORE_NAME = "drafts";
 const DB_VERSION = 1;
-const MAX_DRAFTS = 20;
+const MAX_DRAFTS = 200;
 /** 2026-12-17 '전체 파일 저장' 순간의 화면 보관본. 임시저장과 같은 저장소를 쓰되 이름표로 구분하고, 임시저장 목록·개수 제한에는 넣지 않는다. */
 const SNAPSHOT_PREFIX = "__quote_snapshot__:";
 const PREVIOUS_PREFIX = "__quote_prev__:";
@@ -128,13 +128,13 @@ async function backupBeforeShrink(record: ProductDraftRecord) {
     try {
       const store = () => db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME);
       let existing: ProductDraftRecord | undefined;
-      if (prevCount === undefined || prevCount > count) {
+      {
         existing = await requestResult(store().get(record.model)) as ProductDraftRecord | undefined;
         if (prevCount === undefined) prevCount = existing ? countDraftImages(existing.data) : 0;
       }
-      if (!existing || !((prevCount ?? 0) > count)) return;
+      if (!existing) return;
       const old = await requestResult(store().get(BACKUP_PREFIX + key)) as ProductDraftRecord | undefined;
-      if (old && countDraftImages(old.data) >= (prevCount ?? 0)) return;
+      if (old && countDraftImages(old.data) > countDraftImages(existing.data)) return;
       const tx = db.transaction(STORE_NAME, "readwrite");
       const done = new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
       tx.objectStore(STORE_NAME).put({ model: BACKUP_PREFIX + key, savedAt: existing.savedAt, data: existing.data });
