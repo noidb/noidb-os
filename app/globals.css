@@ -1196,5 +1196,5 @@ html,body{overflow-x:clip}
 /* 2026-12-24 사진 카드 아래 ↔ 스크롤바 사이도 6px(스크롤바 아래 ↔ 1번 카드도 6px). */
 .uploadPoolSticky .uploadPool{padding-bottom:6px!important}
 /* 2026-12-24 '칸 삭제'는 아래 버튼 줄에서 빼서 카드 왼쪽 위 작은 연한 빨강 버튼으로(오른쪽 위 체크박스와 대칭). 도매꾹 표시가 함께 있으면 그 아래로. */
-.imageSlotGrid .slotActions .slotRemoveCorner{position:absolute;left:8px;top:8px;z-index:3;flex:none;width:auto;min-width:0;min-height:0;height:24px;padding:0 8px;font-size:11px;font-weight:700;border:1px solid #efc9c0;background:#f9e6e1;color:#b4554a;border-radius:6px;grid-column:auto}
+.imageSlotGrid .slotActions .slotRemoveCorner{position:absolute;left:8px;top:8px;z-index:3;flex:none!important;width:auto!important;min-width:0!important;min-height:0!important;height:24px;padding:0 8px!important;font-size:11px!important;font-weight:700;border:1px solid #efc9c0;background:#f9e6e1;color:#b4554a;border-radius:6px;grid-column:auto}
 .imageSlotGrid .slotActions:has(.slotRemoveCorner) .slotDomeBadge{top:38px}
