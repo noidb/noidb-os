@@ -1253,10 +1253,18 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     if (!isWear && styleAnchor) references.push({ dataUrl: await shrinkForUpload(styleAnchor.dataUrl), role: "style-reference" });
     const colorRefSection = color === "reference" ? originalSections.find(item => item.id === colorRefId) : undefined;
     if (colorRefSection) references.push({ dataUrl: await shrinkForUpload(colorRefSection.dataUrl), role: "color-reference" });
+const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode: saveMode && !hiRes, hiRes, category, productGender, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && matchProductColor && (!color || color === "original"), references: refs });
+    // 2026-12-24 서버는 요청이 약 4.5MB를 넘으면 받지 못한다(원본+기준+색 견본 3장이 함께 가면 넘을 수 있다). 크면 참고 사진을 더 줄여 다시 만든다.
+    let bodyText = buildBody(references);
+    for (const side of [1152, 896]) {
+      if (bodyText.length <= 3_900_000) break;
+      const shrunk = await Promise.all(references.map(async item => ({ ...item, dataUrl: await shrinkForUpload(item.dataUrl, side, 0.85) })));
+      bodyText = buildBody(shrunk);
+    }
     const response = await fetch("/api/image-generator/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode: saveMode && !hiRes, hiRes, category, productGender, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && matchProductColor && (!color || color === "original"), references }),
+      body: bodyText,
       signal: typeof AbortSignal.any === "function" ? AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(330000)]) : signal,
     }).catch(error => { if (error instanceof DOMException && error.name === "TimeoutError") throw new Error("AI 편집 답이 5분이 넘도록 오지 않아 멈췄습니다. 서버가 느리거나 사진이 커서일 수 있습니다. 잠시 후 다시 눌러 주세요(이 사진 비용이 나갔는지는 OpenAI 사용량에서 확인하세요)."); throw error; });
     // 서버가 JSON이 아닌 글자(용량 초과·시간 초과 등)를 돌려줘도 알아보기 쉬운 안내가 나오게 한다.
