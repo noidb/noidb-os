@@ -144,7 +144,8 @@ async function analysisPhotoDataUrl(photo: ProductPhoto): Promise<string> {
 }
 // originDataUrl: 위 이미지 목록에서 칸으로 끌어올 때의 "목록 모양" 그대로의 사진. 삭제하면 편집본이 아니라 이걸로 목록에 돌아간다.
 // kind: AI 사진편집에서 확인한 제품컷·착용컷 구분(빈 칸 자동 채우기에 쓴다).
-type SlotImage = { dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear" };
+type SlotImage = { dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
+// preEraseSource: 잡티 지우기를 처음 하기 직전의 원본 사진. 크게 보기(전/후)의 '보정 전'에 쓴다. 다른 사진으로 바꾸면 사라진다(임시저장에는 함께 저장).
 
 // 2026-11-10 칸 → 칸 복사. 칸 위에서 Ctrl+C 하면 그 칸 사진을(원본·확대 위치까지) 이 앱 안에 담아 두고,
 // 시스템 클립보드에는 확인용 표시 글자만 넣는다. 다른 칸에서 Ctrl+V 하면 복사본이 들어간다.
@@ -5937,7 +5938,7 @@ function SlotCompareModal({ before, after, title, onClose }: { before: string; a
         onPointerUp={() => { dragRef.current = null; }}
         onPointerCancel={() => { dragRef.current = null; }}
         onDoubleClick={() => apply(1, { x: 0, y: 0 })}>
-        {box("보정 전 (확대·밝기·선명도·각도 적용 전)", before)}
+        {box("보정 전 (잡티 지우기·확대·밝기·선명도·각도 적용 전)", before)}
         {box("보정 후 (지금 보정한 결과)", after)}
       </div>
       <div className="slotCompareFoot">
@@ -6271,9 +6272,10 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
   };
 
   // 칠한 길을 받아 원본 사진에서 지우고, 같은 확대·위치·각도로 다시 만든다.
-  const swapSource = async (nextSource: string) => {
+  const swapSource = async (nextSource: string, keepOriginal?: string) => {
     const dataUrl = await renderSquareCrop(nextSource, viewRef.current);
-    onChange({ ...valueRef.current, dataUrl, source: nextSource, crop: viewRef.current });
+    const preEraseSource = valueRef.current.preEraseSource || keepOriginal;
+    onChange({ ...valueRef.current, dataUrl, source: nextSource, crop: viewRef.current, ...(preEraseSource ? { preEraseSource } : {}) });
   };
 
   const applyStroke = async (stroke: BlemishStroke): Promise<boolean> => {
@@ -6285,7 +6287,7 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
       if (after !== before) {
         undoRef.current = [...undoRef.current, before].slice(-3);
         setUndoCount(undoRef.current.length);
-        await swapSource(after);
+        await swapSource(after, before);
         changed = true;
       }
     } catch { /* 지우기에 실패하면 사진은 그대로 둔다 */ }
@@ -6312,7 +6314,7 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
       // 250ms 늦게 저장되는 값이 아니라, 지금 화면의 보정값으로 바로 만든다.
       const [after, before] = await Promise.all([
         renderSquareCrop(sourceRef.current, viewRef.current),
-        renderSquareCrop(sourceRef.current, { zoom: 1, x: 0, y: 0 }),
+        renderSquareCrop(valueRef.current.preEraseSource || sourceRef.current, { zoom: 1, x: 0, y: 0 }),
       ]);
       setCompare({ before, after });
     } catch { /* 만들지 못하면 열지 않는다 */ }
@@ -6443,7 +6445,7 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
           </label>
           <div className="slotRetouch">
             <button type="button" className={"softApricotButton" + (eraseOn ? " slotRetouchOn" : "")}
-              onClick={() => { if (!eraseOn) setEraseStartSrc(sourceRef.current); setEraseOn(on => !on); }}>
+              onClick={() => { if (!eraseOn) setEraseStartSrc(valueRef.current.preEraseSource || sourceRef.current); setEraseOn(on => !on); }}>
               {eraseOn ? "잡티 지우기 끄기" : "잡티 지우기 켜기"}
             </button>
             <button type="button" className="softBeigeButton" disabled={undoCount === 0 || retouchBusy} onClick={() => void undoRetouch()}>
