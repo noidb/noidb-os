@@ -2573,7 +2573,9 @@ export default function Home() {
   };
 
   const assignPoolItem = (index: number, key: string) => {
-    const slot = uploadPool[index];
+    let slot = uploadPool[index];
+    // 2026-12-24 '이어서 작업'에서 옛 방식으로 불러온 AI 사진(dataUrl=편집본, source=원본)은 칸에 넣으면 원본이 들어가 안 바뀐 것처럼 보였다 → 목록에 보이는 모습(편집본)을 그대로 쓴다.
+    if (slot && slot.kind && slot.source && slot.source !== slot.dataUrl && !slot.crop && !slot.originDataUrl) slot = { ...slot, source: slot.dataUrl };
     if (!slot) { setPhotoMessage("끌어온 사진을 위 사진 목록에서 찾지 못했습니다. 목록이 바뀌었을 수 있으니 한 번 더 끌어 주세요."); return; }
     poolOriginRef.current.set(slot.dataUrl, { index, nextUrl: uploadPool[index + 1]?.dataUrl });
     const previous = getSlotValue(key);
