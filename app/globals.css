@@ -1089,3 +1089,4 @@ html,body{overflow-x:clip}
 .problemReportToast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);z-index:2001;max-width:min(520px,92vw);padding:10px 16px;border-radius:10px;background:#252525;color:#fff;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.25)}
 /* 2026-12-24 위쪽에 붙어 있는 사진 목록·2번 설정 패널: 바깥 흰 바탕·아래 흰 띠·그림자를 투명하게(카드·버튼·사진 칸 자체 모양은 그대로). */
 .uploadPoolSticky{background:transparent;border-bottom:0;box-shadow:none}
+.uploadPoolSticky{margin-bottom:30px}
