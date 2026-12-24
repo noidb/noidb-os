@@ -796,6 +796,8 @@ export default function Home() {
   const [aiRequest, setAiRequest] = useState<{ token: number; append?: boolean; images: Array<{ dataUrl: string; name: string; slotKey: string }> } | null>(null);
   const [aiSectionCount, setAiSectionCount] = useState(0);
   const [aiEditorHost, setAiEditorHost] = useState<HTMLElement | null>(null);
+  /** 2026-12-24 칸의 '기준' 버튼으로 정한 사진 칸: AI 편집할 때 편집하지 않고 배경·톤(착용컷이면 얼굴·옷) 기준으로만 함께 보낸다. */
+  const [aiAnchorKey, setAiAnchorKey] = useState<string | null>(null);
   useEffect(() => { setAiEditorHost(document.getElementById("ai-editor-host")); }, []);
   const [quoteQueueHost, setQuoteQueueHost] = useState<HTMLElement | null>(null);
   useEffect(() => { setQuoteQueueHost(document.getElementById("quote-queue-host")); }, []);
@@ -2594,8 +2596,9 @@ export default function Home() {
   // 칸의 사진을 AI 사진편집으로 보내 바로 편집을 시작한다. 결과는 같은 칸으로 들어온다.
   // 2026-11-17 칸에서 맞춘 확대·위치·각도·밝기·선명도가 그대로 AI에 가도록, 원본이 아니라 맞춘 모습을 다시 그려 보낸다(예전에는 원본을 보내 조정이 모두 사라졌다).
   const requestAiEdit = async (keys: string[], append = false) => {
-    const images: Array<{ dataUrl: string; name: string; slotKey: string }> = [];
+    const images: Array<{ dataUrl: string; name: string; slotKey: string; anchor?: boolean }> = [];
     for (const key of keys) {
+      if (key === aiAnchorKey) continue;
       const slot = getSlotValue(key);
       if (!slot?.dataUrl) continue;
       let dataUrl = slot.dataUrl;
@@ -2605,6 +2608,17 @@ export default function Home() {
       images.push({ dataUrl, name: slot.fileName, slotKey: key });
     }
     if (!images.length) return;
+    // 기준으로 정한 칸의 사진은 편집 대상이 아니라 기준으로만 함께 보낸다.
+    if (aiAnchorKey) {
+      const anchorSlot = getSlotValue(aiAnchorKey);
+      if (anchorSlot?.dataUrl) {
+        let anchorUrl = anchorSlot.dataUrl;
+        if (anchorSlot.source && anchorSlot.crop) {
+          try { anchorUrl = await renderSquareCrop(anchorSlot.source, anchorSlot.crop, 1600); } catch { /* 보이는 사진 그대로 */ }
+        }
+        images.push({ dataUrl: anchorUrl, name: anchorSlot.fileName, slotKey: aiAnchorKey, anchor: true });
+      }
+    }
     setAiPanel(true);
     setAiWorkingSlots(images.map(image => image.slotKey));
     setAiRequest(prev => ({ token: (prev?.token || 0) + 1, append, images }));
@@ -2620,6 +2634,7 @@ export default function Home() {
   const aiSlotProps = (key: string) => ({
     aiEdit: { checked: aiCheckedSlots.includes(key), working: aiWorkingSlots.includes(key), onToggle: () => toggleAiChecked(key), onEdit: () => requestAiEdit([key]) },
     domeThumb: { selected: domeThumbKey === key, onToggle: () => setDomeThumbKey(prev => prev === key ? null : key) },
+    aiAnchor: { selected: aiAnchorKey === key, onToggle: () => setAiAnchorKey(prev => prev === key ? null : key) },
   });
 
   const swapSlots = (sourceKey: string, targetKey: string) => {
@@ -4874,10 +4889,6 @@ export default function Home() {
           </div>)}</div>
         </div>}
 
-        {aiCheckedSlots.length > 0 && <button type="button" className="softSageButton" style={{ marginBottom: 10 }} onClick={() => void requestAiEdit(aiCheckedSlots)}>
-          선택한 {aiCheckedSlots.length}장 AI 편집
-        </button>}
-
         <div className="imageSlotGrid" key={draftRestoreRevision}>
           <ImageSlot
             slotKey="mainWear"
@@ -5037,7 +5048,7 @@ export default function Home() {
             request={aiRequest}
             onSectionCount={setAiSectionCount}
             slotMode
-            slotButtons={<><button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button><button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button><button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button></>}
+            slotButtons={<><button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button><button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button><button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button><button type="button" className="slotRunAiButton" disabled={!aiCheckedSlots.length} onClick={() => void requestAiEdit(aiCheckedSlots)} title="사진 카드에서 'AI 선택'을 체크한 사진을 한꺼번에 AI 편집합니다.">선택한 {aiCheckedSlots.length}장 AI 편집</button></>}
             onAddToList={items => {
               // 2026-11-17 칸에서 시작한 AI 편집(slotKey 있음)은 같은 칸에 넣고, 원래 사진은 목록으로 되돌린다.
               const toSlots = items.filter(item => item.slotKey);
@@ -6250,6 +6261,7 @@ function ImageSlot({
   pickOnClick = true,
   detailOnly = false,
   domeThumb,
+  aiAnchor,
 }: {
   slotKey: string;
   title: string;
@@ -6268,6 +6280,7 @@ function ImageSlot({
   /** 이 칸의 사진을 다음 빈 칸에 복사한다(복사 버튼). */
   onCopy?: () => void;
   /** 2026-11-17 AI 선택 체크와 [AI 편집] 버튼. 편집 결과는 이 칸으로 돌아온다. */
+  aiAnchor?: { selected: boolean; onToggle: () => void };
   aiEdit?: { checked: boolean; showCheck?: boolean; working?: boolean; onToggle: () => void; onEdit: () => void };
   coverSquare?: boolean;
   /** false면 빈 칸을 눌러도 파일 선택 창(탐색기)을 열지 않는다. 붙여넣기 전용 칸에서 칸을 눌러 붙여넣기를 준비할 때 창이 뜨지 않게 한다. */
@@ -6410,6 +6423,7 @@ function ImageSlot({
         {value && aiEdit && <button type="button" className="softSageButton" disabled={aiEdit.working} onClick={aiEdit.onEdit} title="사진 칸 위의 분위기·컬러·의상 설정으로 이 사진만 바로 AI 편집합니다.">{aiEdit.working ? "AI 편집 중…" : "AI 편집"}</button>}
         {value && <button type="button" className={value.locked ? "secondaryButton" : "green"} onClick={() => onChange({ ...value, locked: !value.locked })}>{value.locked ? "수정" : "저장"}</button>}
         {value && domeThumb && <button type="button" className={(domeThumb.selected ? "softSageButton" : "softBeigeButton") + " slotDomeThumb"} onClick={domeThumb.onToggle} title="도매꾹 썸네일로 쓸 사진을 한 장 지정합니다. 다시 누르면 해제됩니다. 도매꾹용 저장 때 모델명_썸네일.jpg로 저장됩니다.">{domeThumb.selected ? "✓ 도매꾹썸네일" : "도매꾹썸네일"}</button>}
+        {value && aiEdit && aiAnchor && <button type="button" className={(aiAnchor.selected ? "softSageButton" : "softBeigeButton") + " slotAiAnchor"} onClick={aiAnchor.onToggle} title="이 사진을 기준으로 정합니다. 다른 칸을 AI 편집할 때 이 사진의 배경·조명·톤(착용컷이면 얼굴·옷)을 따라가고, 이 사진은 편집하지 않습니다. 다시 누르면 해제됩니다.">{aiAnchor.selected ? "✓ 기준" : "기준"}</button>}
         {value && onCopy && <button type="button" onClick={onCopy} title="같은 사진을 다음 빈 칸에 복사합니다. 복사본은 확대·위치를 따로 조절할 수 있습니다. (칸 위에서 Ctrl+C → 다른 칸 위에서 Ctrl+V도 됩니다)">복사</button>}
         {value && <button type="button" className="removeButton" onClick={() => { pendingFileRevision.current += 1; onReturnToPool?.(value); onChange(null); }} title="칸에서 빼서 위쪽 이미지 목록으로 되돌립니다.">삭제</button>}
         {onRemoveSlot && <button type="button" className="removeButton" onClick={onRemoveSlot}>{removeLabel || "칸 삭제"}</button>}

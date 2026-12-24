@@ -1139,3 +1139,9 @@ html,body{overflow-x:clip}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"] button{min-height:32px!important;padding-top:3px!important;padding-bottom:3px!important}
 /* 2026-12-24 고정 영역 아래 ↔ 첫 사진 카드 간격 약 10px로 좁힘. */
 .uploadPoolSticky{margin-bottom:10px}
+/* 2026-12-24 고정 영역 맨 아래 한 줄: +전체옵션·+디테일컷·+착용컷·선택한 N장 AI 편집 4개를 같은 크기로(높이 약 30px). AI 편집 버튼은 초록 계열, 선택 0장이면 비활성. */
+@media(min-width:761px){.uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"]{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:8px!important}}
+@media(max-width:760px){.uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"]{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"] button{min-height:30px!important;padding-top:2px!important;padding-bottom:2px!important;font-size:13px}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"] button.slotRunAiButton{background:#e3ede6;border-color:#c5d6ca;color:#3f574b}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"] button.slotRunAiButton:disabled{opacity:.5;cursor:not-allowed}

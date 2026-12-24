@@ -85,7 +85,7 @@ type Props = {
   /** slotKey가 있으면 그 사진은 목록이 아니라 해당 칸(같은 칸)으로 들어간다. */
   onAddToList: (items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string }>) => void;
   /** 2026-11-17 칸의 [AI 편집] 버튼: 고른 칸 사진을 바로 가져와 AI 편집까지 시작한다. 결과는 slotKey 칸으로 돌아간다. */
-  request?: { token: number; append?: boolean; images: Array<{ dataUrl: string; name: string; slotKey?: string }> } | null;
+  request?: { token: number; append?: boolean; images: Array<{ dataUrl: string; name: string; slotKey?: string; anchor?: boolean }> } | null;
   /** 2026-12-22 아래 '사진별 확인'에 사진이 몇 장 있는지(위 칸의 버튼이 '추가'로 바뀌는 데 쓴다). */
   onSectionCount?: (count: number) => void;
   /** 2026-11-17 "사진별 확인"을 그릴 자리(요소 id). 칸 아래에 두려고 쓴다. 없으면 이 자리에 그대로 그린다. */
@@ -920,7 +920,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
    * 상세페이지 없이 사진 몇 장으로 바로 시작한다(모델컷·제품컷만 골라 AI 편집).
    * 고른 사진이 그대로 "사진별 확인" 목록이 되고, 2·3단계는 상세페이지를 나눴을 때와 똑같다.
    */
-  async function startFromPhotos(images: Array<{ dataUrl: string; name: string; slotKey?: string }>, label: string, autoStart = false, fromSlot = false) {
+  async function startFromPhotos(images: Array<{ dataUrl: string; name: string; slotKey?: string; anchor?: boolean }>, label: string, autoStart = false, fromSlot = false) {
     if (!images.length) return;
     if (busy) { setMessage("지금 다른 AI 편집이 진행 중입니다. 끝난 뒤 다시 눌러주세요."); return; }
     // 2026-11-18 가져올 때는 제품컷·착용컷을 AI로 구분하지 않는다(예전에는 여기서 1분쯤 기다렸고, 3번 버튼이 "작업 중"으로 바뀌었다).
@@ -935,7 +935,10 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       resetWork();
       setOriginalSections(sections);
       slotKeyBySection.current = Object.fromEntries(found.flatMap((item, index) => images[index].slotKey ? [[item.id, images[index].slotKey as string]] : []));
-      setSectionActions(Object.fromEntries(sections.map(section => [section.id, "edit"])));
+      // 2026-12-24 칸의 '기준' 버튼으로 정한 사진은 편집하지 않고(원본 그대로) 구분 전 기준으로 쓴다.
+      const anchorIndex = images.findIndex(image => image.anchor);
+      setSectionActions(Object.fromEntries(sections.map((section, index) => [section.id, index === anchorIndex ? "original" : "edit"])));
+      if (anchorIndex >= 0) setUnsortedAnchorId(found[anchorIndex].id);
       setScanSummary({ found: sections.length, kept: sections.length, excluded: 0 });
       setCut(null);
       setLastCut(null);
@@ -960,7 +963,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       const have = new Set(Object.values(slotKeyBySection.current));
       const fresh = request.images.filter(image => !image.slotKey || !have.has(image.slotKey));
       if (!fresh.length) { setMessage("고른 사진은 이미 아래 편집 목록에 있습니다."); return; }
-      appendSections(fresh.map(image => image.dataUrl), "위 칸에서 고른", fresh.map(image => image.slotKey));
+      appendSections(fresh.map(image => image.dataUrl), "위 칸에서 고른", fresh.map(image => image.slotKey), fresh.map(image => Boolean(image.anchor)));
       return;
     }
     void startFromPhotos(request.images, `칸에서 고른 사진 ${request.images.length}장`, slotMode, true);
@@ -975,13 +978,15 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   }, [autoRun, busy, originalSections]);
 
   /** 2026-12-22 지금 보이는 사진은 그대로 두고 사진만 더 붙인다(기준·색 기준·체크 상태 유지). */
-  function appendSections(dataUrls: string[], from: string, slotKeys: Array<string | undefined> = []) {
+  function appendSections(dataUrls: string[], from: string, slotKeys: Array<string | undefined> = [], anchors: boolean[] = []) {
     if (!dataUrls.length) return;
     const stamp = Date.now().toString(36);
     const added = dataUrls.map((dataUrl, index) => ({ id: `${stamp}-a${index + 1}`, dataUrl, kind: "product" as const, reason: UNSORTED_REASON }));
     added.forEach((section, index) => { const key = slotKeys[index]; if (key) slotKeyBySection.current[section.id] = key; });
     setOriginalSections(current => [...current, ...added]);
-    setSectionActions(current => ({ ...current, ...Object.fromEntries(added.map(section => [section.id, "edit"])) }));
+    setSectionActions(current => ({ ...current, ...Object.fromEntries(added.map((section, index) => [section.id, anchors[index] ? "original" : "edit"])) }));
+    const addedAnchor = added.find((_, index) => anchors[index]);
+    if (addedAnchor) setUnsortedAnchorId(addedAnchor.id);
     setScanSummary(current => current ? { ...current, found: current.found + added.length, kept: current.kept + added.length } : current);
     invalidateResult();
     setMessage(`${from} 사진 ${added.length}장을 맨 아래에 추가했습니다. 기존 사진의 기준·체크는 그대로입니다.`);
