@@ -145,7 +145,7 @@ async function analysisPhotoDataUrl(photo: ProductPhoto): Promise<string> {
 }
 // originDataUrl: 위 이미지 목록에서 칸으로 끌어올 때의 "목록 모양" 그대로의 사진. 삭제하면 편집본이 아니라 이걸로 목록에 돌아간다.
 // kind: AI 사진편집에서 확인한 제품컷·착용컷 구분(빈 칸 자동 채우기에 쓴다).
-type SlotImage = { beforeAi?: string; preEnhance?: string; review?: string; ai?: boolean; keepDup?: boolean; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
+type SlotImage = { aiResult?: { dataUrl: string; source?: string; crop?: SquareCrop; preEnhance?: string; originDataUrl?: string; ai?: boolean }; beforeAi?: string; preEnhance?: string; review?: string; ai?: boolean; keepDup?: boolean; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
 // preEraseSource: 잡티 지우기를 처음 하기 직전의 원본 사진. 크게 보기(전/후)의 '보정 전'에 쓴다. 다른 사진으로 바꾸면 사라진다(임시저장에는 함께 저장).
 
 // 2026-11-10 칸 → 칸 복사. 칸 위에서 Ctrl+C 하면 그 칸 사진을(원본·확대 위치까지) 이 앱 안에 담아 두고,
@@ -6341,6 +6341,21 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
     } finally { setEnhanceBusy(false); }
   };
 
+  // 2026-12-24 AI 편집 결과가 별로면 ↻ 자리의 ↩ 버튼으로 AI 편집 전 원본으로 되돌리고(보정·확대도 초기화), 다시 누르면(↪) AI 결과(돈 낸 것)를 되살린다.
+  const toggleAiOriginal = async () => {
+    const current = valueRef.current;
+    if (current.aiResult) {
+      const saved = current.aiResult;
+      const { aiResult: _drop, ...rest } = current;
+      onChange({ ...rest, dataUrl: saved.dataUrl, source: saved.source, crop: saved.crop, preEnhance: saved.preEnhance, originDataUrl: saved.originDataUrl, ai: saved.ai, preEraseSource: undefined });
+      return;
+    }
+    if (!current.beforeAi) return;
+    const reset = { zoom: 1, x: 0, y: 0, brightness: 0, sharpness: 0, angle: 0 };
+    const dataUrl = await renderSquareCrop(current.beforeAi, reset);
+    onChange({ ...current, dataUrl, source: current.beforeAi, crop: reset, originDataUrl: dataUrl, ai: false, preEnhance: undefined, preEraseSource: undefined, review: undefined, aiResult: { dataUrl: current.dataUrl, source: current.source, crop: current.crop, preEnhance: current.preEnhance, originDataUrl: current.originDataUrl, ai: current.ai } });
+  };
+
   // 칠한 길을 받아 원본 사진에서 지우고, 같은 확대·위치·각도로 다시 만든다.
   const swapSource = async (nextSource: string, keepOriginal?: string) => {
     const dataUrl = await renderSquareCrop(nextSource, viewRef.current);
@@ -6491,7 +6506,9 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
           {quality && <span className={`slotQuality slotQuality-${quality.level}`} title={qualityHint}>{qualityText}</span>}
           <div className="slotCropTools">
             {!locked && <>
-              <button type="button" onClick={() => update({ zoom: 1, x: 0, y: 0, brightness: 0, sharpness: 0, angle: 0 })} title="처음 상태로 되돌리기(확대·위치·밝기·선명도·각도)">↻</button>
+              {value?.beforeAi || value?.aiResult
+                ? <button type="button" className={value?.aiResult ? "slotEnhanceOn" : ""} onClick={() => void toggleAiOriginal()} title={value?.aiResult ? "지금은 AI 편집 전 원본입니다. 누르면 AI 편집 결과를 다시 살립니다." : "AI 편집 결과가 별로면 눌러서 AI 편집 전 원본으로 되돌립니다(보정·확대도 초기화). 다시 누르면 AI 결과가 돌아옵니다."}>{value?.aiResult ? "↪" : "↩"}</button>
+                : <button type="button" onClick={() => update({ zoom: 1, x: 0, y: 0, brightness: 0, sharpness: 0, angle: 0 })} title="처음 상태로 되돌리기(확대·위치·밝기·선명도·각도)">↻</button>}
               <button type="button" disabled={enhanceBusy} onClick={() => void toggleEnhance()} className={valueRef.current.preEnhance ? "slotEnhanceOn" : ""} title={valueRef.current.preEnhance ? "대비·선명도 보정을 되돌립니다(보정 전 사진으로)." : "대비·선명도를 자동으로 올립니다(검정은 깊게, 흰 배경·밝은 하이라이트는 보호, AI 비용 없음). 다시 누르면 되돌립니다."}>✦</button>
               <button type="button" onClick={() => setTuneOpen(open => !open)} title="밝기·선명도·각도·잡티 지우기">☀</button>
             </>}
@@ -6515,6 +6532,7 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
               onDoubleClick={() => update({ ...viewRef.current, angle: 0 })} />
           </label>
           <div className="slotRetouch">
+            <button type="button" className="softApricotButton" style={{ gridColumn: "1 / -1" }} onClick={() => update({ zoom: 1, x: 0, y: 0, brightness: 0, sharpness: 0, angle: 0 })} title="확대·위치·밝기·선명도·각도를 처음 상태로">보기 초기화</button>
             <button type="button" className={"softApricotButton" + (eraseOn ? " slotRetouchOn" : "")}
               onClick={() => { if (!eraseOn) setEraseStartSrc(valueRef.current.preEraseSource || sourceRef.current); setEraseOn(on => !on); }}>
               {eraseOn ? "잡티 지우기 끄기" : "잡티 지우기 켜기"}
