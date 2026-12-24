@@ -42,7 +42,7 @@ import { normalizeCoupangImage } from "@/lib/image/normalize-coupang";
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { assertFolderExists, loadPreparedDetail, loadPreparedPhotos, recordedPhotoPaths, type PreparedDetail } from "@/lib/image-search/browser-folder";
 import { brushToSourceFrac, canvasToSource, cropQuality, defaultFitAdjust, extendToSquareCanvas, fitToWhiteCanvas, drawSquareCrop, makePreviewSource, maxZoomForQuality, removeBlemishes, renderSquareCrop, sharpenAmount, sourceToCanvas, type BlemishStroke, type FitAdjust, type SquareCrop } from "@/lib/thumbnail/fit";
-import { getDraftBackup, listDraftBackups, archiveQuotePrevious, deleteProductDraft, deleteQuoteSnapshots, getQuotePrevious, getQuoteSnapshot, getProductDraft, listProductDrafts, listQuotePreviousModels, saveProductDraft, saveQuoteSnapshot, type ProductDraftRecord } from "@/lib/drafts/idb";
+import { deleteDraftBackup, deleteAllDraftBackups, getDraftBackup, listDraftBackups, archiveQuotePrevious, deleteProductDraft, deleteQuoteSnapshots, getQuotePrevious, getQuoteSnapshot, getProductDraft, listProductDrafts, listQuotePreviousModels, saveProductDraft, saveQuoteSnapshot, type ProductDraftRecord } from "@/lib/drafts/idb";
 import { mergeProductDrafts, readDraftResponse, type ListedProductDraft } from "@/lib/drafts/records";
 import { ensureNoidbActionSession } from "@/lib/wms/noidb-action-session-client";
 import { submitReview } from "@/lib/review/client";
@@ -560,7 +560,7 @@ function draftPreview(record: ProductDraftRecord): { image: string; title: strin
 function slimDraft(record: ProductDraftRecord): ProductDraftRecord {
   if (!record?.data || (record.data as any).cloudOnly || (record.data as any).__slim) return record;
   const info = draftPreview(record);
-  return { model: record.model, savedAt: record.savedAt, data: { title: info.title, photos: info.image ? [{ id: "preview", name: "preview", dataUrl: info.image }] : [], __slim: true } as any };
+  return { model: record.model, savedAt: record.savedAt, data: { title: info.title, photos: info.image ? [{ id: "preview", name: "preview", dataUrl: info.image }] : [], __slim: true, __savedBy: (record.data as any).__savedBy } as any };
 }
 function slimDraftList(list: ListedProductDraft[]): ListedProductDraft[] {
   return list.map(item => ({ ...slimDraft(item), ...(item.localCopy ? { localCopy: slimDraft(item.localCopy) } : {}) }));
@@ -2515,7 +2515,7 @@ export default function Home() {
         return;
       }
       // 지금 작업하던 화면이 있으면 사라지지 않게 먼저 이 기기 임시저장에 넣어 둔다.
-      if (model) { try { await saveProductDraft(buildDraftRecord()); void refreshDrafts(); } catch { /* 저장이 안 돼도 불러오기는 계속 */ } }
+      if (model) { try { await saveProductDraft(buildDraftRecord("견적서·이전 보관본 열기 직전 자동 보관")); void refreshDrafts(); } catch { /* 저장이 안 돼도 불러오기는 계속 */ } }
       loadDraft(target);
       let note = "";
       if (!snapshot) {
@@ -3098,7 +3098,7 @@ export default function Home() {
     }
   };
 
-  const buildDraftRecord = (): ProductDraftRecord => ({
+  const buildDraftRecord = (source = ""): ProductDraftRecord => ({
     model,
     savedAt: Date.now(),
     data: {
@@ -3108,6 +3108,7 @@ export default function Home() {
       labelManufactureYearMonth, labelManufacturerName, labelImporterName, reregisterModelName, reregisterOldTitle, rocketNewModel, logoAppliedPreview,
       registrationUploadReady: registrationUploadReadyRef.current?.model === model ? registrationUploadReadyRef.current : null,
       costExVatInput, extra01, extra02, extra03, titleBackup, tagsBackup,
+      __savedBy: source,
     },
   });
 
@@ -3127,7 +3128,7 @@ export default function Home() {
     draftSavingRef.current = true;
     setDraftSaving(true);
     setDraftStatus("이 기기에 임시저장 중...");
-    const record = buildDraftRecord();
+    const record = buildDraftRecord(revealList ? "임시저장 버튼" : "전체 파일 저장 끝");
     try {
       await saveProductDraft(record);
     } catch (error) {
@@ -3184,7 +3185,7 @@ export default function Home() {
     setReviewBusy(true);
     setReviewMessage("이 기기에 임시저장하는 중...");
     try {
-      const record = buildDraftRecord();
+      const record = buildDraftRecord("검수 요청");
       try { await saveProductDraft(record); } catch { /* 이 기기 저장이 안 돼도 검수 요청은 계속한다 */ }
       const slot = (label: string, image: SlotImage | null) => ({ group: "slots" as const, label, dataUrl: image?.dataUrl || null });
       const item = await submitReview({
@@ -3362,6 +3363,14 @@ export default function Home() {
     if (!showDrafts) return;
     void listDraftBackups(slimDraft).then(setDraftBackups).catch(() => setDraftBackups([]));
   }, [showDrafts]);
+  const removeDraftBackups = async (name?: string) => {
+    if (!name && !window.confirm("이전 저장본을 모두 삭제할까요?")) return;
+    try {
+      if (name) await deleteDraftBackup(name); else await deleteAllDraftBackups();
+      setDraftBackups(current => name ? current.filter(item => item.model !== name) : []);
+      setDraftStatus(name ? `${name} 이전 저장본을 삭제했습니다.` : "이전 저장본을 모두 삭제했습니다.");
+    } catch { setDraftStatus("이전 저장본 삭제에 실패했습니다. 다시 눌러 주세요."); }
+  };
   const openDraftBackup = async (name: string) => {
     const full = await getDraftBackup(name).catch(() => null);
     if (full) { loadDraft(full); setDraftStatus(`${name} 덮어쓰기 전 저장본을 불러왔습니다. 맞으면 '임시저장'을 눌러 다시 저장하세요.`); }
@@ -3412,7 +3421,7 @@ export default function Home() {
     if (leavingForPhotosRef.current) return;
     leavingForPhotosRef.current = true;
     try {
-      await saveProductDraft(buildDraftRecord());
+      await saveProductDraft(buildDraftRecord("제품사진선택으로 이동"));
       localStorage.setItem(PHOTO_SELECT_RETURN_KEY, JSON.stringify({ model, at: Date.now() }));
     } catch (error) {
       if (!window.confirm(`작업 내용을 임시저장하지 못했습니다(${error instanceof Error ? error.message : "저장 공간 확인"}).\n그래도 제품사진선택으로 이동할까요? 이동하면 입력한 내용이 사라집니다.`)) {
@@ -4665,6 +4674,7 @@ export default function Home() {
                     : <span className="draftThumbEmpty" aria-hidden="true">사진 없음</span>;
                 })()}
                 <div><strong>{record.model}</strong>{draftPreview(record.localCopy || record).title && <span className="draftTitleLine">{draftPreview(record.localCopy || record).title}</span>}<span>{new Date(record.savedAt).toLocaleString("ko-KR")}</span>
+                  <span>저장 경로: {String(((record.localCopy || record).data as any)?.__savedBy || "기록 없음(이전 버전 저장)")}</span>
                   {record.localCopy && <span>다른 기기에 더 최신 기본정보가 있습니다. 이 기기 저장본에는 이미지가 포함됩니다.</span>}
                   {(() => {
                     const review = reviewItems.find(item => item.model === record.model);
@@ -4682,6 +4692,7 @@ export default function Home() {
           {draftBackups.length > 0 && (
             <div className="draftList">
               <p className="detailMessage">사진 칸이 비워진 채 덮어써지기 직전의 저장본이에요. 사진이 사라졌다면 여기서 되살리세요.</p>
+              <button type="button" className="removeButton" onClick={() => void removeDraftBackups()}>이전 저장본 전체 삭제</button>
               {draftBackups.map(record => {
                 const info = draftPreview(record);
                 return (
@@ -4689,6 +4700,7 @@ export default function Home() {
                     {info.image ? <img className="draftThumbButton" src={info.image} alt="" loading="lazy" /> : <span className="draftThumbEmpty" aria-hidden="true">사진 없음</span>}
                     <div><strong>{record.model}</strong><span>이전 저장본 · {new Date(record.savedAt).toLocaleString("ko-KR")}</span></div>
                     <button type="button" className="green" onClick={() => void openDraftBackup(record.model)}>이전 저장본 불러오기</button>
+                    <button type="button" className="removeButton" onClick={() => void removeDraftBackups(record.model)}>삭제</button>
                   </div>
                 );
               })}

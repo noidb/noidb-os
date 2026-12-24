@@ -301,3 +301,28 @@ export async function listQuotePreviousModels(): Promise<string[]> {
     db.close();
   }
 }
+
+/** 이전 저장본 하나 삭제(모델명은 listDraftBackups가 돌려준 이름). */
+export async function deleteDraftBackup(model: string) {
+  await migrateLegacyDraftDb();
+  const db = await openDraftDb();
+  try {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const done = new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+    tx.objectStore(STORE_NAME).delete(BACKUP_PREFIX + model.trim().toLowerCase());
+    await done;
+  } finally { db.close(); }
+}
+
+/** 이전 저장본 전체 삭제. */
+export async function deleteAllDraftBackups() {
+  await migrateLegacyDraftDb();
+  const db = await openDraftDb();
+  try {
+    const keys = (await listDraftKeys(db)).filter(key => key.startsWith(BACKUP_PREFIX));
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const done = new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+    keys.forEach(key => tx.objectStore(STORE_NAME).delete(key));
+    await done;
+  } finally { db.close(); }
+}
