@@ -1193,3 +1193,6 @@ html,body{overflow-x:clip}
 .uploadPoolSticky .uploadPool::-webkit-scrollbar-track{background:#ece8e2;border-radius:8px}
 .uploadPoolSticky .uploadPool::-webkit-scrollbar-thumb{background:#8a847d;border-radius:8px;border:2px solid #ece8e2}
 .uploadPoolSticky .uploadPool::-webkit-scrollbar-thumb:hover{background:#5f5a54}
+/* 2026-12-24 버튼이 6개(칸 삭제 포함)인 카드는 같은 폭 3칸씩 두 줄로 나눠 글자가 잘리지 않게(4~5개 카드는 한 줄 그대로). */
+.imageSlotGrid .slotActions:has(.removeButton ~ .removeButton){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.imageSlotGrid .slotActions:has(.removeButton ~ .removeButton) button:not(.slotDomeBadge){width:100%}
