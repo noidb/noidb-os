@@ -1137,3 +1137,5 @@ html,body{overflow-x:clip}
 .uploadPoolSticky #ai-editor-host div[class*="slotToggles"] label{min-height:28px!important;padding:1px 8px!important}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"]{padding-top:4px!important}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"] button{min-height:32px!important;padding-top:3px!important;padding-bottom:3px!important}
+/* 2026-12-24 고정 영역 아래 ↔ 첫 사진 카드 간격 약 10px로 좁힘. */
+.uploadPoolSticky{margin-bottom:10px}
