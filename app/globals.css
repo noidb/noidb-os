@@ -1345,3 +1345,25 @@ html,body{overflow-x:clip}
 .dbSetupCard>.detailMessage,.dbSetupCard>.note,.dbSetupCard>.saveExplain,.dbSetupCard>.draftStatusRow{margin:12px 0 0}
 .dbSetupCard .batchModePanel{margin:14px 0 0}
 .dbSetupCard .finalSaveActions{margin-top:14px}
+
+/* 2026-12-24 2번 기본정보 확인 심플 개편: 4칸 격자·14px 간격·36px 입력칸·조용한 글자 버튼 */
+.basicInfoCard .formGrid{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.basicInfoCard .formGrid>.field,.basicInfoCard .formGrid>.field.shortField{grid-column:span 1;gap:6px}
+.basicInfoCard .formGrid>.field.titleField{grid-column:span 2}
+.basicInfoCard .formGrid>.field.tagsField{grid-column:span 3}
+.basicInfoCard .formGrid>.fullRowField{grid-column:1/-1}
+.basicInfoCard .formGrid .priceRow{display:contents}
+.basicInfoCard .formGrid>.formGroupLine{margin:0}
+.basicInfoCard .field>span{font-size:12.5px;font-weight:700;color:#5b564e}
+.basicInfoCard .field input,.basicInfoCard .field select{height:36px;padding:0 11px;font-size:14px;border-radius:8px}
+.basicInfoCard .field textarea.searchTagsArea{min-height:36px;padding:7px 11px;font-size:14px;border-radius:8px}
+.basicInfoCard .calcReadout{height:36px;display:flex;align-items:center;padding:0 11px;border-radius:8px;font-size:14px}
+.basicInfoCard .optionManageLink{margin-left:6px;padding:0;border:0;background:none;color:#60766a;font-size:12px;font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.basicInfoCard .optionManageLink:hover{background:none;color:#3f574b}
+.basicInfoCard .formGrid>.field>.compactFieldButton,.basicInfoCard .formGrid>.field>.dimensionAutoButton,.basicInfoCard .categoryExtraActionsTop button{background:none!important;border:0!important;color:#60766a!important;font-size:12px!important;font-weight:600!important;text-decoration:underline;text-underline-offset:2px;min-height:0!important;height:auto;padding:0!important;box-shadow:none}
+.basicInfoCard .formGrid>.field>.compactFieldButton:disabled,.basicInfoCard .formGrid>.field>.dimensionAutoButton:disabled{color:#aaa49a!important;text-decoration:none;opacity:1}
+.basicInfoCard .formGrid>.field>.compactFieldButton,.basicInfoCard .formGrid>.field>.dimensionAutoButton{top:0}
+.basicInfoCard .categoryExtraActionsTop{top:0}
+.basicInfoCard .statusLineResults .result{padding:8px 12px;border-radius:8px}
+@media(max-width:1100px){.basicInfoCard .formGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.basicInfoCard .formGrid>.field.titleField,.basicInfoCard .formGrid>.field.tagsField{grid-column:1/-1}}
+@media(max-width:760px){.basicInfoCard .formGrid{grid-template-columns:1fr}.basicInfoCard .formGrid>.field,.basicInfoCard .formGrid>.field.shortField{grid-column:1/-1}}

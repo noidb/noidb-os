@@ -4824,6 +4824,12 @@ export default function Home() {
             {!detailPreview && !preparedDetail && !dimensionOcrMessage && <small>상세페이지를 불러오면 누를 수 있어요.</small>}
             {dimensionOcrMessage && <small className="modelAvailable">{dimensionOcrMessage}</small>}
           </Field>
+          <Field className="shortField" label="창고번호">
+            <input value={product.warehouse || ""} onChange={e => update("warehouse", e.target.value)}
+              placeholder="예: 711(592) · 미정이면 비워두세요" />
+          </Field>
+          
+          <div className="formGroupLine" aria-hidden="true" />
           <Field className="shortField" label="모델번호 숫자">
             <input value={product.modelNo} readOnly={modelLocked} onChange={e => update("modelNo", e.target.value)} />
             {modelLocked && (
@@ -4838,19 +4844,11 @@ export default function Home() {
               </button>
             )}
           </Field>
-          <div className="formGroupLine" aria-hidden="true" />
           <Field className="shortField" label="모델명">
             <input value={model} readOnly={modelLocked} onChange={e => updateModel(e.target.value)} />
             {modelCheckMessage && <small className={modelDuplicate && !modelReregisterable ? "duplicateModel" : "modelAvailable"}>{modelCheckMessage}</small>}
           </Field>
-          <Field className="shortField" label="창고번호">
-            <input value={product.warehouse || ""} onChange={e => update("warehouse", e.target.value)}
-              placeholder="예: 711(592) · 미정이면 비워두세요" />
-          </Field>
-          <Field label="핵심키워드">
-            <input value={product.keyword} onChange={e => update("keyword", e.target.value)} />
-          </Field>
-          <Field className="fullRowField" label="쿠팡 상품명">
+          <Field className="titleField" label="쿠팡 상품명">
             <input value={product.coupangTitle || generatedTitle} onChange={e => update("coupangTitle", e.target.value)} />
             <button className="existingDetailUseButton compactFieldButton" type="button" disabled={!product.coupangTitle && !titleBackup}
               onClick={() => {
@@ -4858,7 +4856,11 @@ export default function Home() {
                 else { update("coupangTitle", titleBackup); setTitleBackup(""); }
               }}>{product.coupangTitle ? "자동 상품명 사용" : titleBackup ? "직접 입력값 복구" : "자동 상품명 사용 중"}</button>
           </Field>
-          <Field label="검색태그" className="fullRowField">
+          <div className="formGroupLine" aria-hidden="true" />
+          <Field label="핵심키워드">
+            <input value={product.keyword} onChange={e => update("keyword", e.target.value)} />
+          </Field>
+          <Field label="검색태그" className="tagsField">
             <textarea className="searchTagsArea" rows={1} value={product.searchTags || generatedTags}
               ref={el => { if (el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; } }}
               onChange={e => update("searchTags", e.target.value.replace(/[\r\n]+/g, ""))} />
@@ -4868,14 +4870,11 @@ export default function Home() {
                 else { update("searchTags", tagsBackup); setTagsBackup(""); }
               }}>{product.searchTags ? "자동 검색태그 사용" : tagsBackup ? "직접 입력값 복구" : "자동 검색태그 사용 중"}</button>
           </Field>
-          <ColorCodeFields missing={variantOptions.missingCodes} config={productOptions.config} send={productOptions.send} />
-          <ColorFamilyFields config={productOptions.config} category={product.category} colors={product.colors}
-            values={product.colorFamilies || {}}
-            onChange={(color, value) => setProduct(prev => ({ ...prev, colorFamilies: { ...(prev.colorFamilies || {}), [color]: value } }))} />
-          <CategoryExtraFields config={productOptions.config} category={product.category}
-            values={product.extraFields || {}}
-            onChange={(header, value) => setProduct(prev => ({ ...prev, extraFields: { ...(prev.extraFields || {}), [header]: value } }))}
-            onOpenSettings={() => setCategoryManagerFor(product.category)} />
+          
+          
+          
+          
+          
           <div className="formGroupLine" aria-hidden="true" />
           <div className="priceRow">
           <Field label="부가세 미포함 입력 (×1.1)">
@@ -4930,6 +4929,14 @@ export default function Home() {
             })()}
           </Field>
           </div>
+          <ColorCodeFields missing={variantOptions.missingCodes} config={productOptions.config} send={productOptions.send} />
+          <ColorFamilyFields config={productOptions.config} category={product.category} colors={product.colors}
+            values={product.colorFamilies || {}}
+            onChange={(color, value) => setProduct(prev => ({ ...prev, colorFamilies: { ...(prev.colorFamilies || {}), [color]: value } }))} />
+          <CategoryExtraFields config={productOptions.config} category={product.category}
+            values={product.extraFields || {}}
+            onChange={(header, value) => setProduct(prev => ({ ...prev, extraFields: { ...(prev.extraFields || {}), [header]: value } }))}
+            onOpenSettings={() => setCategoryManagerFor(product.category)} />
         </div>
         <div className="results statusLineResults" style={{ marginTop: 6 }}>
           <Result label="등록상태" value={ready ? "등록가능" : "판매가·키워드 확인"} status={ready} />
