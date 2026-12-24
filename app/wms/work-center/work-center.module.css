@@ -125,3 +125,55 @@
   .rtActions { grid-column: 1 / -1; }
   .rtActions > * { flex: 1 1 0; }
 }
+
+/* 2026-12-24 색감은 예전처럼: 같은 크기·모양에 색만 사이트 원래 색(잉크·샌드·연세이지·클레이핑크)으로. */
+.btnInk, .btnBeige, .btnSage, .btnPink { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 38px; padding: 0 16px; border-radius: 8px; font-size: 13px; line-height: 1.3; font-weight: 700; text-decoration: none; text-align: center; cursor: pointer; white-space: nowrap; }
+.btnInk { border: 1px solid #252525 !important; background: #252525; color: #fff; }
+.btnBeige { border: 1px solid #ddceb4 !important; background: #e9ddcf; color: #6b5a3f; }
+.btnSage { border: 1px solid #b7c8bb !important; background: #e3ede6; color: #3f574b; }
+.btnPink { border: 1px solid #e3c0c8 !important; background: #f6e2e6; color: #6b3341; }
+.btnInk:disabled, .btnBeige:disabled, .btnSage:disabled, .btnPink:disabled { opacity: .5; cursor: not-allowed; }
+.rtNum1 { background: #60766a; border-color: #60766a; color: #fff; }
+.rtNum2 { background: #e9ddcf; border-color: #cdb99f; color: #6b5a3f; }
+.rtNum3 { background: #f2dfd8; border-color: #d9b8ab; color: #8a5a4b; }
+.panelGreen { background: #e3ede6; border-color: #b7c8bb; }
+.panelGreen .panelTitle { color: #4d6358; }
+.panelGreen .card { background: #fff; border-color: #cfdcd3; border-left: 4px solid #60766a; }
+.menuCard.sage { border-top: 4px solid #60766a; }
+.menuCard.sand { border-top: 4px solid #cdb99f; }
+.menuCard.clay { border-top: 4px solid #d9b8ab; }
+.menuCard.gray { border-top: 4px solid #cfc7bb; }
+
+/* 2026-12-24 버튼은 두 칸(왼쪽 보기류·오른쪽 업데이트류) 같은 폭으로 맞추고, 여백은 20(칸 안)·16(카드·줄·카드 사이)·8(버튼 사이)로 통일. */
+.panel { padding: 20px; margin: 0 0 20px; }
+.panelHead { min-height: 38px; margin: 0 0 16px; }
+.panelHead > .btnInk { width: 120px; }
+.rtItem { padding: 16px 0; }
+.rtActions { display: grid; grid-template-columns: 120px 120px; gap: 8px; justify-content: end; }
+.rtActions > * { min-width: 0; width: 100%; }
+.rtActions > :only-child { grid-column: 2; }
+.cardGrid { gap: 16px; }
+.card { padding: 16px; }
+.cardActions { margin-top: 0; }
+@media (max-width: 760px) {
+  .panel { padding: 16px; }
+  .rtActions { grid-template-columns: 1fr 1fr; justify-content: stretch; }
+  .rtActions > :only-child { grid-column: 1 / -1; }
+  .panelHead > .btnInk { width: 120px; }
+}
+
+/* 2026-12-24 밑줄 글자 동작은 전부 같은 모양의 버튼으로 */
+.panelHeadBtn { width: 120px; }
+.btnSmall { min-height: 30px; padding: 0 12px; font-size: 12px; }
+.btnBeige.btnSmall { min-height: 30px; padding: 0 12px; font-size: 12px; }
+.cancelledBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 16px 0 0; font-size: 12px; color: #77716a; }
+.cancelledItem { display: inline-flex; align-items: center; gap: 8px; }
+
+/* 2026-12-24 간격 통일: 카드 안 버튼 사이 8px, 글 다음 첫 버튼 12px. 버튼 높이는 38 한 가지. */
+.btnSmall, .btnBeige.btnSmall { min-height: 38px; padding: 0 16px; font-size: 13px; }
+.panelHead { margin: 0 0 20px; }
+.card > .cardActions, .card > .cardStack, .card > a, .card > button { margin-top: 8px; }
+.card > p + .cardActions, .card > p + .cardStack, .card > p + a { margin-top: 12px; }
+.card > .cardStack { margin-top: 12px; }
+.card > .cardActions + .cardActions { margin-top: 8px; }
+.card > .cardActions + a, .card > a + button { margin-top: 8px; }

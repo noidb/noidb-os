@@ -26,8 +26,6 @@ const timeLabel = (iso: string) => new Date(iso).toLocaleString("ko-KR", { timeZ
 
 export default function DailyRoutine() {
   const [open, setOpen] = useState<RoutineId | null>(null);
-  // 2026-12-24: 긴 설명은 '?' 를 눌러야 보이게 접어 둔다.
-  const [help, setHelp] = useState<Set<RoutineId>>(() => new Set());
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
   const [doneAt, setDoneAt] = useState<Record<string, string>>({});
   const [loaded, setLoaded] = useState(false);
@@ -340,22 +338,20 @@ export default function DailyRoutine() {
     <section aria-label="최신정보 업데이트" className={styles.panel}>
       <div className={styles.panelHead}>
         <h2 className={styles.panelTitle}>최신정보 업데이트</h2>
-        <button type="button" className={styles.btnPrimary} disabled={autoRunning} onClick={() => startAuto()}>{autoRunning ? "업데이트 중…" : "전체 업데이트"}</button>
+        <button type="button" className={styles.btnInk} disabled={autoRunning} onClick={() => startAuto()}>{autoRunning ? "업데이트 중…" : "전체 업데이트"}</button>
       </div>
       {note && <p role={note.error ? "alert" : "status"} className={styles.panelNote} style={{ color: note.error ? "#a33" : "#3f574b" }}>{note.text}</p>}
       <div className={styles.rtList}>
         {items.map((item, index) => {
           const isOpen = open === item.id;
-          const helpOpen = help.has(item.id);
           // 2026-12-18: 자동으로 받을 수 있는 칸(1·3·5·6)은 '바로가기' 대신 그 칸만 받는 '업데이트' 버튼. 2번처럼 자동이 없는 칸만 바로가기.
           const canAuto = AUTO_STEPS.some(step => step.id === item.id);
           // 2026-12-24 버튼은 두 가지 모양만: 큰 동작(윤곽선+강조색)과 보조(회색). 한 칸에 버튼이 하나뿐이면 큰 동작.
-          const hasSide = canAuto || Boolean(item.shortcut);
-          const mainClass = hasSide ? styles.btnSecondary : styles.btnPrimary;
+          const mainClass = styles.btnSage;
           const sideButton = canAuto
-            ? <button type="button" className={styles.btnPrimary} disabled={autoRunning} onClick={() => startAuto([item.id])}>{autoRunning && auto[item.id] && auto[item.id]?.status !== "done" && auto[item.id]?.status !== "error" ? "업데이트 중…" : "업데이트"}</button>
+            ? <button type="button" className={styles.btnBeige} disabled={autoRunning} onClick={() => startAuto([item.id])}>{autoRunning && auto[item.id] && auto[item.id]?.status !== "done" && auto[item.id]?.status !== "error" ? "업데이트 중…" : "업데이트"}</button>
             : item.shortcut
-              ? <a className={styles.btnPrimary} href={item.shortcut} target="_blank" rel="noreferrer" onClick={() => { if (!item.onDo) mark(item.id); }}>바로가기</a>
+              ? <a className={styles.btnBeige} href={item.shortcut} target="_blank" rel="noreferrer" onClick={() => { if (!item.onDo) mark(item.id); }}>바로가기</a>
               : null;
           // 하기: 사이트 화면으로 이동(siteLink) 또는 이 자리에서 펼치기(body)
           const doButton = item.onDo
@@ -368,16 +364,14 @@ export default function DailyRoutine() {
           return (
             <article key={item.id} id={`routine-${item.id}`} className={styles.rtItem}>
               <div className={styles.rtRow}>
-                <span className={styles.rtNum}>{index + 1}</span>
+                <span className={`${styles.rtNum} ${[styles.rtNum1, styles.rtNum2, styles.rtNum3][index % 3]}`}>{index + 1}</span>
                 <div className={styles.rtMain}>
                   <div className={styles.rtTitleLine}>
                     <strong className={styles.rtTitle}>{item.title}</strong>
-                    <button type="button" className={styles.helpBtn} aria-expanded={helpOpen} aria-label={`${item.title} 설명 ${helpOpen ? "닫기" : "보기"}`} onClick={() => setHelp(current => { const next = new Set(current); if (next.has(item.id)) next.delete(item.id); else next.add(item.id); return next; })}>?</button>
                   </div>
                   <span className={styles.rtMeta}>
                     {!loaded ? "마지막 처리 확인 중…" : doneAt[item.id] ? `마지막 처리 ${timeLabel(doneAt[item.id])}` : "마지막 처리 기록 없음"}
                   </span>
-                  {helpOpen && <span className={styles.rtHelp}>{item.summary}</span>}
                   {item.extra && <span className={styles.rtMeta}>{item.extra}</span>}
                   {auto[item.id] && <span role={auto[item.id]?.status === "error" ? "alert" : "status"} style={{ display: "block", fontSize: 12, marginTop: 2, fontWeight: 700, color: auto[item.id]?.status === "error" || auto[item.id]?.status === "login" ? "#a33" : "#3f574b" }}>자동: {auto[item.id]?.status === "done" ? "완료 · " : auto[item.id]?.status === "error" ? "실패 · " : ""}{auto[item.id]?.text}</span>}
                   {auto[item.id] && auto[item.id]?.status !== "done" && auto[item.id]?.status !== "error" && (() => {
@@ -418,7 +412,7 @@ export default function DailyRoutine() {
                       {ordersConfirmed.items.map(order => <span key={order.seq} style={{ display: "block" }}>{order.line}</span>)}
                     </details>
                   )}
-                  {canAuto && item.shortcut && auto[item.id]?.status === "error" && <a href={item.shortcut} target="_blank" rel="noreferrer" style={{ display: "inline-block", fontSize: 12, marginTop: 2, color: "#7a5a3a" }}>쿠팡 화면 직접 열기</a>}
+                  {canAuto && item.shortcut && auto[item.id]?.status === "error" && <a href={item.shortcut} target="_blank" rel="noreferrer" className={`${styles.btnBeige} ${styles.btnSmall}`} style={{ marginTop: 6 }}>쿠팡 화면 직접 열기</a>}
                 </div>
                 <div className={styles.rtActions}>
                   {doButton}
@@ -429,7 +423,7 @@ export default function DailyRoutine() {
                 <div style={{ marginTop: 12 }}>
                   {item.body}
                   {item.id === "supply-status" && (
-                    <button type="button" className={styles.btnSecondary} style={{ width: "100%", marginTop: 8 }} onClick={() => setOpen(null)}>닫기</button>
+                    <button type="button" className={styles.btnBeige} style={{ width: "100%", marginTop: 8 }} onClick={() => setOpen(null)}>닫기</button>
                   )}
                 </div>
               )}
