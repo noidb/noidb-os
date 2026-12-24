@@ -6334,7 +6334,8 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
         onChange({ ...rest, dataUrl, source: current.preEnhance, crop: viewRef.current });
       } else {
         const before = sourceRef.current;
-        const after = await enhanceClarity(before);
+        let sparkleOn = true; try { sparkleOn = localStorage.getItem("noidb-ai-sparkle") !== "0"; } catch { /* 저장소 사용 불가 */ }
+        const after = await enhanceClarity(before, { sparkle: sparkleOn });
         const dataUrl = await renderSquareCrop(after, viewRef.current);
         onChange({ ...current, dataUrl, source: after, crop: viewRef.current, preEnhance: before });
       }
