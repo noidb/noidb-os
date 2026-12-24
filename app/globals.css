@@ -1179,3 +1179,11 @@ html,body{overflow-x:clip}
 .imageSlotGrid .slotToolsRow .slotCropTools{flex:none;margin-left:auto;width:auto}
 .imageSlotGrid .slotToolsRow .slotCropTools button{flex:none;width:26px;height:26px}
 }
+/* 2026-12-24 고정 영역 모든 간격 6px 정밀 통일(브라우저 측정으로 확인): 카드 안은 flex 세로 + gap 6px로 줄 사이 간격을 한 곳에서 정하고, 테두리 1px을 감안해 바깥 패딩은 5px. */
+.uploadPoolSticky{padding-top:6px!important;padding-bottom:5px!important}
+.uploadPoolSticky .uploadPool{padding-top:0!important;padding-bottom:0!important;margin-bottom:0!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"]{margin-top:6px!important;margin-bottom:0!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] article[class*="slotSettings"]{display:flex!important;flex-direction:column;gap:6px!important;padding:5px 16px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] article[class*="slotSettings"]>div{margin:0!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotControls"]{row-gap:6px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"]{padding:6px 0 0!important;margin:0!important}
