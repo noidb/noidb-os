@@ -1090,3 +1090,6 @@ html,body{overflow-x:clip}
 /* 2026-12-24 위쪽에 붙어 있는 사진 목록·2번 설정 패널: 바깥 흰 바탕·아래 흰 띠·그림자를 투명하게(카드·버튼·사진 칸 자체 모양은 그대로). */
 .uploadPoolSticky{background:#fff;border-bottom:1px solid #e7e2db;box-shadow:0 6px 12px -8px rgba(30,28,25,.25)}
 .uploadPoolSticky{margin-bottom:30px}
+/* 2026-12-24 고정 영역 흰 배경: 버튼 줄 아래 여백을 위쪽 여백(8px)처럼 좁히고 아래 모서리를 둥글게. 아래 카드와의 간격(약 40px)은 바깥 여백으로 유지. */
+.uploadPoolSticky{padding-bottom:8px;margin-bottom:40px;border-radius:0 0 14px 14px}
+.uploadPoolSticky>div[class*="slotEditorPanel"]{margin-bottom:0!important}
