@@ -1411,6 +1411,24 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
         rejectedResultsRef.current = [];
       }
       setFinalSections(completed);
+      // 2026-12-24 돈을 낸 AI 결과가 새로고침·다음 편집의 '방금 작업' 덮어쓰기로 사라지지 않도록, 편집이 끝날 때마다 그 결과만 따로 보관한다(최근 8번까지, 목록의 '자동 보관').
+      if (newlyEdited.length || rejectedResultsRef.current.length) {
+        try {
+          const savedAt = new Date().toISOString();
+          const archive: QuickDetailDraft = {
+            id: `auto-${Date.now()}`, savedAt, modelName, source, sourceName, headerUrl: "", headerName: "", footerUrl: "", footerName: "",
+            style, color, outfitNote, modelNote, poseVary, originalSections, editedSections: completed.filter(section => section.dataUrl && !originalSections.some(original => original.id === section.id && original.dataUrl === section.dataUrl)), previousEdits: undefined, finalSections: [], sectionActions, result: null, scanSummary,
+            preview: completed[0]?.dataUrl || source,
+          };
+          archive.originalSections = originalSections.filter(original => archive.editedSections.some(edited => edited.id === original.id));
+          void saveQuickDraft(archive, { prune: false }).then(async () => {
+            const all = await listQuickDrafts();
+            const autos = all.filter(item => item.id.startsWith("auto-")).sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+            await Promise.all(autos.slice(8).map(item => deleteQuickDraft(item.id)));
+            setDrafts(await listQuickDrafts());
+          }).catch(() => undefined);
+        } catch { /* 보관 실패는 편집 결과에 영향 없음 */ }
+      }
       setMessage(newlyEdited.length
         ? newlyEdited.some(section => slotKeyBySection.current[section.id])
           ? `AI 편집이 끝났습니다. 편집한 사진을 해당 칸에 넣었습니다(원래 사진은 사진 목록으로 되돌렸습니다). 제품 모양을 꼭 확인해주세요.`
@@ -1536,7 +1554,7 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
           {[...(latestDraft ? [latestDraft] : []), ...oldDrafts].map(draft => (
             <span key={draft.id} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #d8d3cc", borderRadius: 8, background: "#f4f1ec", fontSize: 12 }}>
-              <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void loadDraftToPool(draft)}>{draft.id === LATEST_DRAFT_ID ? "방금 작업(임시) · " : "예전 · "}{draft.modelName || "이름 없는 작업"} · {draft.originalSections.length}장 · AI {draft.editedSections.length}장{draft.result ? " · 완성" : ""}</button>
+              <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void loadDraftToPool(draft)}>{draft.id === LATEST_DRAFT_ID ? "방금 작업(임시) · " : draft.id.startsWith("auto-") ? `자동 보관 ${new Date(draft.savedAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ` : "예전 · "}{draft.modelName || "이름 없는 작업"} · {draft.originalSections.length}장 · AI {draft.editedSections.length}장{draft.result ? " · 완성" : ""}</button>
               <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void removeDraft(draft.id)}>삭제</button>
             </span>
           ))}
