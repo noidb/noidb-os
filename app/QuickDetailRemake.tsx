@@ -1443,7 +1443,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     }
   }
 
-  // 2026-12-24 3번 사진 칸 아래 '이어서 작업' 목록(어제 화면 정리 때 빠진 것을 복구). 누르면 그 작업의 AI 편집본(없으면 원본)을 위쪽 사진 목록 맨 앞에 넣는다.
+  // 2026-12-24 (source를 AI 편집본으로 둬야 칸에 끌어 넣을 때 원본이 아니라 편집본이 들어간다) 3번 사진 칸 아래 '이어서 작업' 목록(어제 화면 정리 때 빠진 것을 복구). 누르면 그 작업의 AI 편집본(없으면 원본)을 위쪽 사진 목록 맨 앞에 넣는다.
   const [draftsHost, setDraftsHost] = useState<HTMLElement | null>(null);
   useEffect(() => { if (slotMode) setDraftsHost(document.getElementById("ai-drafts-host")); }, [slotMode]);
   async function loadDraftToPool(light: QuickDetailDraft) {
@@ -1452,7 +1452,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     const edited = new Map(draft.editedSections.map(item => [item.id, item]));
     const items = draft.originalSections.map((section, index) => {
       const shown = edited.get(section.id) || section;
-      return { fileName: `${draft.modelName || "작업"}-${index + 1}.jpg`, dataUrl: shown.dataUrl, source: section.dataUrl, kind: section.kind };
+      return { fileName: `${draft.modelName || "작업"}-${index + 1}.jpg`, dataUrl: shown.dataUrl, source: shown.dataUrl, kind: section.kind };
     });
     if (items.length) onAddToList(items);
   }
