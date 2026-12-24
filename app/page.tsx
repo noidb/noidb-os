@@ -5115,6 +5115,7 @@ export default function Home() {
               setDetailMessage(logoApplied ? "자른 상세페이지에 상단 로고를 붙여 5번 상세페이지 칸에 넣었습니다." : "새 상세페이지를 5번 상세페이지 칸에 넣었습니다.");
             }}
             request={aiRequest}
+            slotAnchorSelected={Boolean(aiAnchorKey)}
             onSectionCount={setAiSectionCount}
             slotMode
             slotButtons={<><button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button><button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button><button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button><button type="button" className="slotRunAiButton" disabled={!aiCheckedSlots.length} onClick={() => void requestAiEdit(aiCheckedSlots)} title="사진 카드 왼쪽 위 체크박스를 체크한 사진을 한꺼번에 AI 편집합니다.">선택한 {aiCheckedSlots.length}장 AI 편집</button><button type="button" className="slotDomeThumbButton" disabled={!aiCheckedSlots.length} onClick={() => { if (aiCheckedSlots.length !== 1) { window.alert("도매꾹 썸네일은 한 장만 지정할 수 있습니다. 사진 카드 체크박스를 한 장만 체크해 주세요."); return; } const key = aiCheckedSlots[0]; setDomeThumbKey(prev => prev === key ? null : key); setAiCheckedSlots([]); }} title="체크한 사진 한 장을 도매꾹 썸네일로 지정합니다(모델명_썸네일.jpg로 저장). 이미 지정된 사진을 체크하고 누르면 해제됩니다.">{domeThumbKey && getSlotValue(domeThumbKey)?.dataUrl ? "✓ 도매꾹썸네일" : "도매꾹썸네일"}</button></>}

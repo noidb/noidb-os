@@ -86,6 +86,8 @@ type Props = {
   /** slotKey가 있으면 그 사진은 목록이 아니라 해당 칸(같은 칸)으로 들어간다. */
   onAddToList: (items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string }>) => void;
   /** 2026-11-17 칸의 [AI 편집] 버튼: 고른 칸 사진을 바로 가져와 AI 편집까지 시작한다. 결과는 slotKey 칸으로 돌아간다. */
+  /** 칸에서 '기준' 버튼으로 기준 사진을 골랐는지(편집 요청 전에도 '같은 상품' 스위치를 보여 준다). */
+  slotAnchorSelected?: boolean;
   request?: { token: number; append?: boolean; images: Array<{ dataUrl: string; name: string; slotKey?: string; anchor?: boolean }> } | null;
   /** 2026-12-22 아래 '사진별 확인'에 사진이 몇 장 있는지(위 칸의 버튼이 '추가'로 바뀌는 데 쓴다). */
   onSectionCount?: (count: number) => void;
@@ -641,7 +643,7 @@ function ZoomableThumb({ src, alt, view, disabled, onView, onOpen }: { src: stri
   );
 }
 
-export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, request = null, onSectionCount, reviewHostId, slotMode = false, sourceOnly = false, slotButtons, poolImages = [], presentImages }: Props) {
+export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, slotAnchorSelected = false, request = null, onSectionCount, reviewHostId, slotMode = false, sourceOnly = false, slotButtons, poolImages = [], presentImages }: Props) {
   const [domeSplitBusy, setDomeSplitBusy] = useState(false);
   const [domeSplitMessage, setDomeSplitMessage] = useState("");
   const [pickingPool, setPickingPool] = useState(false);
@@ -1789,13 +1791,12 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
             <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 1536px 대신 1024px로 만듭니다. 1장 비용이 약 30% 줄고 사진이 조금 작아집니다. 이 컴퓨터에서 계속 기억합니다.">
               <input type="checkbox" checked={saveMode} disabled={busy} onChange={event => { const on = event.target.checked; setSaveMode(on); try { localStorage.setItem("noidb-ai-edit-save-mode", on ? "1" : "0"); } catch { /* 저장소 사용 불가 */ } }} />절약 모드 · 1024px
             </label>
+            {(productAnchorId || unsortedAnchorId || slotAnchorSelected) && (
+              <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12, opacity: color && color !== "original" ? 0.55 : 1 }} title={color && color !== "original" ? "같은 상품일 때 기준 사진의 상품 색·밝기에 맞춥니다. 제품 컬러를 '원본 유지'로 해야 적용됩니다(기준컬러·다른 색은 그 색 설정이 먼저입니다)." : "제품컷 '기준'으로 고른 사진이 같은 상품일 때만 켜세요. 켜면 기준 사진의 상품 색감(채도·밝기·금속 광택)에 맞춰 상품 색을 보정합니다. 모양·각도·확대·개수는 편집 사진 그대로입니다. 끄면 상품 색은 각 사진 그대로 고정합니다. 제품 컬러를 '원본 유지'로 둘 때만 적용됩니다."}>
+                <input type="checkbox" checked={matchProductColor} disabled={busy || Boolean(color && color !== "original")} onChange={event => { setMatchProductColor(event.target.checked); invalidateResult(); }} />같은 상품 · 색·밝기도 맞춤
+              </label>
+            )}
           </div>
-          {(productAnchorId || unsortedAnchorId) && (
-            <label style={{ display: "flex", alignItems: "flex-start", gap: 6, marginTop: 6, fontSize: 12 }} title="제품컷 '기준'으로 고른 사진이 같은 상품일 때만 켜세요. 켜면 기준 사진의 상품 색감(채도·밝기·금속 광택)에 맞춰 상품 색을 보정합니다. 모양·각도·확대·개수는 편집 사진 그대로입니다. 끄면 상품 색은 각 사진 그대로 고정합니다. 제품 컬러를 '원본 유지'로 둘 때만 적용됩니다.">
-              <input type="checkbox" checked={matchProductColor} disabled={busy} style={{ marginTop: 2 }} onChange={event => { setMatchProductColor(event.target.checked); invalidateResult(); }} />
-              <span>같은 상품이에요: 상품 색·밝기도 기준에 맞추기 (기준 제품컷이 같은 상품일 때만{color && color !== "original" ? " · 제품 컬러를 '원본 유지'로 해야 적용" : ""})</span>
-            </label>
-          )}
         </div>
       </article>}
       {!slotMode && !sourceOnly && <article>
