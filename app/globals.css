@@ -1097,3 +1097,8 @@ html,body{overflow-x:clip}
 .uploadPoolSticky{padding-bottom:6px}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"]{padding-bottom:0!important}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"]{padding-top:6px!important;padding-bottom:0!important;margin:0!important}
+/* 2026-12-24 고정 영역 맨 위 사진 목록: 사진·카드 안 여백을 줄여 높이를 낮추고, 가로 스크롤 줄 위아래 여백도 좁힘. */
+.uploadPoolSticky .uploadPool{padding:2px 0 4px;margin-bottom:2px}
+.uploadPoolSticky .uploadPoolItem{padding:5px}
+.uploadPoolSticky .uploadPoolItem img{height:84px}
+.uploadPoolSticky .uploadPoolItem span{margin:2px 0;font-size:10px;line-height:1.25}
