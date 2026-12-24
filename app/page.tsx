@@ -2559,6 +2559,7 @@ export default function Home() {
     const previous = getSlotValue(key);
     // 목록에 따로 원본(source)이 있던 사진은 목록 모양(dataUrl)을 기억해 둔다.
     setSlotValue(key, slot.source && slot.source !== slot.dataUrl && !slot.originDataUrl ? { ...slot, originDataUrl: slot.dataUrl } : slot);
+    setPhotoMessage(`${slot.fileName} 사진을 칸에 넣었습니다.${previous?.dataUrl ? " 원래 칸에 있던 사진은 위쪽 사진 목록으로 돌려놓았습니다." : ""}`);
     setUploadPool(prev => {
       const next = prev.filter((_, i) => i !== index);
       if (!previous?.dataUrl) return next;
