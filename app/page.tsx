@@ -145,7 +145,7 @@ async function analysisPhotoDataUrl(photo: ProductPhoto): Promise<string> {
 }
 // originDataUrl: 위 이미지 목록에서 칸으로 끌어올 때의 "목록 모양" 그대로의 사진. 삭제하면 편집본이 아니라 이걸로 목록에 돌아간다.
 // kind: AI 사진편집에서 확인한 제품컷·착용컷 구분(빈 칸 자동 채우기에 쓴다).
-type SlotImage = { preEnhance?: string; review?: string; ai?: boolean; keepDup?: boolean; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
+type SlotImage = { beforeAi?: string; preEnhance?: string; review?: string; ai?: boolean; keepDup?: boolean; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
 // preEraseSource: 잡티 지우기를 처음 하기 직전의 원본 사진. 크게 보기(전/후)의 '보정 전'에 쓴다. 다른 사진으로 바꾸면 사라진다(임시저장에는 함께 저장).
 
 // 2026-11-10 칸 → 칸 복사. 칸 위에서 Ctrl+C 하면 그 칸 사진을(원본·확대 위치까지) 이 앱 안에 담아 두고,
@@ -5175,7 +5175,9 @@ export default function Home() {
               const returned: SlotImage[] = [];
               for (const { slotKey, ...image } of toSlots) {
                 const previous = getSlotValue(slotKey!);
-                setSlotValue(slotKey!, image.source && image.source !== image.dataUrl ? { ...image, originDataUrl: image.dataUrl } : image);
+                // 2026-12-24 크게 보기 왼쪽에 'AI 편집 전 원본'을 보여 주려고 최초 원본을 보관한다(여러 번 편집해도 처음 것 유지).
+                const beforeAi = previous?.beforeAi || previous?.source || previous?.dataUrl;
+                setSlotValue(slotKey!, { ...(image.source && image.source !== image.dataUrl ? { ...image, originDataUrl: image.dataUrl } : image), ...(beforeAi && !image.review ? { beforeAi } : beforeAi ? { beforeAi } : {}) });
                 if (previous?.dataUrl) returned.push(poolOriginal(previous));
               }
               // 2026-11-17 새로 넣은 사진을 바로 확인할 수 있게 목록 맨 앞에 넣는다.
@@ -5920,7 +5922,7 @@ function PoolThumb({ src, alt, onOpen }: { src: string; alt: string; onOpen?: ()
 }
 
 // 2026-11-17 보정 전/후 나란히 크게 보기: 휠로 확대·끌어서 이동하면 두 사진이 같은 위치로 함께 움직인다.
-function SlotCompareModal({ before, after, title, onClose }: { before: string; after: string; title: string; onClose: () => void }) {
+function SlotCompareModal({ before, after, title, beforeLabel, afterLabel, onClose }: { before: string; after: string; title: string; beforeLabel?: string; afterLabel?: string; onClose: () => void }) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 }); // 사진 한 변 대비 비율
   const zoomRef = useRef(1);
@@ -5986,8 +5988,8 @@ function SlotCompareModal({ before, after, title, onClose }: { before: string; a
         onPointerUp={() => { dragRef.current = null; }}
         onPointerCancel={() => { dragRef.current = null; }}
         onDoubleClick={() => apply(1, { x: 0, y: 0 })}>
-        {box("보정 전 (잡티 지우기·확대·밝기·선명도·각도 적용 전)", before)}
-        {box("보정 후 (지금 보정한 결과)", after)}
+        {box(beforeLabel || "보정 전 (잡티 지우기·확대·밝기·선명도·각도 적용 전)", before)}
+        {box(afterLabel || "보정 후 (지금 보정한 결과)", after)}
       </div>
       <div className="slotCompareFoot">
         <span>{zoom === 1 ? "마우스 휠로 확대하면 두 사진이 같이 커집니다" : `${zoom.toFixed(1)}배 · 끌어서 이동 · 더블클릭하면 처음 크기`}</span>
@@ -6222,7 +6224,7 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
   const [view, setView] = useState<SquareCrop>(value.crop || { zoom: 1, x: 0, y: 0 });
   const [tuneOpen, setTuneOpen] = useState(false);
   // 2026-11-17 크게 보기: 보정 전(처음 확대·위치 그대로)과 보정 후(지금 결과)를 같은 크기로 만들어 나란히 보여 준다.
-  const [compare, setCompare] = useState<{ before: string; after: string } | null>(null);
+  const [compare, setCompare] = useState<{ before: string; after: string; ai?: boolean } | null>(null);
   const [compareBusy, setCompareBusy] = useState(false);
   // 마우스가 지나가기만 해도 휠로 확대·축소되면 화면을 내리다 사진이 바뀐다 → 칸을 한 번 클릭한 뒤에만 휠 확대·축소.
   const [active, setActive] = useState(false);
@@ -6382,9 +6384,9 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
       // 250ms 늦게 저장되는 값이 아니라, 지금 화면의 보정값으로 바로 만든다.
       const [after, before] = await Promise.all([
         renderSquareCrop(sourceRef.current, viewRef.current),
-        renderSquareCrop(valueRef.current.preEraseSource || sourceRef.current, { zoom: 1, x: 0, y: 0 }),
+        renderSquareCrop(valueRef.current.beforeAi || valueRef.current.preEraseSource || sourceRef.current, { zoom: 1, x: 0, y: 0 }),
       ]);
-      setCompare({ before, after });
+      setCompare({ before, after, ai: Boolean(valueRef.current.beforeAi) });
     } catch { /* 만들지 못하면 열지 않는다 */ }
     setCompareBusy(false);
   };
@@ -6449,7 +6451,7 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
   return (
     <>
     {eraseOn && !locked && createPortal(<SlotEraseModal img={loadedImg} beforeSrc={eraseStartSrc} baseView={view} title={title} busy={retouchBusy} undoCount={undoCount} onStroke={applyStroke} onUndo={() => void undoRetouch()} onClose={() => setEraseOn(false)} />, document.body)}
-    {compare && createPortal(<SlotCompareModal before={compare.before} after={compare.after} title={title} onClose={() => setCompare(null)} />, document.body)}
+    {compare && createPortal(<SlotCompareModal before={compare.before} after={compare.after} title={title} beforeLabel={compare.ai ? "AI 편집 전 원본" : undefined} afterLabel={compare.ai ? "지금 사진 (AI 편집·보정 후)" : undefined} onClose={() => setCompare(null)} />, document.body)}
     <div
       ref={frameRef}
       className={"slotCropFrame" + (active && !locked ? " slotCropActive" : "") + ""}
