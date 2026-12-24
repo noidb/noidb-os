@@ -6,6 +6,7 @@ import { extendToSquareCanvas } from "@/lib/thumbnail/fit";
 import { readImageFile, shrinkForUpload, splitDetailPage, type QuickDetailColor, type QuickDetailSection, type QuickDetailStyle } from "@/lib/image-generator/quick-detail";
 import { deleteQuickDraft, getQuickDraft, LATEST_DRAFT_ID, lightQuickDraft, listQuickDrafts, saveQuickDraft, type QuickDetailDraft } from "@/lib/image-generator/quick-drafts";
 import { deleteKeptPhotos, getKeptPhoto, KEPT_CHANGED_EVENT, listKeptPhotos, type KeptPhoto } from "@/lib/image-generator/kept-photos";
+import { enhanceClarity } from "@/lib/enhance-clarity";
 import styles from "./quick-detail.module.css";
 
 const STYLE_OPTIONS: Array<{ value: QuickDetailStyle; title: string; description: string }> = [
@@ -84,7 +85,7 @@ type Props = {
   onDomeSplitOnly?: (file: File) => Promise<string>;
   onComplete: (result: { dataUrl: string; sections: QuickDetailSection[]; logoApplied?: boolean }) => void;
   /** slotKey가 있으면 그 사진은 목록이 아니라 해당 칸(같은 칸)으로 들어간다. */
-  onAddToList: (items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean; review?: string }>) => void;
+  onAddToList: (items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean; review?: string; preEnhance?: string }>) => void;
   /** 2026-11-17 칸의 [AI 편집] 버튼: 고른 칸 사진을 바로 가져와 AI 편집까지 시작한다. 결과는 slotKey 칸으로 돌아간다. */
   /** 칸에서 '기준' 버튼으로 기준 사진을 골랐는지(편집 요청 전에도 '같은 상품' 스위치를 보여 준다). */
   slotAnchorSelected?: boolean;
@@ -704,6 +705,10 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   // 2026-12-17 절약 모드(결과 1024px, 1장 비용 약 30%↓). 한 번 켜면 이 컴퓨터에서 계속 기억한다.
   const [saveMode, setSaveMode] = useState(false);
   useEffect(() => { try { setSaveMode(localStorage.getItem("noidb-ai-edit-save-mode") === "1"); } catch { /* 저장소 사용 불가 */ } }, []);
+  // 2026-12-24 제품컷 AI 결과를 칸에 넣을 때 대비·선명도를 자동 보정(AI 비용 0원, 칸의 ✦ 버튼으로 되돌림).
+  const [autoEnhance, setAutoEnhance] = useState(true);
+  const autoEnhanceRef = useRef(true);
+  useEffect(() => { try { const on = localStorage.getItem("noidb-ai-auto-enhance") !== "0"; setAutoEnhance(on); autoEnhanceRef.current = on; } catch { /* 저장소 사용 불가 */ } }, []);
   // 2026-12-22 고화질 모드(2880px, 1장 약 250원). 클로즈업을 잘라 쓰려고 한 장만 크게 만들 때 켠다. 저장하지 않고 편집할 때만 적용.
   const [hiRes, setHiRes] = useState(false);
   const [cropIndex, setCropIndex] = useState<number | null>(null);
@@ -1382,9 +1387,12 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
       if (newlyEdited.length) {
         const stamp = Date.now().toString(36).slice(-4);
         const base = modelName.trim() || "NOID-B";
-        const items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean }> = [];
+        const items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean; preEnhance?: string }> = [];
         for (let index = 0; index < newlyEdited.length; index += 1) {
-          items.push({ fileName: `${base}-ai-${stamp}-${String(index + 1).padStart(2, "0")}.jpg`, dataUrl: await extendToSquareCanvas(newlyEdited[index].dataUrl, await listSquareSize(newlyEdited[index].dataUrl)), source: newlyEdited[index].dataUrl, kind: newlyEdited[index].kind, slotKey: slotKeyBySection.current[newlyEdited[index].id], ai: true });
+          const rawResult = newlyEdited[index].dataUrl;
+          const doEnhance = autoEnhanceRef.current && newlyEdited[index].kind !== "wear" && Boolean(slotKeyBySection.current[newlyEdited[index].id]);
+          const useResult = doEnhance ? await enhanceClarity(rawResult) : rawResult;
+          items.push({ fileName: `${base}-ai-${stamp}-${String(index + 1).padStart(2, "0")}.jpg`, dataUrl: await extendToSquareCanvas(useResult, await listSquareSize(useResult)), source: useResult, kind: newlyEdited[index].kind, slotKey: slotKeyBySection.current[newlyEdited[index].id], ai: true, ...(doEnhance && useResult !== rawResult ? { preEnhance: rawResult } : {}) });
           alreadyAdded.current.add(newlyEdited[index].dataUrl);
         }
         onAddToList(items);
@@ -1842,6 +1850,7 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
       </article>}
     </div>
     {slotMode && slotButtons && <div className={styles.slotEditorButtons}>{slotButtons}
+      {slotMode && <label className="slotAutoEnhance" title="켜면 제품컷 AI 결과를 칸에 넣을 때 대비·선명도를 자동으로 올립니다(AI 비용 없음, 흰 배경·밝은 하이라이트는 보호). 마음에 안 들면 칸의 ✦ 버튼으로 되돌립니다. 이 컴퓨터에서 계속 기억합니다."><input type="checkbox" checked={autoEnhance} onChange={event => { const on = event.target.checked; setAutoEnhance(on); autoEnhanceRef.current = on; try { localStorage.setItem("noidb-ai-auto-enhance", on ? "1" : "0"); } catch { /* 저장소 사용 불가 */ } }} />선명 보정</label>}
       {slotStatusOn && message && <span className="slotRunStatus" title={message} style={{ color: editing ? "#3f574b" : /문제|실패|오류|중단|못|없습니다|다시 누르/.test(message) ? "#b4554a" : "#5a544d" }}>
         {editing ? `AI 편집 중 · ${runTotal}장 중 ${Math.min(progress, runTotal)}장 완료${stopping ? " · 멈추는 중…" : ""}` : message}
       </span>}
