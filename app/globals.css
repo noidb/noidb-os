@@ -1328,3 +1328,20 @@ html,body{overflow-x:clip}
 .analysisResultPanel .analysisTable dd{font-weight:700;color:#1f1d1a}
 @media(max-width:760px){.analysisResultPanel .analysisTable{grid-auto-rows:auto}}
 .analysisResultPanel>h3{display:none}
+
+/* 2026-12-24 편안한 간격으로 다시 정리: 줄 사이 16px, 묶음 사이 가는 구분선 */
+.shell>section.card{margin:0 0 16px;padding:20px 22px}
+.shell>section.card>h2{margin-bottom:14px}
+.shell>section.card>.sectionTitleRow{margin-bottom:14px}
+.basicInfoCard .formGrid{gap:16px 16px}
+.basicInfoCard .formGrid>.field{gap:8px}
+.basicInfoCard .formGrid>.formGroupLine{grid-column:1/-1;height:1px;background:#ece7df;margin:2px 0}
+.basicInfoCard .formGrid .priceRow{gap:16px}
+.basicInfoCard .formGrid>.field>.compactFieldButton,.basicInfoCard .formGrid>.field>.dimensionAutoButton{top:-4px}
+.basicInfoCard .categoryExtraActionsTop{top:-4px}
+.basicInfoCard .statusLineResults{margin-top:14px!important}
+.basicInfoCard .statusLineResults .result{padding:10px 14px}
+.dbSetupCard .exportActions{margin-top:0}
+.dbSetupCard>.detailMessage,.dbSetupCard>.note,.dbSetupCard>.saveExplain,.dbSetupCard>.draftStatusRow{margin:12px 0 0}
+.dbSetupCard .batchModePanel{margin:14px 0 0}
+.dbSetupCard .finalSaveActions{margin-top:14px}

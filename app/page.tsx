@@ -4800,6 +4800,7 @@ export default function Home() {
               onChange={value => update("material", value)}
               onAdd={async value => { await productOptions.send({ action: "addItem", list: "materials", value }); }} />
           </Field>
+          <div className="formGroupLine" aria-hidden="true" />
           <Field className="shortField" label="색상옵션">
             <input value={product.colors} onChange={e => update("colors", e.target.value)} />
           </Field>
@@ -4837,6 +4838,7 @@ export default function Home() {
               </button>
             )}
           </Field>
+          <div className="formGroupLine" aria-hidden="true" />
           <Field className="shortField" label="모델명">
             <input value={model} readOnly={modelLocked} onChange={e => updateModel(e.target.value)} />
             {modelCheckMessage && <small className={modelDuplicate && !modelReregisterable ? "duplicateModel" : "modelAvailable"}>{modelCheckMessage}</small>}
@@ -4874,6 +4876,7 @@ export default function Home() {
             values={product.extraFields || {}}
             onChange={(header, value) => setProduct(prev => ({ ...prev, extraFields: { ...(prev.extraFields || {}), [header]: value } }))}
             onOpenSettings={() => setCategoryManagerFor(product.category)} />
+          <div className="formGroupLine" aria-hidden="true" />
           <div className="priceRow">
           <Field label="부가세 미포함 입력 (×1.1)">
             <input inputMode="numeric" placeholder="단가(미포함) 입력 시 원가 자동"
