@@ -1261,7 +1261,7 @@ html,body{overflow-x:clip}
 .slotWorkingOverlay span{padding:8px 16px;border-radius:999px;background:#60766a;color:#fff;font-size:14px;font-weight:800;box-shadow:0 2px 8px rgba(40,50,45,.3);animation:slotWorkPulse 1.1s ease-in-out infinite}
 @keyframes slotWorkPulse{0%,100%{opacity:1}50%{opacity:.55}}
 @media(min-width:761px){
-.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"] .slotRunStatus{order:1;flex:1 1 0;min-width:0;overflow:hidden;white-space:normal;word-break:keep-all;line-height:1.25;max-height:46px;font-size:11.5px;font-weight:700;padding:0 8px}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"] .slotRunStatus{order:1;flex:1 1 0;min-width:0;overflow:hidden;white-space:normal;word-break:keep-all;line-height:1.25;max-height:64px;font-size:11.5px;font-weight:700;padding:0 8px}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"] button.slotRunAiButton{order:2;margin-left:auto!important}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"] button.slotDomeThumbButton{order:3}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"] button.slotRunStop{order:2;background:#f9e6e1!important;color:#b4554a!important}

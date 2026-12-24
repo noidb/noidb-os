@@ -1339,7 +1339,7 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
     if (data.warnings?.length) editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: ${data.warnings.join(", ")}`);
     if (data.approved === false) {
       rejectedResultsRef.current.push({ dataUrl: data.imageDataUrl, kind: section.kind, slotKey: slotKeyBySection.current[section.id], reason: data.warnings?.length ? data.warnings.join(" · ").slice(0, 120) : "제품·배경 점검 불합격", source: section.dataUrl });
-      editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: 제품 또는 배경 기준 검수를 통과하지 않아 AI 완료 사진으로 칸에 넣지 않았습니다(결과는 사진 목록 맨 앞에 '검수확인필요'로 넣었으니 직접 보고 쓰세요).`);
+      editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진은 점검에서 확인이 필요하다고 나와 '⚠ 확인 필요'로 표시했습니다(결과는 버리지 않았고 다시 그리지도 않았습니다).`);
       return null;
     }
     // '밝은 주얼리 화이트'일 때만 결과 사진을 살짝 밝게·색 쏠림 없이 보정한다(고급 아이보리·모던 그레이는 그대로).

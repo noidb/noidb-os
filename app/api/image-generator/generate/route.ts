@@ -26,7 +26,8 @@ function addImageCost(spend: Spend, usage: ImageUsage | undefined, size: string,
   spend.usd += (size === "2880x2880" ? 0.178 : size === "1536x1536" ? 0.075 : 0.053) + inputImages * 0.012 + 0.01;
 }
 /** 2026-12-17 점검에서 문제가 보여도 사진 1장당 자동 추가 편집은 이 횟수까지만(상품·구도 재편집 > 얼굴 다시 그리기 > 워터마크 순). */
-const MAX_EXTRA_EDITS = 1;
+// 2026-12-24 사용자 선택: 점검에 걸려도 다시 그리지 않는다(유료 추가 편집 없음). 걸린 이유는 warnings로 알리고 화면에서 '확인 필요'로 표시한다.
+const MAX_EXTRA_EDITS = 0;
 
 function parseDataUrl(dataUrl: string) {
   const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
@@ -788,7 +789,8 @@ export async function POST(request: NextRequest) {
       warnings = [...checkWarnings(check), ...faceExtraWarnings];
       // 배경 기준을 썼다면 제품·구도·배경 중 하나라도 기준에서 벗어난 결과는 완료본으로 올리지 않는다.
       // 사용자가 못 본 채 등록 이미지에 섞이는 것보다 원본을 유지하고 다시 편집하게 하는 편이 안전하다.
-      approved = !(body.hasStyleReference === true && (check.changed || check.pose || check.bg));
+      // 점검에 걸린 결과는 버리지 않고 approved=false로 보내 화면에서 해당 칸에 '⚠ 확인 필요'와 이유로 표시한다.
+      approved = warnings.length === 0;
     }
     return NextResponse.json({ imageDataUrl, approved, usage: data.usage || null, warnings, costKrw: Math.round(spend.usd * KRW_PER_USD), editCount: spend.edits });
   } catch (error) {
