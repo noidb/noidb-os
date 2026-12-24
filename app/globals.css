@@ -1281,3 +1281,14 @@ html,body{overflow-x:clip}
 .dbSetupCard .finalSaveActions{margin-top:6px}
 .quoteGroupList:empty{display:none}
 .dbSetupCard>.quoteQueuePanel{padding-bottom:12px}
+
+/* 2026-12-24 2번 기본정보 확인 정리: 큰 버튼은 라벨 줄 오른쪽 작은 버튼으로, 줄 간격 6px, 등록상태 한 줄 */
+.basicInfoCard .formGrid{gap:6px 14px}
+.basicInfoCard .formGrid>.field{position:relative}
+.basicInfoCard .formGrid>.field>.compactFieldButton,.basicInfoCard .formGrid>.field>.dimensionAutoButton{position:absolute;top:-3px;right:0;width:auto!important;min-height:24px!important;margin:0!important;padding:2px 10px!important;font-size:12px!important;white-space:nowrap}
+.basicInfoCard .categoryExtraBox{position:relative}
+.basicInfoCard .categoryExtraActionsTop{position:absolute;top:-3px;right:0;display:flex;gap:6px}
+.basicInfoCard .categoryExtraActionsTop button{min-height:24px;padding:2px 10px;font-size:12px;white-space:nowrap}
+.basicInfoCard .formGrid .priceRow{gap:6px 10px}
+.basicInfoCard .statusLineResults .result{display:flex;align-items:center;gap:10px;padding:6px 12px}
+.basicInfoCard .statusLineResults .result span{margin:0}

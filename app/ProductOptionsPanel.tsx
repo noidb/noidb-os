@@ -483,7 +483,7 @@ export function CategoryExtraFields({ config, category, values, onChange, onOpen
   const missing = fields.filter(field => field.required && !String(values[field.header] || defaults[field.header] || "").trim());
   return (
     <div className="field fullRowField categoryExtraBox">
-      <span>카테고리 전용 칸 <small>{template.loading ? "확인 중..." : "기본값은 카테고리 설정에서 정합니다. 이 상품만 다르면 여기서 고치세요."}</small></span>
+      <span>카테고리 전용 칸{template.loading && <small>확인 중...</small>}</span>
       {missing.length > 0 && <p className="optionError">비어 있는 필수 칸: {missing.map(field => field.header).join(", ")}</p>}
       {shown.length > 0 && (
         <div className="templateFieldTable compact">
@@ -501,7 +501,7 @@ export function CategoryExtraFields({ config, category, values, onChange, onOpen
           ))}
         </div>
       )}
-      <div className="categoryExtraActions">
+      <div className="categoryExtraActions categoryExtraActionsTop">
         {fields.length > important.length && (
           <button type="button" className="softApricotButton" onClick={() => setShowAll(value => !value)}>{showAll ? "선택 칸 접기" : `선택 칸 ${fields.length - important.length}개 더 보기`}</button>
         )}

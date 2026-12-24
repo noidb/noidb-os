@@ -4858,7 +4858,6 @@ export default function Home() {
           </Field>
           <Field label="쿠팡 상품명">
             <input value={product.coupangTitle || generatedTitle} onChange={e => update("coupangTitle", e.target.value)} />
-            <small>직접 수정할 수 있습니다. 자동 상품명으로 되돌리려면 아래 버튼을 누르세요.</small>
             <button className="existingDetailUseButton compactFieldButton" type="button" disabled={!product.coupangTitle && !titleBackup}
               onClick={() => {
                 if (product.coupangTitle) { setTitleBackup(product.coupangTitle); update("coupangTitle", ""); }
@@ -4869,7 +4868,6 @@ export default function Home() {
             <textarea className="searchTagsArea" rows={1} value={product.searchTags || generatedTags}
               ref={el => { if (el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; } }}
               onChange={e => update("searchTags", e.target.value.replace(/[\r\n]+/g, ""))} />
-            <small>쉼표로 구분해 직접 수정할 수 있습니다.</small>
             <button className="existingDetailUseButton compactFieldButton" type="button" disabled={!product.searchTags && !tagsBackup}
               onClick={() => {
                 if (product.searchTags) { setTagsBackup(product.searchTags); update("searchTags", ""); }
@@ -4938,7 +4936,7 @@ export default function Home() {
           </Field>
           </div>
         </div>
-        <div className="results" style={{ marginTop: 14 }}>
+        <div className="results statusLineResults" style={{ marginTop: 6 }}>
           <Result label="등록상태" value={ready ? "등록가능" : "판매가·키워드 확인"} status={ready} />
         </div>
       </section>
