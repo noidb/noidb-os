@@ -9,7 +9,7 @@ import { NOIDB_EXTENSIONS } from "@/lib/wms/extension-info";
  */
 export default function ExtensionDownloads() {
   return (
-    <section aria-label="크롬 확장 프로그램" style={{ border: `1px solid ${wmsColors.border}`, background: "#fff", borderRadius: 14, padding: "10px 16px", margin: "0 0 18px" }}>
+    <section aria-label="크롬 확장 프로그램" style={{ border: `1px solid ${wmsColors.border}`, background: "#fff", borderRadius: 14, padding: "10px 16px", margin: "0 0 20px" }}>
       {/* 2026-12-24 평소엔 필요 없어서 한 줄로 접어 두고, 누르면 펼친다. */}
       <details>
       <summary style={{ cursor: "pointer", fontSize: 16, fontWeight: 800, color: wmsColors.ink, paddingLeft: 10, borderLeft: "4px solid #60766a" }}>크롬 확장 프로그램 <span style={{ fontSize: 12, fontWeight: 600, color: wmsColors.muted }}>· 받기·설치 방법 보기</span></summary>

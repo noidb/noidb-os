@@ -55,7 +55,7 @@ function ShortageVendorOrdersBanner() {
   const href = summary.waveIds.length === 1 ? `/wms/picking/waves/${summary.waveIds[0]}/vendor-orders` : "/wms/picking/waves";
 
   return (
-    <Link href={href} style={{ display: "block", textDecoration: "none", marginBottom: "18px" }}>
+    <Link href={href} style={{ display: "block", textDecoration: "none", marginBottom: "20px" }}>
       <div
         style={{
           border: `1px solid ${wmsColors.warn}`,
@@ -88,7 +88,7 @@ function ProductReviewBanner() {
   }, []);
   if (!pending) return null;
   return (
-    <Link href="/wms/review" style={{ display: "block", textDecoration: "none", marginBottom: "18px" }}>
+    <Link href="/wms/review" style={{ display: "block", textDecoration: "none", marginBottom: "20px" }}>
       <div style={{ border: `1px solid ${wmsColors.green}`, background: wmsColors.greenSoft, borderRadius: "14px", padding: "12px" }}>
         <div style={{ fontSize: "13px", fontWeight: 800, color: wmsColors.greenDark }}>상품등록 검수 대기 {pending}건</div>
         <div style={{ fontSize: "11px", color: wmsColors.ink, marginTop: "2px" }}>빠진 칸·사진은 자동 검사해 두었습니다. 눌러서 확인하세요.</div>
@@ -266,15 +266,14 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
   if (groupsByDate.length === 0 && cancelledDates.length === 0) return null;
 
   return (
-    <section className={`${styles.section} ${styles.inProgressPanel}`} aria-labelledby="in-progress-orders-title">
-      <div className={styles.row}>
-        <h2 id="in-progress-orders-title">진행 중 발주 · {groupsByDate.length}개</h2>
-        <button type="button" disabled={refreshing} onClick={() => void refresh()}
-          style={{ border: "none", background: "none", padding: 0, fontSize: "12px", color: wmsColors.ink, textDecoration: "underline", cursor: "pointer" }}>
+    <section className={styles.panel} aria-labelledby="in-progress-orders-title">
+      <div className={styles.panelHead}>
+        <h2 id="in-progress-orders-title" className={styles.panelTitle}>진행 중 발주 · {groupsByDate.length}개</h2>
+        <button type="button" disabled={refreshing} onClick={() => void refresh()} className={styles.panelLink}>
           {refreshing ? "최신 확인 중…" : "새로 조회"}
         </button>
       </div>
-      <div className={styles.workGrid}>
+      <div className={styles.cardGrid}>
         {groupsByDate.map(([expectedDate, groups]) => {
           const poCount = groups.reduce((sum, group) => sum + group.purchaseOrderNumbers.length, 0);
           const skuCount = groups.reduce((sum, group) => sum + group.skuCount, 0);
@@ -285,13 +284,13 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
           const lastDispatchedAt = doneGroups.map(group => group.dispatchedAt || "").sort().slice(-1)[0] || "";
           const currentStage = activeGroups.length ? activeGroups.map(group => group.stage).sort((a, b) => INVOICE_GROUP_STAGE_ORDER.indexOf(a) - INVOICE_GROUP_STAGE_ORDER.indexOf(b))[0] : "dispatched";
           return (
-            <div key={expectedDate} className={`${styles.work} ${styles.inProgressCard}`}>
+            <div key={expectedDate} className={styles.card}>
               <div className={styles.row}>
-                <h3>{formatInboundDateTitle(expectedDate)}</h3>
+                <h3 className={styles.cardTitle}>{formatInboundDateTitle(expectedDate)}</h3>
                 <span className={styles.badge}>● {INVOICE_GROUP_STAGE_LABEL[currentStage]}</span>
               </div>
-              <p className={styles.metrics}>발주 {poCount}건 · SKU {skuCount}종 · 총수량 {totalQuantity}개 · 센터 {centers.length}곳</p>
-              <p className={styles.muted}>입고예정일 {expectedDate}{doneGroups.length ? ` · 출고완료 발주 ${doneGroups.reduce((sum, group) => sum + group.purchaseOrderNumbers.length, 0)}건 ${formatSeoulShort(lastDispatchedAt)}` : ""}</p>
+              <p className={`${styles.cardLine} ${styles.strong}`}>발주 {poCount}건 · SKU {skuCount}종 · 총수량 {totalQuantity}개 · 센터 {centers.length}곳</p>
+              <p className={styles.cardLine}>입고예정일 {expectedDate}{doneGroups.length ? ` · 출고완료 발주 ${doneGroups.reduce((sum, group) => sum + group.purchaseOrderNumbers.length, 0)}건 ${formatSeoulShort(lastDispatchedAt)}` : ""}</p>
               {activeGroups.length > 0 && (() => {
                 // 2026-12-03: 날짜별 진행 상태 한 줄 — 이미 저장된 단계 기록만 읽어 보여 준다(서버 조회 추가 없음).
                 const steps = [
@@ -301,7 +300,7 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
                   { label: "출력세트", done: activeGroups.every(group => !!group.outputSetGeneratedAt) },
                 ];
                 return (
-                  <p style={{ margin: "6px 0 0", fontSize: "12px", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  <p style={{ margin: "8px 0 0", fontSize: "12px", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {steps.map((step, index) => (
                       <span key={step.label} style={{ color: step.done ? wmsColors.greenDark : wmsColors.muted }}>
                         {index > 0 ? " · " : ""}{step.label} {step.done ? "✓" : "–"}
@@ -313,25 +312,25 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
               {currentStage === "dispatched" ? (
                 // 2026-10-15: 출고완료해도 카드는 남기고 출고완료 버튼만 잠근다. 다 보고 나면 삭제로 뺀다.
                 <>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginTop: "12px" }}>
-                    <button type="button" className={styles.primaryPink} disabled style={{ opacity: 0.55 }}>
+                  <div className={styles.cardActions}>
+                    <button type="button" className={styles.btnPrimary} disabled>
                       출고완료 {formatSeoulShort(lastDispatchedAt)}
                     </button>
-                    <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}/sku-summary`} className={styles.taskButtonGrayWhite}>
+                    <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}/sku-summary`} className={styles.btnSecondary}>
                     발주제품보기
                     </Link>
                   </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginTop: "8px" }}>
+                <div className={styles.cardActions}>
                   {/* 2026-11-05: 이 PC의 G:\내 드라이브\쿠팡데이터\쉽먼트업로드완성\쉽먼트출력세트 를 탐색기로 연다(PC마다 설정 파일 1회 설치 필요). */}
-                  <a href="noidbfolder://open" className="softSageButton" style={{ width: "100%", textDecoration: "none", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <a href="noidbfolder://open" className={styles.btnSecondary}>
                     출력 폴더 열기
                   </a>
-                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}#output-set-step`} className={styles.taskButtonGrayWhite}>
+                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}#output-set-step`} className={styles.btnSecondary}>
                     출력세트 화면
                   </Link>
                 </div>
-                <a href="/noidb-folder-install.reg" download="출력폴더열기_설치.reg" style={{ display: "block", marginTop: "6px", fontSize: "12px", color: wmsColors.muted, textAlign: "right" }}>처음 한 번: 폴더 열기 설정 파일 받기</a>
-                  <button type="button" className={styles.taskButtonGrayWhite} disabled={hidingDate === expectedDate} onClick={() => void hideDispatched(expectedDate)} style={{ width: "100%", marginTop: "8px" }}>
+                <a href="/noidb-folder-install.reg" download="출력폴더열기_설치.reg" style={{ display: "block", marginTop: "10px", fontSize: "12px", color: wmsColors.muted, textAlign: "right" }}>처음 한 번: 폴더 열기 설정 파일 받기</a>
+                  <button type="button" className={`${styles.btnSecondary} ${styles.btnWide}`} disabled={hidingDate === expectedDate} onClick={() => void hideDispatched(expectedDate)} style={{ marginTop: "8px" }}>
                     {hidingDate === expectedDate ? "삭제 중…" : "출고완료 자료 삭제"}
                   </button>
                 </>
@@ -339,42 +338,44 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
                 // 2026-10-02: 출력세트까지 끝난(출고준비완료) 날짜는 처리 화면으로 갈 필요 없이
                 // 여기서 바로 출고완료 처리 + 피킹용 쉽먼트별 SKU리스트를 연다.
                 <>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginTop: "12px" }}>
-                  <button type="button" className={styles.primaryPink} disabled={dispatchingDate === expectedDate} onClick={() => void markDispatched(expectedDate)}>
+                <div className={styles.cardActions}>
+                  <button type="button" className={styles.btnPrimary} disabled={dispatchingDate === expectedDate} onClick={() => void markDispatched(expectedDate)}>
                     {dispatchingDate === expectedDate ? "기록 중…" : "출고완료"}
                   </button>
-                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}/sku-summary`} className={styles.taskButtonGrayWhite}>
+                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}/sku-summary`} className={styles.btnSecondary}>
                     발주제품보기
                   </Link>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginTop: "8px" }}>
+                <div className={styles.cardActions}>
                   {/* 2026-11-05: 이 PC의 G:\내 드라이브\쿠팡데이터\쉽먼트업로드완성\쉽먼트출력세트 를 탐색기로 연다(PC마다 설정 파일 1회 설치 필요). */}
-                  <a href="noidbfolder://open" className="softSageButton" style={{ width: "100%", textDecoration: "none", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <a href="noidbfolder://open" className={styles.btnSecondary}>
                     출력 폴더 열기
                   </a>
-                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}#output-set-step`} className={styles.taskButtonGrayWhite}>
+                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}#output-set-step`} className={styles.btnSecondary}>
                     출력세트 화면
                   </Link>
                 </div>
-                <a href="/noidb-folder-install.reg" download="출력폴더열기_설치.reg" style={{ display: "block", marginTop: "6px", fontSize: "12px", color: wmsColors.muted, textAlign: "right" }}>처음 한 번: 폴더 열기 설정 파일 받기</a>
+                <a href="/noidb-folder-install.reg" download="출력폴더열기_설치.reg" style={{ display: "block", marginTop: "10px", fontSize: "12px", color: wmsColors.muted, textAlign: "right" }}>처음 한 번: 폴더 열기 설정 파일 받기</a>
                 </>
               ) : (
                 <>
-                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}`} className={styles.primaryPink}>
+                  <div className={styles.cardStack}>
+                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}`} className={`${styles.btnPrimary} ${styles.btnWide}`}>
                     발주확정 및 쉽먼트생성 →
                   </Link>
                   {/* 2026-12-19: 발주서가 다 나온 날짜에 누르면 발주확정 기록 + 송장파일 생성 + 한진 송장 자동 출력까지 자동으로 진행한다. */}
-                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}?autoStart=1`} className="softSageButton" style={{ display: "block", marginTop: "8px", textAlign: "center", textDecoration: "none", boxSizing: "border-box" }}>
+                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}?autoStart=1`} className={`${styles.btnSecondary} ${styles.btnWide}`}>
                     오늘 발주서 다 나왔어요 (자동 진행)
                   </Link>
                   {/* 2026-10-02: 쉽먼트 생성 전이라 쉽먼트별 목록 대신 발주 SKU별 총수량을 본다. */}
-                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}/sku-summary`} className={styles.taskButtonGrayWhite} style={{ marginTop: "8px" }}>
+                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}/sku-summary`} className={`${styles.btnSecondary} ${styles.btnWide}`}>
                     발주제품보기
                   </Link>
                   {/* 2026-12-22: 거래처에 못 보내 발주를 취소한 경우 — 카드만 숨긴다(되돌리기 가능). */}
-                  <button type="button" className={styles.taskButtonGrayWhite} disabled={cancellingDate === expectedDate} onClick={() => void setCancelled(expectedDate, true)} style={{ width: "100%", marginTop: "8px" }}>
+                  <button type="button" className={`${styles.btnSecondary} ${styles.btnWide}`} disabled={cancellingDate === expectedDate} onClick={() => void setCancelled(expectedDate, true)}>
                     {cancellingDate === expectedDate ? "처리 중…" : "발주 취소 — 이 카드 없애기"}
                   </button>
+                  </div>
                 </>
               )}
               {dispatchError?.date === expectedDate && <p style={{ margin: "8px 0 0", fontSize: "12px", color: wmsColors.warn }}>{dispatchError.message}</p>}
@@ -383,7 +384,7 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
         })}
       </div>
       {cancelledDates.length > 0 && (
-        <p style={{ margin: "12px 0 0", fontSize: "12px", color: wmsColors.muted }}>
+        <p style={{ margin: "14px 0 0", fontSize: "12px", color: wmsColors.muted }}>
           취소 처리한 발주:{" "}
           {cancelledDates.map(([date, count]) => (
             <span key={date} style={{ marginRight: "10px" }}>
@@ -413,7 +414,7 @@ function ShipmentClosedGroupsBanner({ groups }: { groups: InvoiceGroup[] | null 
   if (!count) return null;
 
   return (
-    <Link href="/wms/vendor-orders" style={{ display: "block", textDecoration: "none", marginBottom: "18px" }}>
+    <Link href="/wms/vendor-orders" style={{ display: "block", textDecoration: "none", marginBottom: "20px" }}>
       <div style={{ border: `1px solid ${wmsColors.green}`, background: wmsColors.greenSoft, borderRadius: "14px", padding: "12px" }}>
         <div style={{ fontSize: "13px", fontWeight: 800, color: wmsColors.greenDark }}>쉽먼트마감된 발주묶음 {count}건 · 입고결과 처리 대기</div>
         <div style={{ fontSize: "11px", color: wmsColors.ink, marginTop: "2px" }}>거래처발주·단종처리·미납분재발주를 마무리해 주세요.</div>
@@ -438,41 +439,46 @@ export default function WmsWorkCenterPage() {
       {/* 상단 메뉴 4개 — 예전 "오늘 할 일" 화면의 .tasks(태스크 카드) 패턴 재사용. 4칸은
        *  2열 격자로 같은 크기(2×2)로 놓인다. */}
       {/* 2026-10-11 사용자 요청: 진행 중 발주 카드와 메뉴 카드가 똑같아 헷갈려서 제목·구분선으로 나눈다. */}
-      <h2 className={styles.menuHeading}>작업 메뉴</h2>
-      <div className={styles.tasks}>
-        {/* 2026-10-21: '발주서작업' 칸은 위 '최신정보 업데이트' 2번(발주서작업 버튼)과 겹쳐서 뺐다. */}
-        {/* 2026-10-20 사용자 요청: 하는 시점에 맞춰 수시 처리(거래처 발주·단종·단종해제)와 입고결과 처리(미납분 재발주·쿠폰광고)로 나눔. */}
-        <section className={`${styles.task} ${styles.taskSage}`}>
-          <h2>거래처발주</h2>
-          <p>거래처별 발주서를 확인하고 카톡으로 보내 답변을 처리합니다.</p>
-          <Link className={styles.taskButtonGrayWhite} href="/wms/vendor-orders/manage">거래처발주{counts?.vendor ? <span className={styles.countBadge}>{counts.vendor}건</span> : null}</Link>
-        </section>
-        <section className={`${styles.task} ${styles.taskSand}`}>
-          <h2>단종/해제 관리</h2>
-          <p>단종 신청과 단종해제를 언제든 진행합니다.</p>
-          <Link className={styles.taskButtonGrayWhite} href="/wms/vendor-orders?tab=anytime">단종/해제 관리{counts?.anytime ? <span className={styles.countBadge}>{counts.anytime}건</span> : null}</Link>
-        </section>
-        <section className={`${styles.task} ${styles.taskClay}`}>
-          <h2>입고결과 처리</h2>
-          <p>입고결과를 가져온 뒤 미납분 재발주요청과 쿠폰·광고를 처리합니다.</p>
-          <Link className={styles.taskButtonBeige} href="/wms/vendor-orders?tab=results">입고결과 처리{counts?.results ? <span className={styles.countBadge}>{counts.results}건</span> : null}</Link>
-        </section>
-        <section className={`${styles.task} ${styles.taskClay}`}>
-          <h2>마케팅</h2>
-          <p>쿠폰 자동 분류·쿠폰 파일 만들기를 한곳에서 합니다.</p>
-          <Link className={styles.taskButtonBeige} href="/marketing">마케팅 열기</Link>
-        </section>
-        <section className={`${styles.task} ${styles.taskSage}`}>
-          <h2>제품 검색·수정</h2>
-          <p>SKU·상품명·모델명으로 찾고, 사진 등 정보를 바로 고쳐 구글시트에 저장합니다.</p>
-          <Link className={styles.taskButtonGrayWhite} href="/wms/products">제품 검색·수정</Link>
-        </section>
-        <section className={`${styles.task} ${styles.taskGray}`}>
-          <h2>입고결과 누적</h2>
-          <p>SKU별 누적 입고 수량을 월별로 조회합니다.</p>
-          <Link className={styles.taskButtonGrayWhite} href="/wms/inbound/cumulative">누적 조회</Link>
-        </section>
-      </div>
+      <section className={styles.panel} aria-labelledby="work-menu-title">
+        <div className={styles.panelHead}>
+          <h2 id="work-menu-title" className={styles.panelTitle}>작업 메뉴</h2>
+        </div>
+        <div className={styles.cardGrid}>
+          {/* 2026-10-21: '발주서작업' 칸은 위 '최신정보 업데이트' 2번(발주서작업 버튼)과 겹쳐서 뺐다. */}
+          {/* 2026-10-20 사용자 요청: 하는 시점에 맞춰 수시 처리(거래처 발주·단종·단종해제)와 입고결과 처리(미납분 재발주·쿠폰광고)로 나눔. */}
+          {/* 2026-12-24: 색 띠 없이 진행 중 발주 카드와 같은 카드 모양·버튼 한 가지로 통일. */}
+          <section className={styles.card}>
+            <h3 className={styles.cardTitle}>거래처발주</h3>
+            <p className={styles.cardText}>거래처별 발주서를 확인하고 카톡으로 보내 답변을 처리합니다.</p>
+            <div className={styles.cardStack}><Link className={`${styles.btnPrimary} ${styles.btnWide}`} href="/wms/vendor-orders/manage">거래처발주{counts?.vendor ? <span className={styles.countBadge}>{counts.vendor}건</span> : null}</Link></div>
+          </section>
+          <section className={styles.card}>
+            <h3 className={styles.cardTitle}>단종/해제 관리</h3>
+            <p className={styles.cardText}>단종 신청과 단종해제를 언제든 진행합니다.</p>
+            <div className={styles.cardStack}><Link className={`${styles.btnPrimary} ${styles.btnWide}`} href="/wms/vendor-orders?tab=anytime">단종/해제 관리{counts?.anytime ? <span className={styles.countBadge}>{counts.anytime}건</span> : null}</Link></div>
+          </section>
+          <section className={styles.card}>
+            <h3 className={styles.cardTitle}>입고결과 처리</h3>
+            <p className={styles.cardText}>입고결과를 가져온 뒤 미납분 재발주요청과 쿠폰·광고를 처리합니다.</p>
+            <div className={styles.cardStack}><Link className={`${styles.btnPrimary} ${styles.btnWide}`} href="/wms/vendor-orders?tab=results">입고결과 처리{counts?.results ? <span className={styles.countBadge}>{counts.results}건</span> : null}</Link></div>
+          </section>
+          <section className={styles.card}>
+            <h3 className={styles.cardTitle}>마케팅</h3>
+            <p className={styles.cardText}>쿠폰 자동 분류·쿠폰 파일 만들기를 한곳에서 합니다.</p>
+            <div className={styles.cardStack}><Link className={`${styles.btnPrimary} ${styles.btnWide}`} href="/marketing">마케팅 열기</Link></div>
+          </section>
+          <section className={styles.card}>
+            <h3 className={styles.cardTitle}>제품 검색·수정</h3>
+            <p className={styles.cardText}>SKU·상품명·모델명으로 찾고, 사진 등 정보를 바로 고쳐 구글시트에 저장합니다.</p>
+            <div className={styles.cardStack}><Link className={`${styles.btnPrimary} ${styles.btnWide}`} href="/wms/products">제품 검색·수정</Link></div>
+          </section>
+          <section className={styles.card}>
+            <h3 className={styles.cardTitle}>입고결과 누적</h3>
+            <p className={styles.cardText}>SKU별 누적 입고 수량을 월별로 조회합니다.</p>
+            <div className={styles.cardStack}><Link className={`${styles.btnPrimary} ${styles.btnWide}`} href="/wms/inbound/cumulative">누적 조회</Link></div>
+          </section>
+        </div>
+      </section>
 
       <ProductReviewBanner />
       <ShortageVendorOrdersBanner />

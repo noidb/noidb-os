@@ -7,6 +7,7 @@ import SupplyStatusAuditPanel from "@/app/product-registration/SupplyStatusAudit
 import WimsRegistrationImportPanel from "@/app/product-registration/WimsRegistrationImportPanel";
 import DomeggookOrderPanel from "./DomeggookOrderPanel";
 import WarehouseRecheckCleanup from "@/app/wms/inbound/shipments/WarehouseRecheckCleanup";
+import styles from "./work-center.module.css";
 
 /**
  * 작업센터 맨 위 '최신정보 업데이트'(2026-10-21 사용자 요청).
@@ -25,6 +26,8 @@ const timeLabel = (iso: string) => new Date(iso).toLocaleString("ko-KR", { timeZ
 
 export default function DailyRoutine() {
   const [open, setOpen] = useState<RoutineId | null>(null);
+  // 2026-12-24: 긴 설명은 '?' 를 눌러야 보이게 접어 둔다.
+  const [help, setHelp] = useState<Set<RoutineId>>(() => new Set());
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
   const [doneAt, setDoneAt] = useState<Record<string, string>>({});
   const [loaded, setLoaded] = useState(false);
@@ -333,51 +336,49 @@ export default function DailyRoutine() {
     },
   ];
 
-  const buttonStyle = { minHeight: 38, padding: "6px 8px", fontSize: 13, textDecoration: "none" } as const;
-  // 2026-10-23 사용자 요청: 화면이 단조롭지 않게 사이트 원래 색(세이지·샌드·클레이핑크)을 번호 배지와 왼쪽 띠에 돌려 쓴다.
-  const accents = [
-    { bar: "#60766a", badgeBg: "#60766a", badgeBorder: "#60766a", badgeText: "#fff" },
-    { bar: "#cdb99f", badgeBg: "#e9ddcf", badgeBorder: "#cdb99f", badgeText: "#6b5a3f" },
-    { bar: "#d9b8ab", badgeBg: "#f2dfd8", badgeBorder: "#d9b8ab", badgeText: "#8a5a4b" },
-  ] as const;
   return (
-    <section aria-label="최신정보 업데이트" style={{ border: `1px solid ${wmsColors.border}`, background: "#fff", borderRadius: 14, padding: "14px 16px", margin: "0 0 18px" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, margin: "0 0 10px" }}>
-        <h2 style={{ margin: 0, fontSize: 18, color: wmsColors.ink, paddingLeft: 10, borderLeft: "4px solid #60766a" }}>최신정보 업데이트</h2>
-        <button type="button" className="softInkButton" style={{ ...buttonStyle, padding: "6px 14px" }} disabled={autoRunning} onClick={() => startAuto()}>{autoRunning ? "업데이트 중…" : "전체 업데이트"}</button>
+    <section aria-label="최신정보 업데이트" className={styles.panel}>
+      <div className={styles.panelHead}>
+        <h2 className={styles.panelTitle}>최신정보 업데이트</h2>
+        <button type="button" className={styles.btnPrimary} disabled={autoRunning} onClick={() => startAuto()}>{autoRunning ? "업데이트 중…" : "전체 업데이트"}</button>
       </div>
-      {note && <p role={note.error ? "alert" : "status"} style={{ margin: "0 0 10px", fontSize: 13, color: note.error ? "#a33" : "#3f574b" }}>{note.text}</p>}
-      {/* 2026-11-03: 안의 표가 넓어도 칸이 화면 밖으로 밀리지 않게 칸 너비를 화면에 고정(minmax(0,1fr)) */}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}>
+      {note && <p role={note.error ? "alert" : "status"} className={styles.panelNote} style={{ color: note.error ? "#a33" : "#3f574b" }}>{note.text}</p>}
+      <div className={styles.rtList}>
         {items.map((item, index) => {
           const isOpen = open === item.id;
+          const helpOpen = help.has(item.id);
           // 2026-12-18: 자동으로 받을 수 있는 칸(1·3·5·6)은 '바로가기' 대신 그 칸만 받는 '업데이트' 버튼. 2번처럼 자동이 없는 칸만 바로가기.
           const canAuto = AUTO_STEPS.some(step => step.id === item.id);
+          // 2026-12-24 버튼은 두 가지 모양만: 큰 동작(윤곽선+강조색)과 보조(회색). 한 칸에 버튼이 하나뿐이면 큰 동작.
+          const hasSide = canAuto || Boolean(item.shortcut);
+          const mainClass = hasSide ? styles.btnSecondary : styles.btnPrimary;
           const sideButton = canAuto
-            ? <button type="button" className="softBeigeButton" style={buttonStyle} disabled={autoRunning} onClick={() => startAuto([item.id])}>{autoRunning && auto[item.id] && auto[item.id]?.status !== "done" && auto[item.id]?.status !== "error" ? "업데이트 중…" : "업데이트"}</button>
+            ? <button type="button" className={styles.btnPrimary} disabled={autoRunning} onClick={() => startAuto([item.id])}>{autoRunning && auto[item.id] && auto[item.id]?.status !== "done" && auto[item.id]?.status !== "error" ? "업데이트 중…" : "업데이트"}</button>
             : item.shortcut
-              ? <a className="softBeigeButton" style={buttonStyle} href={item.shortcut} target="_blank" rel="noreferrer" onClick={() => { if (!item.onDo) mark(item.id); }}>바로가기</a>
+              ? <a className={styles.btnPrimary} href={item.shortcut} target="_blank" rel="noreferrer" onClick={() => { if (!item.onDo) mark(item.id); }}>바로가기</a>
               : null;
           // 하기: 사이트 화면으로 이동(siteLink) 또는 이 자리에서 펼치기(body)
           const doButton = item.onDo
-            ? <button type="button" className="softSageButton" style={buttonStyle} disabled={item.busy} onClick={item.onDo}>{item.label}</button>
+            ? <button type="button" className={mainClass} disabled={item.busy} onClick={item.onDo}>{item.label}</button>
             : item.siteLink
-            ? <Link className="softSageButton" style={buttonStyle} href={item.siteLink} onClick={() => mark(item.id)}>{item.label}</Link>
+            ? <Link className={mainClass} href={item.siteLink} onClick={() => mark(item.id)}>{item.label}</Link>
             : item.rerun
-              ? <button type="button" className="softSageButton" style={buttonStyle} onClick={() => { setRunKey((value) => value + 1); setOpen(item.id); }}>{item.label}</button>
-              : <button type="button" className={isOpen ? "softApricotButton" : "softSageButton"} style={buttonStyle} aria-expanded={isOpen} onClick={() => { if (!isOpen) mark(item.id); setOpen(isOpen ? null : item.id); }}>{isOpen ? "접기" : item.label}</button>;
+              ? <button type="button" className={mainClass} onClick={() => { setRunKey((value) => value + 1); setOpen(item.id); }}>{item.label}</button>
+              : <button type="button" className={mainClass} aria-expanded={isOpen} onClick={() => { if (!isOpen) mark(item.id); setOpen(isOpen ? null : item.id); }}>{isOpen ? "접기" : item.label}</button>;
           return (
-            <article key={item.id} id={`routine-${item.id}`} style={{ border: "1px solid #e5dace", borderLeft: `5px solid ${accents[index % accents.length].bar}`, background: "#fbf8f4", borderRadius: 10, padding: "10px 12px", minWidth: 0 }}>
-              {/* 2026-11-03: 휴대폰에서는 번호·제목 한 줄 → 설명 전체 폭 → 버튼이 맨 아래(globals.css .routineRow). 컴퓨터 화면은 그대로. */}
-              <div className="routineRow">
-                <span className="routineBadge" style={{ width: 26, height: 26, borderRadius: 999, background: accents[index % accents.length].badgeBg, border: `1px solid ${accents[index % accents.length].badgeBorder}`, color: accents[index % accents.length].badgeText, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 800 }}>{index + 1}</span>
-                <strong className="routineTitle" style={{ display: "block", fontSize: 15, color: wmsColors.ink }}>{item.title}</strong>
-                <div className="routineText" style={{ minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 12, color: wmsColors.muted }}>{item.summary}</span>
-                  <span style={{ display: "block", fontSize: 12, marginTop: 2, color: doneAt[item.id] ? "#4d6a5a" : wmsColors.muted, fontWeight: doneAt[item.id] ? 700 : 400 }}>
+            <article key={item.id} id={`routine-${item.id}`} className={styles.rtItem}>
+              <div className={styles.rtRow}>
+                <span className={styles.rtNum}>{index + 1}</span>
+                <div className={styles.rtMain}>
+                  <div className={styles.rtTitleLine}>
+                    <strong className={styles.rtTitle}>{item.title}</strong>
+                    <button type="button" className={styles.helpBtn} aria-expanded={helpOpen} aria-label={`${item.title} 설명 ${helpOpen ? "닫기" : "보기"}`} onClick={() => setHelp(current => { const next = new Set(current); if (next.has(item.id)) next.delete(item.id); else next.add(item.id); return next; })}>?</button>
+                  </div>
+                  <span className={styles.rtMeta}>
                     {!loaded ? "마지막 처리 확인 중…" : doneAt[item.id] ? `마지막 처리 ${timeLabel(doneAt[item.id])}` : "마지막 처리 기록 없음"}
                   </span>
-                  {item.extra && <span style={{ display: "block", fontSize: 12, marginTop: 2, color: wmsColors.muted }}>{item.extra}</span>}
+                  {helpOpen && <span className={styles.rtHelp}>{item.summary}</span>}
+                  {item.extra && <span className={styles.rtMeta}>{item.extra}</span>}
                   {auto[item.id] && <span role={auto[item.id]?.status === "error" ? "alert" : "status"} style={{ display: "block", fontSize: 12, marginTop: 2, fontWeight: 700, color: auto[item.id]?.status === "error" || auto[item.id]?.status === "login" ? "#a33" : "#3f574b" }}>자동: {auto[item.id]?.status === "done" ? "완료 · " : auto[item.id]?.status === "error" ? "실패 · " : ""}{auto[item.id]?.text}</span>}
                   {auto[item.id] && auto[item.id]?.status !== "done" && auto[item.id]?.status !== "error" && (() => {
                     const info = progressRef.current[item.id];
@@ -419,16 +420,16 @@ export default function DailyRoutine() {
                   )}
                   {canAuto && item.shortcut && auto[item.id]?.status === "error" && <a href={item.shortcut} target="_blank" rel="noreferrer" style={{ display: "inline-block", fontSize: 12, marginTop: 2, color: "#7a5a3a" }}>쿠팡 화면 직접 열기</a>}
                 </div>
-                <div className="routineActions" style={{ display: "grid", gridTemplateColumns: sideButton ? "1fr 1fr" : "1fr", gap: 6 }}>
+                <div className={styles.rtActions}>
                   {doButton}
                   {sideButton}
                 </div>
               </div>
               {isOpen && item.body && (
-                <div style={{ marginTop: 10 }}>
+                <div style={{ marginTop: 12 }}>
                   {item.body}
                   {item.id === "supply-status" && (
-                    <button type="button" className="softApricotButton" style={{ ...buttonStyle, width: "100%", marginTop: 8 }} onClick={() => setOpen(null)}>닫기</button>
+                    <button type="button" className={styles.btnSecondary} style={{ width: "100%", marginTop: 8 }} onClick={() => setOpen(null)}>닫기</button>
                   )}
                 </div>
               )}
