@@ -144,7 +144,7 @@ async function analysisPhotoDataUrl(photo: ProductPhoto): Promise<string> {
 }
 // originDataUrl: 위 이미지 목록에서 칸으로 끌어올 때의 "목록 모양" 그대로의 사진. 삭제하면 편집본이 아니라 이걸로 목록에 돌아간다.
 // kind: AI 사진편집에서 확인한 제품컷·착용컷 구분(빈 칸 자동 채우기에 쓴다).
-type SlotImage = { ai?: boolean; keepDup?: boolean; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
+type SlotImage = { review?: string; ai?: boolean; keepDup?: boolean; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
 // preEraseSource: 잡티 지우기를 처음 하기 직전의 원본 사진. 크게 보기(전/후)의 '보정 전'에 쓴다. 다른 사진으로 바꾸면 사라진다(임시저장에는 함께 저장).
 
 // 2026-11-10 칸 → 칸 복사. 칸 위에서 Ctrl+C 하면 그 칸 사진을(원본·확대 위치까지) 이 앱 안에 담아 두고,
@@ -815,7 +815,7 @@ export default function Home() {
   /** 2026-12-24 이미 목록에 있다는 걸 알릴 때 잠깐 강조하는 사진(dataUrl). */
   const [flashPool, setFlashPool] = useState<Set<string>>(new Set());
   const [dupPrompt, setDupPrompt] = useState<{ items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean }>; inPool: boolean } | null>(null);
-  const aiAddRef = useRef<((items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean; allowDup?: boolean }>) => void) | null>(null);
+  const aiAddRef = useRef<((items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean; review?: string; allowDup?: boolean }>) => void) | null>(null);
 
   const [exportLoading, setExportLoading] = useState("");
   const [exportMessage, setExportMessage] = useState("");
@@ -5148,7 +5148,7 @@ export default function Home() {
             onSectionCount={setAiSectionCount}
             slotMode
             slotButtons={<><button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button><button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button><button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button><button type="button" className="slotRunAiButton" disabled={!aiCheckedSlots.length || aiWorkingSlots.length > 0} onClick={() => void requestAiEdit(aiCheckedSlots)} title="사진 카드 왼쪽 위 체크박스를 체크한 사진을 한꺼번에 AI 편집합니다.">선택한 {aiCheckedSlots.length}장 AI 편집</button><button type="button" className="slotDomeThumbButton" disabled={!aiCheckedSlots.length} onClick={() => { if (aiCheckedSlots.length !== 1) { window.alert("도매꾹 썸네일은 한 장만 지정할 수 있습니다. 사진 카드 체크박스를 한 장만 체크해 주세요."); return; } const key = aiCheckedSlots[0]; setDomeThumbKey(prev => prev === key ? null : key); setAiCheckedSlots([]); }} title="체크한 사진 한 장을 도매꾹 썸네일로 지정합니다(모델명_썸네일.jpg로 저장). 이미 지정된 사진을 체크하고 누르면 해제됩니다.">{domeThumbKey && getSlotValue(domeThumbKey)?.dataUrl ? "✓ 도매꾹썸네일" : "도매꾹썸네일"}</button></>}
-            onAddToList={aiAddRef.current = (incoming: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean; allowDup?: boolean }>) => {
+            onAddToList={aiAddRef.current = (incoming: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean; review?: string; allowDup?: boolean }>) => {
               // 2026-12-24 이미 위쪽 목록이나 칸에 있는 사진(내용이 같은 사진)은 다시 넣지 않고 잠깐 강조만 한다. 파일 이름은 비교하지 않는다.
               const seenNew = new Set<string>();
               const items: typeof incoming = [];
@@ -6696,6 +6696,7 @@ function ImageSlot({
       {value && aiEdit?.working && <div className="slotWorkingOverlay" aria-live="polite"><span>AI 편집 중…</span></div>}
       <div className="slotActions">
         {value && aiEdit && aiEdit.showCheck !== false && <label className="slotAiCheck" title="체크한 칸을 위쪽 '선택한 N장 AI 편집' 또는 '도매꾹썸네일' 버튼으로 처리합니다."><input type="checkbox" aria-label="AI 선택" checked={aiEdit.checked} disabled={aiEdit.working} onChange={aiEdit.onToggle} /></label>}
+        {value?.review && <button type="button" className="slotReviewBadge" onClick={() => onChange({ ...value, review: undefined })} title="점검에 불합격한 AI 결과입니다. 직접 확인한 뒤 누르면 표시가 지워집니다.">⚠ 확인 필요 · {value.review} (누르면 표시 지움)</button>}
         {value && domeThumb?.selected && <button type="button" className="softSageButton slotDomeThumb slotDomeBadge" onClick={domeThumb.onToggle} title="도매꾹 썸네일로 지정된 사진입니다. 누르면 해제됩니다.">✓ 도매꾹썸네일</button>}
         {value && aiEdit && aiAnchor && <button type="button" className={(aiAnchor.selected ? "softSageButton" : "softBeigeButton") + " slotAiAnchor"} onClick={aiAnchor.onToggle} title="이 사진을 기준으로 정합니다. 다른 칸을 AI 편집할 때 이 사진의 배경·조명·톤(착용컷이면 얼굴·옷)을 따라가고, 이 사진은 편집하지 않습니다. 다시 누르면 해제됩니다.">{aiAnchor.selected ? "✓ 기준" : "기준"}</button>}
         {value && <button type="button" className={value.locked ? "secondaryButton" : "green"} onClick={() => onChange({ ...value, locked: !value.locked })}>{value.locked ? "수정" : "저장"}</button>}

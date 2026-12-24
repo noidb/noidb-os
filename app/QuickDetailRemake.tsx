@@ -84,7 +84,7 @@ type Props = {
   onDomeSplitOnly?: (file: File) => Promise<string>;
   onComplete: (result: { dataUrl: string; sections: QuickDetailSection[]; logoApplied?: boolean }) => void;
   /** slotKey가 있으면 그 사진은 목록이 아니라 해당 칸(같은 칸)으로 들어간다. */
-  onAddToList: (items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean }>) => void;
+  onAddToList: (items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean; review?: string }>) => void;
   /** 2026-11-17 칸의 [AI 편집] 버튼: 고른 칸 사진을 바로 가져와 AI 편집까지 시작한다. 결과는 slotKey 칸으로 돌아간다. */
   /** 칸에서 '기준' 버튼으로 기준 사진을 골랐는지(편집 요청 전에도 '같은 상품' 스위치를 보여 준다). */
   slotAnchorSelected?: boolean;
@@ -798,7 +798,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   // 2026-12-24 고정 패널 아래 줄에 편집 진행·결과·실패 이유를 한 줄로 보여 준다(패널 높이는 늘지 않는다).
   const [slotStatusOn, setSlotStatusOn] = useState(false);
   /** 2026-12-24 검수를 통과하지 못한 AI 결과(돈이 이미 나간 사진): 버리지 않고 사진 목록에 '검수확인필요'로 넣는다. */
-  const rejectedResultsRef = useRef<Array<{ dataUrl: string; kind?: "product" | "wear" }>>([]);
+  const rejectedResultsRef = useRef<Array<{ dataUrl: string; kind?: "product" | "wear"; slotKey?: string; reason?: string; source?: string }>>([]);
   const [scanSummary, setScanSummary] = useState<{ found: number; kept: number; excluded: number } | null>(null);
   const [message, setMessage] = useState("상세페이지를 올리거나, 등록이미지에서 사진을 골라주세요.");
   const expectedEdits = originalSections.filter(section => (sectionActions[section.id] || "edit") === "edit").length;
@@ -1280,7 +1280,7 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
     if (typeof data.costKrw === "number") { editCostRef.current.krw += data.costKrw; editCostRef.current.edits += data.editCount || 1; editCostRef.current.photos += 1; }
     if (data.warnings?.length) editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: ${data.warnings.join(", ")}`);
     if (data.approved === false) {
-      rejectedResultsRef.current.push({ dataUrl: data.imageDataUrl, kind: section.kind });
+      rejectedResultsRef.current.push({ dataUrl: data.imageDataUrl, kind: section.kind, slotKey: slotKeyBySection.current[section.id], reason: data.warnings?.length ? data.warnings.join(" · ").slice(0, 120) : "제품·배경 점검 불합격", source: section.dataUrl });
       editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: 제품 또는 배경 기준 검수를 통과하지 않아 AI 완료 사진으로 칸에 넣지 않았습니다(결과는 사진 목록 맨 앞에 '검수확인필요'로 넣었으니 직접 보고 쓰세요).`);
       return null;
     }
@@ -1394,10 +1394,10 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
       if (rejectedCount) {
         const stampR = Date.now().toString(36).slice(-4);
         const baseR = modelName.trim() || "NOID-B";
-        const rejectedItems: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear" }> = [];
+        const rejectedItems: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; review?: string }> = [];
         for (let index = 0; index < rejectedResultsRef.current.length; index += 1) {
           const item = rejectedResultsRef.current[index];
-          rejectedItems.push({ fileName: `${baseR}-검수확인필요-${stampR}-${String(index + 1).padStart(2, "0")}.jpg`, dataUrl: await extendToSquareCanvas(item.dataUrl, await listSquareSize(item.dataUrl)), source: item.dataUrl, kind: item.kind });
+          rejectedItems.push({ fileName: `${baseR}-검수확인필요-${stampR}-${String(index + 1).padStart(2, "0")}.jpg`, dataUrl: await extendToSquareCanvas(item.dataUrl, await listSquareSize(item.dataUrl)), source: item.dataUrl, kind: item.kind, ...(item.slotKey ? { slotKey: item.slotKey, review: item.reason || "점검 불합격", ai: true } : {}) });
         }
         onAddToList(rejectedItems);
         rejectedResultsRef.current = [];
@@ -1407,7 +1407,7 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
         ? newlyEdited.some(section => slotKeyBySection.current[section.id])
           ? `AI 편집이 끝났습니다. 편집한 사진을 해당 칸에 넣었습니다(원래 사진은 사진 목록으로 되돌렸습니다). 제품 모양을 꼭 확인해주세요.`
           : `AI 편집 사진 ${newlyEdited.length}장을 4번 쿠팡 등록이미지 목록에 넣었습니다. 제품 모양을 꼭 확인한 뒤 썸네일·추가이미지 칸으로 끌어 넣어주세요.`
-        : rejectedCount ? `제품 검수를 통과한 사진이 없었습니다. 만들어진 ${rejectedCount}장은 사진 목록 맨 앞에 '검수확인필요'로 넣었으니 직접 보고 쓸지 정해 주세요.` : "새로 넣을 AI 편집 사진이 없습니다. 이미 4번 목록에 넣었습니다.");
+        : rejectedCount ? `제품 검수를 통과한 사진이 없었습니다. 만들어진 ${rejectedCount}장은 해당 칸에 '확인 필요' 빨간 표시로 넣었습니다. 직접 보고 쓸지 정해 주세요(표시를 누르면 지워집니다).` : "새로 넣을 AI 편집 사진이 없습니다. 이미 4번 목록에 넣었습니다.");
       const cost = editCostRef.current;
       if (cost.photos) setMessage(current => `${current} (이번 편집 비용 약 ${cost.krw.toLocaleString("ko-KR")}원 · 사진 ${cost.photos}장, AI 그리기 ${cost.edits}번${hiRes ? " · 고화질 모드" : saveMode ? " · 절약 모드" : ""})`);
       if (editWarningsRef.current.length) setMessage(current => `${current} ⚠ 확인 필요: ${editWarningsRef.current.join(" / ")}. 위 비교 보기로 꼭 확인하고, 이상하면 그 사진만 다시 만들어 주세요.`);
