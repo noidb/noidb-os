@@ -183,3 +183,89 @@ export function estimateTilt(patch: HTMLCanvasElement): number {
   if (Math.abs(delta) > 45) return 0; // 가로로 긴 모양 등은 자동으로 돌리지 않는다
   return delta;
 }
+
+// ───────── 네 모서리 원근 맞추기 ─────────
+export type Pt = { x: number; y: number };
+
+/** dst 점 → src 점으로 가는 호모그래피(8개 값, 마지막 h8=1)를 푼다. */
+export function solveHomography(dst: Pt[], src: Pt[]): number[] | null {
+  const A: number[][] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const { x, y } = dst[i], { x: u, y: v } = src[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+  }
+  for (let c = 0; c < 8; c += 1) {
+    let piv = c;
+    for (let r = c + 1; r < 8; r += 1) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+    if (Math.abs(A[piv][c]) < 1e-9) return null;
+    [A[c], A[piv]] = [A[piv], A[c]];
+    for (let r = 0; r < 8; r += 1) {
+      if (r === c) continue;
+      const f = A[r][c] / A[c][c];
+      for (let k = c; k < 9; k += 1) A[r][k] -= f * A[c][k];
+    }
+  }
+  return A.map((row, i) => row[8] / row[i]);
+}
+
+/**
+ * 원본 사진의 네 점(srcQuad)을 대상 사진의 네 점(dstQuad)에 맞춰 원근 변형한다.
+ * 결과는 대상 사진 좌표계의 작은 캔버스(x,y가 그 왼쪽 위 위치). 네모 안쪽만 그리고 가장자리 1.5px는 부드럽게 한다.
+ * gain은 밝기 배율. 점 순서는 두 사진 모두 왼쪽위→오른쪽위→오른쪽아래→왼쪽아래.
+ */
+export function warpQuad(srcImage: HTMLImageElement, srcQuad: Pt[], dstQuad: Pt[], gain = 1): { canvas: HTMLCanvasElement; x: number; y: number } | null {
+  const H = solveHomography(dstQuad, srcQuad);
+  if (!H) return null;
+  const pad = 2;
+  const minX = Math.floor(Math.min(...dstQuad.map(p => p.x))) - pad, maxX = Math.ceil(Math.max(...dstQuad.map(p => p.x))) + pad;
+  const minY = Math.floor(Math.min(...dstQuad.map(p => p.y))) - pad, maxY = Math.ceil(Math.max(...dstQuad.map(p => p.y))) + pad;
+  const W = maxX - minX, Hh = maxY - minY;
+  if (W < 2 || Hh < 2 || W > 6000 || Hh > 6000) return null;
+  // 원본에서 필요한 부분만 읽는다(너무 크면 줄여서)
+  const sMinX = Math.max(0, Math.floor(Math.min(...srcQuad.map(p => p.x))) - 2), sMaxX = Math.min(srcImage.naturalWidth, Math.ceil(Math.max(...srcQuad.map(p => p.x))) + 2);
+  const sMinY = Math.max(0, Math.floor(Math.min(...srcQuad.map(p => p.y))) - 2), sMaxY = Math.min(srcImage.naturalHeight, Math.ceil(Math.max(...srcQuad.map(p => p.y))) + 2);
+  const sw = sMaxX - sMinX, sh = sMaxY - sMinY;
+  if (sw < 2 || sh < 2) return null;
+  const sc = document.createElement("canvas"); sc.width = sw; sc.height = sh;
+  const sctx = sc.getContext("2d", { willReadFrequently: true })!;
+  sctx.drawImage(srcImage, sMinX, sMinY, sw, sh, 0, 0, sw, sh);
+  const sp = sctx.getImageData(0, 0, sw, sh).data;
+  const out = document.createElement("canvas"); out.width = W; out.height = Hh;
+  const octx = out.getContext("2d")!;
+  const img = octx.createImageData(W, Hh);
+  const o = img.data;
+  const area = dstQuad.reduce((s, p, i) => { const q = dstQuad[(i + 1) % 4]; return s + (p.x * q.y - q.x * p.y); }, 0);
+  const orient = area >= 0 ? 1 : -1;
+  const edgeDist = (px: number, py: number) => {
+    let m = Infinity;
+    for (let i = 0; i < 4; i += 1) {
+      const a = dstQuad[i], b = dstQuad[(i + 1) % 4];
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      m = Math.min(m, (orient * ((b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x))) / len);
+    }
+    return m;
+  };
+  for (let py = 0; py < Hh; py += 1) {
+    for (let px = 0; px < W; px += 1) {
+      const X = px + minX + 0.5, Y = py + minY + 0.5;
+      const d = edgeDist(X, Y);
+      if (d <= -0.5) continue;
+      const den = H[6] * X + H[7] * Y + 1;
+      const u = (H[0] * X + H[1] * Y + H[2]) / den - sMinX - 0.5;
+      const v = (H[3] * X + H[4] * Y + H[5]) / den - sMinY - 0.5;
+      if (u < -0.5 || v < -0.5 || u > sw - 0.5 || v > sh - 0.5) continue;
+      const x0 = Math.max(0, Math.min(sw - 2, Math.floor(u))), y0 = Math.max(0, Math.min(sh - 2, Math.floor(v)));
+      const fx = Math.max(0, Math.min(1, u - x0)), fy = Math.max(0, Math.min(1, v - y0));
+      const i00 = (y0 * sw + x0) * 4, i10 = i00 + 4, i01 = i00 + sw * 4, i11 = i01 + 4;
+      const k = (py * W + px) * 4;
+      for (let c = 0; c < 3; c += 1) {
+        const val = (sp[i00 + c] * (1 - fx) + sp[i10 + c] * fx) * (1 - fy) + (sp[i01 + c] * (1 - fx) + sp[i11 + c] * fx) * fy;
+        o[k + c] = Math.max(0, Math.min(255, val * gain));
+      }
+      o[k + 3] = Math.round(255 * Math.max(0, Math.min(1, (d + 0.5) / 1.5)));
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  return { canvas: out, x: minX, y: minY };
+}
