@@ -4732,10 +4732,6 @@ export default function Home() {
         }}
       >
         <h2>1. AI 상품분석</h2>
-        <p className="note">
-          이곳에는 상품 확인과 이미지 검색에 사용할 사진을 넣어주세요.
-          실제 쿠팡에 사용할 이미지는 아래 이미지 등록칸에 직접 넣습니다.
-        </p>
         {photoMessage && <p className="detailMessage">{photoMessage}</p>}
         {/* 2026-12-18 분석 사진은 한 장 → 입력칸을 카드 안으로 합침. 사진이 없으면 카드가 입력칸, 있으면 클릭 후 휠로 확대·축소. */}
         <div className="photoAnalysisLayout">

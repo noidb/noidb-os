@@ -1302,3 +1302,12 @@ html,body{overflow-x:clip}
 .basicInfoCard h2{margin-bottom:8px}
 @media(max-width:1100px){.basicInfoCard .formGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.basicInfoCard .formGrid>.field.shortField{grid-column:span 1}}
 @media(max-width:760px){.basicInfoCard .formGrid{grid-template-columns:1fr}.basicInfoCard .formGrid>.field,.basicInfoCard .formGrid>.field.shortField{grid-column:1/-1}}
+
+/* 2026-12-24 1번 AI 상품분석: 분석 결과 영역을 왼쪽(사진 카드+AI 사진분석 버튼) 높이에 맞춰 위아래를 맞춘다 */
+.photoAnalysisLayout{align-items:stretch;margin-top:8px}
+.analysisResultPanel{display:flex;flex-direction:column}
+.analysisResultPanel h3{margin:0 0 6px}
+.analysisResultPanel .results{flex:1;grid-auto-rows:1fr}
+.analysisResultPanel .results .result{display:flex;flex-direction:column;justify-content:center}
+.analysisResultPanel .results .result:last-child:nth-child(odd){grid-column:1/-1}
+@media(max-width:760px){.analysisResultPanel .results{grid-auto-rows:auto}}
