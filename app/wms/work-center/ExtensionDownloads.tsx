@@ -9,8 +9,11 @@ import { NOIDB_EXTENSIONS } from "@/lib/wms/extension-info";
  */
 export default function ExtensionDownloads() {
   return (
-    <section aria-label="크롬 확장 프로그램" style={{ border: `1px solid ${wmsColors.border}`, background: "#fff", borderRadius: 14, padding: "14px 16px", margin: "0 0 18px" }}>
-      <h2 style={{ margin: "0 0 10px", fontSize: 18, color: wmsColors.ink, paddingLeft: 10, borderLeft: "4px solid #60766a" }}>크롬 확장 프로그램</h2>
+    <section aria-label="크롬 확장 프로그램" style={{ border: `1px solid ${wmsColors.border}`, background: "#fff", borderRadius: 14, padding: "10px 16px", margin: "0 0 18px" }}>
+      {/* 2026-12-24 평소엔 필요 없어서 한 줄로 접어 두고, 누르면 펼친다. */}
+      <details>
+      <summary style={{ cursor: "pointer", fontSize: 16, fontWeight: 800, color: wmsColors.ink, paddingLeft: 10, borderLeft: "4px solid #60766a" }}>크롬 확장 프로그램 <span style={{ fontSize: 12, fontWeight: 600, color: wmsColors.muted }}>· 받기·설치 방법 보기</span></summary>
+      <div style={{ marginTop: 10 }}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 8 }}>
         {NOIDB_EXTENSIONS.map(extension => (
           <article key={extension.id} style={{ border: "1px solid #e5dace", background: "#fbf8f4", borderRadius: 10, padding: "10px 12px", display: "grid", gridTemplateRows: "auto 1fr auto", gap: 6 }}>
@@ -36,6 +39,8 @@ export default function ExtensionDownloads() {
           <li>열려 있던 쿠팡·NOID-B 화면을 F5로 새로고침합니다.</li>
           <li><b>처음 한 번만 설치:</b> zip을 풀고 <code>chrome://extensions</code>에서 오른쪽 위 &apos;개발자 모드&apos;를 켠 뒤 &apos;압축해제된 확장 프로그램을 로드합니다&apos;로 그 폴더를 고릅니다.</li>
         </ol>
+      </details>
+      </div>
       </details>
     </section>
   );
