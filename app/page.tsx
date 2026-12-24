@@ -5940,6 +5940,8 @@ function SlotCompareModal({ before, after, title, beforeLabel, afterLabel, onClo
   const dragRef = useRef<{ px: number; py: number; size: number } | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const downInsideRef = useRef(false);
+  const movedRef = useRef(false);
 
   const apply = (nextZoom: number, nextPan: { x: number; y: number }) => {
     const z = Math.max(1, Math.min(8, nextZoom));
@@ -5979,7 +5981,14 @@ function SlotCompareModal({ before, after, title, beforeLabel, afterLabel, onClo
   );
 
   return (
-    <div ref={rootRef} className="slotCompare" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <div ref={rootRef} className="slotCompare"
+      // 2026-12-24 사진·버튼 바깥(어두운 곳, 두 사진 사이·위아래 여백)을 누르면 닫는다. 사진 위에서 누르고 끌다 바깥에서 놓은 경우는 닫지 않는다.
+      onPointerDownCapture={event => { downInsideRef.current = Boolean((event.target as HTMLElement).closest(".slotCompareBox, button, .slotCompareLabel")); movedRef.current = false; }}
+      onClick={event => {
+        if (downInsideRef.current || movedRef.current) return;
+        if ((event.target as HTMLElement).closest(".slotCompareBox, button, .slotCompareLabel")) return;
+        onClose();
+      }}>
       <div className="slotCompareTitle">{title} · 보정 전/후 비교</div>
       <div className="slotCompareStage"
         onPointerDown={event => {
@@ -5991,6 +6000,7 @@ function SlotCompareModal({ before, after, title, beforeLabel, afterLabel, onClo
           const start = dragRef.current;
           if (!start) return;
           const p = panRef.current;
+          if (Math.abs(event.clientX - start.px) + Math.abs(event.clientY - start.py) > 0) movedRef.current = true;
           dragRef.current = { ...start, px: event.clientX, py: event.clientY };
           apply(zoomRef.current, { x: p.x + (event.clientX - start.px) / start.size, y: p.y + (event.clientY - start.py) / start.size });
         }}
