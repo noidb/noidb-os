@@ -5949,6 +5949,214 @@ function SlotCompareModal({ before, after, title, onClose }: { before: string; a
   );
 }
 
+// 2026-12-24 잡티 지우기 큰 화면: 켜면 사진이 큰 화면으로 열리고, 지울 크기와 똑같은 동그라미 브러시로 칠한다.
+// 큰 화면은 카드와 같은 확대·위치·밝기·각도로 그리고, 칠한 자리는 같은 좌표식(canvasToSource)으로 원본 사진 위치로 바꾼다.
+const ERASE_SIZE = 1200;
+function SlotEraseModal({ img, beforeSrc, baseView, title, busy, undoCount, onStroke, onUndo, onClose }: {
+  img: HTMLImageElement | null;
+  beforeSrc: string;
+  baseView: SquareCrop;
+  title: string;
+  busy: boolean;
+  undoCount: number;
+  onStroke: (stroke: BlemishStroke) => Promise<boolean>;
+  onUndo: () => void;
+  onClose: () => void;
+}) {
+  const baseRef = useRef<HTMLCanvasElement>(null);
+  const overlayRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const cursorRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<SquareCrop>({ ...baseView });
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const [brush, setBrush] = useState(8); // 큰 화면 그림(1200px) 기준 반지름
+  const brushRef = useRef(8);
+  brushRef.current = brush;
+  const [paint, setPaint] = useState<BlemishStroke | null>(null);
+  const strokeRef = useRef<BlemishStroke | null>(null);
+  const panRef = useRef<{ px: number; py: number } | null>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const imgRef = useRef(img);
+  imgRef.current = img;
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const [cursorOn, setCursorOn] = useState(false);
+  const [spaceDown, setSpaceDown] = useState(false);
+  const spaceRef = useRef(false);
+
+  const changeView = (next: SquareCrop) => {
+    const clamped = { ...next, zoom: Math.max(0.3, Math.min(40, next.zoom)), x: Math.max(-40, Math.min(40, next.x)), y: Math.max(-40, Math.min(40, next.y)) };
+    viewRef.current = clamped;
+    setView(clamped);
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeRef.current();
+      if (event.code === "Space" && !(event.target instanceof HTMLInputElement)) { event.preventDefault(); spaceRef.current = event.type === "keydown"; setSpaceDown(event.type === "keydown"); }
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("keyup", onKey);
+    return () => { document.removeEventListener("keydown", onKey); document.removeEventListener("keyup", onKey); };
+  }, []);
+
+  // '누르고 있는 동안 지우기 전 보기': 큰 화면을 연 때의 사진을 같은 확대·위치로 잠깐 보여 준다.
+  const [beforeImg, setBeforeImg] = useState<HTMLImageElement | null>(null);
+  const [showBefore, setShowBefore] = useState(false);
+  const showBeforeRef = useRef(false);
+  useEffect(() => {
+    let alive = true;
+    const im = new Image();
+    im.onload = () => { if (alive) setBeforeImg(im); };
+    im.src = beforeSrc;
+    return () => { alive = false; };
+  }, [beforeSrc]);
+
+  // 그림 그리기(확대·위치·밝기·각도가 바뀔 때만)
+  useEffect(() => {
+    const canvas = baseRef.current;
+    const shown = showBefore && beforeImg ? beforeImg : img;
+    if (!canvas || !shown) return;
+    const frame = requestAnimationFrame(() => drawSquareCrop(canvas, shown, view, ERASE_SIZE, { width: shown.naturalWidth, height: shown.naturalHeight }));
+    return () => cancelAnimationFrame(frame);
+  }, [img, view, showBefore, beforeImg]);
+
+  // 칠한 곳을 붉게(화면 전용)
+  useEffect(() => {
+    const canvas = overlayRef.current;
+    if (!canvas) return;
+    canvas.width = ERASE_SIZE;
+    canvas.height = ERASE_SIZE;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !img || !paint) return;
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const radius = paint.radiusFrac * w * Math.min(ERASE_SIZE / w, ERASE_SIZE / h) * view.zoom;
+    ctx.fillStyle = "rgba(220,40,70,0.45)";
+    for (const p of paint.points) {
+      const c = sourceToCanvas(view, w, h, ERASE_SIZE, p.fx, p.fy);
+      ctx.beginPath();
+      ctx.arc(c.cx, c.cy, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, [paint, view, img]);
+
+  // 사진이 새로 바뀌면(지우기·되돌리기 끝) 붉은 칠은 지운다.
+  useEffect(() => { setPaint(null); }, [img]);
+
+  const cssScale = () => (stageRef.current?.getBoundingClientRect().width || ERASE_SIZE) / ERASE_SIZE;
+  const toCanvas = (event: { clientX: number; clientY: number }) => {
+    const rect = stageRef.current!.getBoundingClientRect();
+    return { cx: ((event.clientX - rect.left) / (rect.width || 1)) * ERASE_SIZE, cy: ((event.clientY - rect.top) / (rect.height || 1)) * ERASE_SIZE };
+  };
+  const moveCursor = (event: { clientX: number; clientY: number }) => {
+    const el = cursorRef.current;
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!el || !rect) return;
+    const d = Math.max(2, brushRef.current * 2 * cssScale());
+    el.style.width = `${d}px`;
+    el.style.height = `${d}px`;
+    el.style.left = `${event.clientX - rect.left}px`;
+    el.style.top = `${event.clientY - rect.top}px`;
+  };
+  const pointToSource = (event: { clientX: number; clientY: number }) => {
+    const im = imgRef.current;
+    if (!im) return null;
+    const { cx, cy } = toCanvas(event);
+    return canvasToSource(viewRef.current, im.naturalWidth, im.naturalHeight, ERASE_SIZE, cx, cy);
+  };
+
+  // 휠 확대: 마우스가 가리키는 자리를 기준으로 커진다. 칠하는 중에는 막는다.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      if (strokeRef.current) return;
+      const v = viewRef.current;
+      const nz = Math.max(0.3, Math.min(40, v.zoom * (event.deltaY < 0 ? 1.2 : 1 / 1.2)));
+      const ratio = nz / v.zoom;
+      const rect = el.getBoundingClientRect();
+      const cx = ((event.clientX - rect.left) / (rect.width || 1)) * ERASE_SIZE - ERASE_SIZE / 2;
+      const cy = ((event.clientY - rect.top) / (rect.height || 1)) * ERASE_SIZE - ERASE_SIZE / 2;
+      changeView({ ...v, zoom: nz, x: (cx - (cx - v.x * ERASE_SIZE) * ratio) / ERASE_SIZE, y: (cy - (cy - v.y * ERASE_SIZE) * ratio) / ERASE_SIZE });
+      moveCursor(event);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const finishStroke = async () => {
+    const stroke = strokeRef.current;
+    strokeRef.current = null;
+    if (!stroke) return;
+    const changed = await onStroke(stroke);
+    if (!changed) setPaint(null);
+  };
+
+  return (
+    <div className="slotErase" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="slotEraseTitle">{title} · 잡티 지우기</div>
+      <div
+        ref={stageRef}
+        className={"slotEraseStage" + (spaceDown ? " slotEraseMove" : "")}
+        onContextMenu={event => event.preventDefault()}
+        onPointerEnter={() => setCursorOn(true)}
+        onPointerLeave={() => setCursorOn(false)}
+        onPointerDown={event => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          moveCursor(event);
+          if (event.button === 1 || event.button === 2 || spaceRef.current) {
+            panRef.current = { px: event.clientX, py: event.clientY };
+            return;
+          }
+          if (event.button !== 0 || busyRef.current || showBeforeRef.current || !imgRef.current) return;
+          const p = pointToSource(event);
+          const im = imgRef.current;
+          const stroke: BlemishStroke = { points: p ? [p] : [], radiusFrac: brushToSourceFrac(viewRef.current, im.naturalWidth, im.naturalHeight, ERASE_SIZE, brushRef.current) };
+          strokeRef.current = stroke;
+          setPaint({ ...stroke, points: [...stroke.points] });
+        }}
+        onPointerMove={event => {
+          moveCursor(event);
+          const pan = panRef.current;
+          if (pan) {
+            const size = stageRef.current?.getBoundingClientRect().width || 1;
+            const v = viewRef.current;
+            panRef.current = { px: event.clientX, py: event.clientY };
+            changeView({ ...v, x: v.x + (event.clientX - pan.px) / size, y: v.y + (event.clientY - pan.py) / size });
+            return;
+          }
+          const stroke = strokeRef.current;
+          if (!stroke) return;
+          const p = pointToSource(event);
+          if (p) { stroke.points.push(p); setPaint({ ...stroke, points: [...stroke.points] }); }
+        }}
+        onPointerUp={() => { panRef.current = null; void finishStroke(); }}
+        onPointerCancel={() => { panRef.current = null; strokeRef.current = null; setPaint(null); }}
+      >
+        <canvas ref={baseRef} className="slotEraseCanvas" width={ERASE_SIZE} height={ERASE_SIZE} />
+        <canvas ref={overlayRef} className="slotEraseCanvas slotEraseOverlay" width={ERASE_SIZE} height={ERASE_SIZE} />
+        <div ref={cursorRef} className="slotEraseCursor" style={{ display: cursorOn && !spaceDown ? "block" : "none" }} />
+        {busy && <div className="slotEraseBusy">지우는 중…</div>}
+      </div>
+      <div className="slotEraseFoot">
+        <label className="slotEraseBrush">브러시 크기 {brush}
+          <input type="range" min={1} max={80} step={1} value={brush} onChange={event => { setBrush(Number(event.target.value)); brushRef.current = Number(event.target.value); }} />
+        </label>
+        <button type="button" className="softBeigeButton" disabled={undoCount === 0 || busy} onClick={onUndo}>지우기 되돌리기</button>
+        <button type="button" className="softBeigeButton" onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); showBeforeRef.current = true; setShowBefore(true); }} onPointerUp={() => { showBeforeRef.current = false; setShowBefore(false); }} onPointerCancel={() => { showBeforeRef.current = false; setShowBefore(false); }}>누르는 동안 지우기 전 보기</button>
+        <button type="button" className="softApricotButton" onClick={() => changeView({ ...baseView })}>처음 크기</button>
+        <button type="button" className="softBeigeButton" onClick={onClose}>닫기 (ESC)</button>
+      </div>
+      <div className="slotEraseHint">지울 곳을 끌어 칠하면 손을 떼는 순간 지워집니다 · 휠로 확대/축소 · 오른쪽 버튼(또는 스페이스를 누른 채) 끌면 이동 · {view.zoom.toFixed(1)}배</div>
+    </div>
+  );
+}
+
 function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value: SlotImage; title: string; onChange: (v: SlotImage | null) => void; tuneHost: HTMLElement | null; toolsHost: HTMLElement | null }) {
   const source = value.source || value.dataUrl;
   const [loadedImg, setLoadedImg] = useState<HTMLImageElement | null>(null);
@@ -6001,13 +6209,9 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
 
   // 2026-11-17 잡티 지우기: 켜면 사진 위를 끌어 칠한 곳을 둘레 색으로 지운다(원본 사진을 고침). 끄면 평소처럼 끌어서 위치 이동.
   const [eraseOn, setEraseOn] = useState(false);
+  const [eraseStartSrc, setEraseStartSrc] = useState("");
   const eraseRef = useRef(false);
   eraseRef.current = eraseOn;
-  const [brush, setBrush] = useState(14);
-  const brushRef = useRef(14);
-  brushRef.current = brush;
-  const [paint, setPaint] = useState<BlemishStroke[]>([]);
-  const strokeRef = useRef<BlemishStroke | null>(null);
   const [retouchBusy, setRetouchBusy] = useState(false);
   const retouchBusyRef = useRef(false);
   retouchBusyRef.current = retouchBusy;
@@ -6072,8 +6276,9 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
     onChange({ ...valueRef.current, dataUrl, source: nextSource, crop: viewRef.current });
   };
 
-  const applyStroke = async (stroke: BlemishStroke) => {
+  const applyStroke = async (stroke: BlemishStroke): Promise<boolean> => {
     setRetouchBusy(true);
+    let changed = false;
     try {
       const before = sourceRef.current;
       const after = await removeBlemishes(before, [stroke]);
@@ -6081,10 +6286,11 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
         undoRef.current = [...undoRef.current, before].slice(-3);
         setUndoCount(undoRef.current.length);
         await swapSource(after);
+        changed = true;
       }
     } catch { /* 지우기에 실패하면 사진은 그대로 둔다 */ }
-    setPaint([]);
     setRetouchBusy(false);
+    return changed;
   };
 
   const undoRetouch = async () => {
@@ -6156,29 +6362,9 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
     const canvas = canvasRef.current;
     const frame = requestAnimationFrame(() => {
       drawSquareCrop(canvas, previewImg, view, previewSize, { width: loadedImg.naturalWidth, height: loadedImg.naturalHeight });
-      // 지울 곳으로 칠한 부분을 붉게 보여 준다(화면 전용 — 저장 파일에는 들어가지 않는다).
-      if (paint.length) {
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          const w = loadedImg.naturalWidth;
-          const h = loadedImg.naturalHeight;
-          ctx.save();
-          ctx.fillStyle = "rgba(220,40,70,0.45)";
-          for (const stroke of paint) {
-            const radius = stroke.radiusFrac * w * Math.min(previewSize / w, previewSize / h) * view.zoom;
-            for (const p of stroke.points) {
-              const c = sourceToCanvas(view, w, h, previewSize, p.fx, p.fy);
-              ctx.beginPath();
-              ctx.arc(c.cx, c.cy, radius, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-          ctx.restore();
-        }
-      }
     });
     return () => cancelAnimationFrame(frame);
-  }, [previewImg, loadedImg, view, paint, previewSize]);
+  }, [previewImg, loadedImg, view, previewSize]);
 
   const quality = loadedImg ? cropQuality(loadedImg.naturalWidth, loadedImg.naturalHeight, view.zoom) : null;
   const qualityText = quality
@@ -6192,35 +6378,18 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
 
   return (
     <>
+    {eraseOn && !locked && createPortal(<SlotEraseModal img={loadedImg} beforeSrc={eraseStartSrc} baseView={view} title={title} busy={retouchBusy} undoCount={undoCount} onStroke={applyStroke} onUndo={() => void undoRetouch()} onClose={() => setEraseOn(false)} />, document.body)}
     {compare && createPortal(<SlotCompareModal before={compare.before} after={compare.after} title={title} onClose={() => setCompare(null)} />, document.body)}
     <div
       ref={frameRef}
-      className={"slotCropFrame" + (active && !locked ? " slotCropActive" : "") + (eraseOn && !locked ? " slotCropErase" : "")}
+      className={"slotCropFrame" + (active && !locked ? " slotCropActive" : "") + ""}
       onPointerDown={event => {
         if (lockedRef.current) return;
         setActive(true);
         event.currentTarget.setPointerCapture(event.pointerId);
-        if (eraseRef.current) {
-          if (retouchBusyRef.current) return;
-          const img = loadedImgRef.current;
-          const p = pointToSource(event);
-          if (!img || !p) return;
-          strokeRef.current = { points: [p], radiusFrac: brushToSourceFrac(viewRef.current, img.naturalWidth, img.naturalHeight, previewSize, brushRef.current * (previewSize / 540)) };
-          setPaint([strokeRef.current]);
-          return;
-        }
         dragRef.current = { px: event.clientX, py: event.clientY };
       }}
       onPointerMove={event => {
-        const stroke = strokeRef.current;
-        if (stroke) {
-          const p = pointToSource(event);
-          if (p) {
-            stroke.points.push(p);
-            setPaint([{ ...stroke, points: [...stroke.points] }]);
-          }
-          return;
-        }
         const start = dragRef.current;
         const box = frameRef.current;
         if (!start || !box) return;
@@ -6231,13 +6400,9 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
       }}
       onPointerUp={() => {
         dragRef.current = null;
-        const stroke = strokeRef.current;
-        strokeRef.current = null;
-        if (stroke) void applyStroke(stroke);
       }}
       onPointerCancel={() => {
         dragRef.current = null;
-        if (strokeRef.current) { strokeRef.current = null; setPaint([]); }
       }}
       onDoubleClick={() => { if (!lockedRef.current && !eraseRef.current) update({ zoom: 1, x: 0, y: 0 }); }}
       title={locked ? "저장됨 · 수정 버튼을 누르면 다시 조절할 수 있습니다." : eraseOn ? "지울 곳을 끌어서 칠하세요 · 손을 떼면 바로 지워집니다 · 끄려면 ☀ 안의 '잡티 지우기'를 다시 누르세요." : active ? "끌어서 위치 이동 · 마우스 휠로 확대/축소 · 더블클릭으로 처음 상태 · 칸 바깥을 누르면 휠 확대 끔" : "사진을 한 번 클릭하면 마우스 휠로 확대/축소할 수 있습니다."}
@@ -6278,17 +6443,14 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
           </label>
           <div className="slotRetouch">
             <button type="button" className={"softApricotButton" + (eraseOn ? " slotRetouchOn" : "")}
-              onClick={() => { setEraseOn(on => !on); setPaint([]); strokeRef.current = null; }}>
+              onClick={() => { if (!eraseOn) setEraseStartSrc(sourceRef.current); setEraseOn(on => !on); }}>
               {eraseOn ? "잡티 지우기 끄기" : "잡티 지우기 켜기"}
             </button>
             <button type="button" className="softBeigeButton" disabled={undoCount === 0 || retouchBusy} onClick={() => void undoRetouch()}>
               지우기 되돌리기
             </button>
           </div>
-          {eraseOn && <label>브러시 크기 {brush}
-            <input type="range" min={4} max={60} step={1} value={brush} onChange={event => setBrush(Number(event.target.value))} />
-          </label>}
-          {eraseOn && <span className="slotRetouchHint">{retouchBusy ? "지우는 중…" : "지울 곳을 사진 위에서 끌어 칠하세요. 손을 떼면 지워집니다."}</span>}
+          {eraseOn && <span className="slotRetouchHint">큰 화면에서 칠하는 중입니다. 끝나면 큰 화면의 '닫기'를 누르세요.</span>}
         </div>,
         tuneHost
       )}

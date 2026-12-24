@@ -659,7 +659,19 @@ button:focus-visible{outline:3px solid rgba(83,109,120,.24);outline-offset:2px}
 .slotCropTune .slotRetouch button{min-height:30px;padding:4px 6px;font-size:11px;white-space:nowrap}
 .slotCropTune .slotRetouch button.slotRetouchOn{background:#e3ede6!important;border-color:#b9cbbc!important;color:#3f574b!important}
 .slotRetouchHint{font-size:11px;color:#60766a;line-height:1.4}
-.slotCropFrame.slotCropErase,.slotCropFrame.slotCropErase:active{cursor:crosshair}
+/* 2026-12-24 잡티 지우기 큰 화면 */
+.slotErase{position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;overflow:hidden}
+.slotEraseTitle{color:#fff;font-size:15px;font-weight:800}
+.slotEraseStage{--ers:min(94vw,calc(100vh - 170px));position:relative;width:var(--ers);height:var(--ers);background:#fff;border-radius:8px;overflow:hidden;cursor:none;user-select:none;touch-action:none}
+.slotEraseStage.slotEraseMove{cursor:grab}
+.slotEraseCanvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block;pointer-events:none}
+.slotEraseCursor{position:absolute;box-sizing:border-box;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.9),inset 0 0 0 1px rgba(0,0,0,.9);transform:translate(-50%,-50%);pointer-events:none;display:none}
+.slotEraseBusy{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:rgba(0,0,0,.75);color:#fff;font-size:13px;font-weight:800;padding:4px 12px;border-radius:12px;pointer-events:none}
+.slotEraseFoot{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;color:#fff;font-size:13px;font-weight:700}
+.slotEraseFoot button{min-width:110px}
+.slotEraseBrush{display:flex;align-items:center;gap:8px}
+.slotEraseBrush input{width:200px}
+.slotEraseHint{color:#e5e5e5;font-size:12px;text-align:center}
 .slotCropTune .slotZoomLimit{flex-direction:row;align-items:center;gap:6px;margin-top:4px;font-weight:600}
 .slotCropTune .slotZoomLimit input{width:auto}
 
