@@ -5048,7 +5048,7 @@ export default function Home() {
             request={aiRequest}
             onSectionCount={setAiSectionCount}
             slotMode
-            slotButtons={<><button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button><button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button><button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button><button type="button" className="slotRunAiButton" disabled={!aiCheckedSlots.length} onClick={() => void requestAiEdit(aiCheckedSlots)} title="사진 카드에서 'AI 선택'을 체크한 사진을 한꺼번에 AI 편집합니다.">선택한 {aiCheckedSlots.length}장 AI 편집</button></>}
+            slotButtons={<><button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button><button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button><button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button><button type="button" className="slotRunAiButton" disabled={!aiCheckedSlots.length} onClick={() => void requestAiEdit(aiCheckedSlots)} title="사진 카드 왼쪽 위 체크박스를 체크한 사진을 한꺼번에 AI 편집합니다.">선택한 {aiCheckedSlots.length}장 AI 편집</button><button type="button" className="slotDomeThumbButton" disabled={!aiCheckedSlots.length} onClick={() => { if (aiCheckedSlots.length !== 1) { window.alert("도매꾹 썸네일은 한 장만 지정할 수 있습니다. 사진 카드 체크박스를 한 장만 체크해 주세요."); return; } const key = aiCheckedSlots[0]; setDomeThumbKey(prev => prev === key ? null : key); setAiCheckedSlots([]); }} title="체크한 사진 한 장을 도매꾹 썸네일로 지정합니다(모델명_썸네일.jpg로 저장). 이미 지정된 사진을 체크하고 누르면 해제됩니다.">{domeThumbKey && getSlotValue(domeThumbKey)?.dataUrl ? "✓ 도매꾹썸네일" : "도매꾹썸네일"}</button></>}
             onAddToList={items => {
               // 2026-11-17 칸에서 시작한 AI 편집(slotKey 있음)은 같은 칸에 넣고, 원래 사진은 목록으로 되돌린다.
               const toSlots = items.filter(item => item.slotKey);
@@ -6419,11 +6419,10 @@ function ImageSlot({
         }}
       />
       <div className="slotActions">
-        {value && aiEdit && aiEdit.showCheck !== false && <label className="slotAiCheck" title="체크한 칸을 한꺼번에 AI 편집합니다."><input type="checkbox" checked={aiEdit.checked} onChange={aiEdit.onToggle} /> AI 선택</label>}
-        {value && aiEdit && <button type="button" className="softSageButton" disabled={aiEdit.working} onClick={aiEdit.onEdit} title="사진 칸 위의 분위기·컬러·의상 설정으로 이 사진만 바로 AI 편집합니다.">{aiEdit.working ? "AI 편집 중…" : "AI 편집"}</button>}
-        {value && <button type="button" className={value.locked ? "secondaryButton" : "green"} onClick={() => onChange({ ...value, locked: !value.locked })}>{value.locked ? "수정" : "저장"}</button>}
-        {value && domeThumb && <button type="button" className={(domeThumb.selected ? "softSageButton" : "softBeigeButton") + " slotDomeThumb"} onClick={domeThumb.onToggle} title="도매꾹 썸네일로 쓸 사진을 한 장 지정합니다. 다시 누르면 해제됩니다. 도매꾹용 저장 때 모델명_썸네일.jpg로 저장됩니다.">{domeThumb.selected ? "✓ 도매꾹썸네일" : "도매꾹썸네일"}</button>}
+        {value && aiEdit && aiEdit.showCheck !== false && <label className="slotAiCheck" title="체크한 칸을 위쪽 '선택한 N장 AI 편집' 또는 '도매꾹썸네일' 버튼으로 처리합니다."><input type="checkbox" aria-label="AI 선택" checked={aiEdit.checked} onChange={aiEdit.onToggle} /></label>}
+        {value && domeThumb?.selected && <button type="button" className="softSageButton slotDomeThumb slotDomeBadge" onClick={domeThumb.onToggle} title="도매꾹 썸네일로 지정된 사진입니다. 누르면 해제됩니다.">✓ 도매꾹썸네일</button>}
         {value && aiEdit && aiAnchor && <button type="button" className={(aiAnchor.selected ? "softSageButton" : "softBeigeButton") + " slotAiAnchor"} onClick={aiAnchor.onToggle} title="이 사진을 기준으로 정합니다. 다른 칸을 AI 편집할 때 이 사진의 배경·조명·톤(착용컷이면 얼굴·옷)을 따라가고, 이 사진은 편집하지 않습니다. 다시 누르면 해제됩니다.">{aiAnchor.selected ? "✓ 기준" : "기준"}</button>}
+        {value && <button type="button" className={value.locked ? "secondaryButton" : "green"} onClick={() => onChange({ ...value, locked: !value.locked })}>{value.locked ? "수정" : "저장"}</button>}
         {value && onCopy && <button type="button" onClick={onCopy} title="같은 사진을 다음 빈 칸에 복사합니다. 복사본은 확대·위치를 따로 조절할 수 있습니다. (칸 위에서 Ctrl+C → 다른 칸 위에서 Ctrl+V도 됩니다)">복사</button>}
         {value && <button type="button" className="removeButton" onClick={() => { pendingFileRevision.current += 1; onReturnToPool?.(value); onChange(null); }} title="칸에서 빼서 위쪽 이미지 목록으로 되돌립니다.">삭제</button>}
         {onRemoveSlot && <button type="button" className="removeButton" onClick={onRemoveSlot}>{removeLabel || "칸 삭제"}</button>}
