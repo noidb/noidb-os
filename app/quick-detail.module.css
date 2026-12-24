@@ -210,3 +210,13 @@
 .reviewActions button{flex:1 1 auto;min-width:0;max-width:100%;box-sizing:border-box;padding:0 8px;white-space:normal;line-height:1.2}
 /* 2026-12-24 PC: .quickSteps .colorPick>div(4칸)가 의상 줄 입력칸·체크박스 칸 수를 덮어써 오른쪽 끝이 짧아지던 것을 막아, 1번 '모던 그레이' 오른쪽 끝선까지 늘린다. */
 @media(min-width:761px){.slotEditorPanel .quickSteps .slotSettings .slotControls>.slotInputs{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.slotEditorPanel .quickSteps .slotSettings .slotControls>.slotToggles{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}}
+/* 2026-12-24 PC: 제목 열을 145→125px로 줄여 버튼 시작선을 왼쪽으로 당기고(끝선은 그대로), 의상 줄은 옷 추가 요청 칸을 줄이고 모델 요청 칸을 늘림. 입력칸·체크 칸은 살짝 다듬음. */
+@media(min-width:761px){
+.slotEditorPanel .quickSteps .slotSettings .styleChoices{grid-template-columns:125px repeat(3,minmax(0,1fr))!important}
+.slotEditorPanel .quickSteps .slotSettings .slotColors{grid-template-columns:125px minmax(0,1fr)!important}
+.slotEditorPanel .quickSteps .slotSettings .slotControls{grid-template-columns:125px 250px minmax(0,1fr)!important}
+.slotEditorPanel .quickSteps .slotSettings .slotControls>.slotInputs{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+.slotEditorPanel .quickSteps .slotSettings .slotInputs input{background:#fff;border-color:#d8d3cc!important;border-radius:10px!important;transition:border-color .15s,box-shadow .15s}
+.slotEditorPanel .quickSteps .slotSettings .slotInputs input:focus{outline:0;border-color:#60766a!important;box-shadow:0 0 0 2px rgba(96,118,106,.18)}
+.slotEditorPanel .quickSteps .slotSettings .slotToggles label{border-radius:10px;box-shadow:0 1px 2px rgba(60,50,40,.04)}
+}
