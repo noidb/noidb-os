@@ -5051,6 +5051,7 @@ export default function Home() {
             />
           ))}
         </div>
+        <div id="ai-drafts-host" />
         {aiPanelOpen && aiEditorHost && createPortal(<div id="aiPanelBox">
           <QuickDetailRemake
             headerUrl={detailHeader?.dataUrl || DEFAULT_DETAIL_HEADER}

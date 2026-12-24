@@ -1443,6 +1443,33 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     }
   }
 
+  // 2026-12-24 3번 사진 칸 아래 '이어서 작업' 목록(어제 화면 정리 때 빠진 것을 복구). 누르면 그 작업의 AI 편집본(없으면 원본)을 위쪽 사진 목록 맨 앞에 넣는다.
+  const [draftsHost, setDraftsHost] = useState<HTMLElement | null>(null);
+  useEffect(() => { if (slotMode) setDraftsHost(document.getElementById("ai-drafts-host")); }, [slotMode]);
+  async function loadDraftToPool(light: QuickDetailDraft) {
+    const draft = await getQuickDraft(light.id);
+    if (!draft) { setMessage("임시저장 작업을 읽지 못했습니다. 다시 눌러 주세요."); return; }
+    const edited = new Map(draft.editedSections.map(item => [item.id, item]));
+    const items = draft.originalSections.map((section, index) => {
+      const shown = edited.get(section.id) || section;
+      return { fileName: `${draft.modelName || "작업"}-${index + 1}.jpg`, dataUrl: shown.dataUrl, source: section.dataUrl, kind: section.kind };
+    });
+    if (items.length) onAddToList(items);
+  }
+  const slotDraftList = (
+    <div style={{ marginTop: 16, display: "grid", gap: 8 }}>
+      <strong style={{ fontSize: 13 }}>이어서 작업 <span style={{ color: "#77716a", fontWeight: 600 }}>{drafts.length}/{MAX_QUICK_DRAFTS}</span> <span style={{ color: "#77716a", fontWeight: 600 }}>· 누르면 AI 편집한 사진을 위쪽 사진 목록에 넣습니다</span></strong>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {drafts.map(draft => (
+          <span key={draft.id} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #d8d3cc", borderRadius: 8, background: "#f4f1ec", fontSize: 12 }}>
+            <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void loadDraftToPool(draft)}>{draft.modelName || "이름 없는 작업"} · {draft.originalSections.length}장 · AI {draft.editedSections.length}장{draft.result ? " · 완성" : ""}</button>
+            <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void removeDraft(draft.id)}>삭제</button>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+
   // 2026-11-17 사진별 확인(+크게 보기 창). 칸 아래 자리가 있으면 거기에, 없으면 이 자리에 그린다.
   const reviewBlock = (
     <>
@@ -1885,5 +1912,6 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     )}
 
     {!slotMode && !sourceOnly && (reviewHost ? createPortal(reviewBlock, reviewHost) : reviewBlock)}
+    {slotMode && draftsHost && drafts.length > 0 && createPortal(slotDraftList, draftsHost)}
   </div>;
 }
