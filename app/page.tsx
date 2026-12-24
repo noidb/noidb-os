@@ -5956,9 +5956,8 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
   const loadedImgRef = useRef<HTMLImageElement | null>(null);
   loadedImgRef.current = loadedImg;
   // 흐려지는 구간에서는 더 확대되지 않게 막는 선택(이 컴퓨터에 기억).
-  const [zoomLimit, setZoomLimit] = useState<boolean>(() => {
-    try { return window.localStorage.getItem("noidb-zoom-limit") === "1"; } catch { return false; }
-  });
+  // 2026-12-24 '흐려지면 확대 막기' 체크박스 삭제: 항상 막지 않음(20배까지 자유 확대).
+  const [zoomLimit] = useState<boolean>(false);
   const zoomLimitRef = useRef(zoomLimit);
   zoomLimitRef.current = zoomLimit;
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -6289,17 +6288,6 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
             <input type="range" min={4} max={60} step={1} value={brush} onChange={event => setBrush(Number(event.target.value))} />
           </label>}
           {eraseOn && <span className="slotRetouchHint">{retouchBusy ? "지우는 중…" : "지울 곳을 사진 위에서 끌어 칠하세요. 손을 떼면 지워집니다."}</span>}
-          <label className="slotZoomLimit">
-            <input type="checkbox" checked={zoomLimit}
-              onChange={event => {
-                const on = event.target.checked;
-                setZoomLimit(on);
-                zoomLimitRef.current = on;
-                try { window.localStorage.setItem("noidb-zoom-limit", on ? "1" : "0"); } catch { /* 저장 공간 없음 */ }
-                update({ ...viewRef.current });
-              }} />
-            흐려지면 확대 막기
-          </label>
         </div>,
         tuneHost
       )}

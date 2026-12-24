@@ -1198,3 +1198,8 @@ html,body{overflow-x:clip}
 /* 2026-12-24 '칸 삭제'는 아래 버튼 줄에서 빼서 카드 왼쪽 위 작은 연한 빨강 버튼으로(오른쪽 위 체크박스와 대칭). 도매꾹 표시가 함께 있으면 그 아래로. */
 .imageSlotGrid .slotActions .slotRemoveCorner{position:absolute;left:8px;top:8px;z-index:3;flex:none!important;width:auto!important;min-width:0!important;min-height:0!important;height:24px;padding:0 8px!important;font-size:11px!important;font-weight:700;border:1px solid #efc9c0;background:#f9e6e1;color:#b4554a;border-radius:6px;grid-column:auto}
 .imageSlotGrid .slotActions:has(.slotRemoveCorner) .slotDomeBadge{top:38px}
+/* 2026-12-24 밝기 도구 패널: 제목은 왼쪽, 슬라이더는 같은 줄 오른쪽에 한 줄씩, 줄 사이 6px. */
+.slotCropTune{gap:6px!important}
+.slotCropTune label:not(.slotZoomLimit){display:grid;grid-template-columns:78px minmax(0,1fr);align-items:center;gap:8px}
+.slotCropTune label:not(.slotZoomLimit) input[type=range]{flex:1 1 auto;min-width:0;width:auto}
+.slotCropTune label:not(.slotZoomLimit){white-space:nowrap}
