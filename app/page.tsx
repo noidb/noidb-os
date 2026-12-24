@@ -4917,7 +4917,6 @@ export default function Home() {
               <div className="uploadPoolItem" key={`${item.fileName}-${index}`} draggable
                 onDragStart={e => e.dataTransfer.setData("application/x-laura-pool-index", String(index))}>
                 <button type="button" className="poolRemoveButton" aria-label={`${item.fileName} 목록에서 삭제`} title="이 사진만 목록에서 삭제" onClick={event => { event.stopPropagation(); setUploadPool(prev => prev.filter((_, itemIndex) => itemIndex !== index)); }}>×</button>
-                <button type="button" className="poolKeepButton" aria-label={`${item.fileName} 보관`} title="이 사진을 보관합니다. 전체 파일 저장 때 모델명 폴더의 AI편집본에 저장됩니다." onClick={event => { event.stopPropagation(); void keepPhoto(item); }}>보관</button>
                 <PoolThumb src={item.dataUrl} alt={item.fileName} onOpen={() => { setLightboxList(uploadPool.map(pool => pool.dataUrl)); setLightboxInfo(""); setLightbox(item.dataUrl); }} />
                 <span>{item.fileName}</span>
                 {/* 2026-11-17 분석용 사진은 제품사진선택에서 정하고, 안 쓸 사진은 칸에 넣지 않으므로 이 목록에는 사진·크기·파일명만 둔다. */}
@@ -6232,6 +6231,11 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
       title={locked ? "저장됨 · 수정 버튼을 누르면 다시 조절할 수 있습니다." : eraseOn ? "지울 곳을 끌어서 칠하세요 · 손을 떼면 바로 지워집니다 · 끄려면 ☀ 안의 '잡티 지우기'를 다시 누르세요." : active ? "끌어서 위치 이동 · 마우스 휠로 확대/축소 · 더블클릭으로 처음 상태 · 칸 바깥을 누르면 휠 확대 끔" : "사진을 한 번 클릭하면 마우스 휠로 확대/축소할 수 있습니다."}
     >
       <canvas ref={canvasRef} className="slotCropCanvas" aria-label={title} />
+      <button type="button" className="slotExpandCorner" disabled={compareBusy} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onClick={() => void openCompare()} title="크게 보기 — 보정 전/후를 큰 화면에 나란히 봅니다(휠로 확대, 끌어서 이동)" aria-label="크게 보기">
+        <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M8.5 1.5h4v4M5.5 12.5h-4v-4M12.5 1.5 8 6M1.5 12.5 6 8" />
+        </svg>
+      </button>
       {/* 2026-11-11: 화질 배지와 ↻ ☀ － ＋ 버튼이 사진을 가려서, 사진 바로 아래 줄(저장·삭제 버튼 위)로 옮김 */}
       {toolsHost && (quality || !locked) && createPortal(
         <div className="slotToolsRow" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
@@ -6240,14 +6244,7 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
             {!locked && <>
               <button type="button" onClick={() => update({ zoom: 1, x: 0, y: 0, brightness: 0, sharpness: 0, angle: 0 })} title="처음 상태로 되돌리기(확대·위치·밝기·선명도·각도)">↻</button>
               <button type="button" onClick={() => setTuneOpen(open => !open)} title="밝기·선명도·각도·잡티 지우기">☀</button>
-              <button type="button" onClick={() => update({ ...viewRef.current, zoom: viewRef.current.zoom / 1.1 })} title="축소">－</button>
-              <button type="button" onClick={() => update({ ...viewRef.current, zoom: viewRef.current.zoom * 1.1 })} title="확대">＋</button>
             </>}
-            <button type="button" disabled={compareBusy} onClick={() => void openCompare()} title="크게 보기 — 보정 전/후를 큰 화면에 나란히 봅니다(휠로 확대, 끌어서 이동)" aria-label="크게 보기">
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M8.5 1.5h4v4M5.5 12.5h-4v-4M12.5 1.5 8 6M1.5 12.5 6 8" />
-              </svg>
-            </button>
           </div>
         </div>,
         toolsHost

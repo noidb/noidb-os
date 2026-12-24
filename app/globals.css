@@ -1167,3 +1167,8 @@ html,body{overflow-x:clip}
 
 /* 2026-12-24 사진 목록 카드 '보관' 버튼 */
 .uploadPoolItem .poolKeepButton{position:absolute;z-index:3;top:4px;left:4px;min-height:0;height:22px;padding:0 8px;border:0;border-radius:8px;background:#e9ddcf;color:#3f4943;font-size:12px;font-weight:800;box-shadow:0 1px 4px rgba(0,0,0,.2);cursor:pointer}.uploadPoolItem .poolKeepButton:hover{background:#dccdb9}
+/* 2026-12-24 위 사진 목록 '보관' 버튼 제거, 체크박스·도매꾹 표시 좌우 바꿈, 크게 보기 버튼은 사진 오른쪽 아래 구석의 작은 버튼으로. */
+.imageSlotGrid .slotActions .slotAiCheck{left:auto;right:8px}
+.imageSlotGrid .slotActions .slotDomeBadge{right:auto;left:8px}
+.slotExpandCorner{position:absolute;right:6px;bottom:6px;z-index:4;display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:rgba(255,255,255,.92);color:#3f4943;box-shadow:0 1px 3px rgba(40,35,30,.25);cursor:pointer}
+.slotExpandCorner:hover:not(:disabled){background:#fff}
