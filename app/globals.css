@@ -1092,4 +1092,4 @@ html,body{overflow-x:clip}
 .uploadPoolSticky{margin-bottom:30px}
 /* 2026-12-24 고정 영역 흰 배경: 버튼 줄 아래 여백을 위쪽 여백(8px)처럼 좁히고 아래 모서리를 둥글게. 아래 카드와의 간격(약 40px)은 바깥 여백으로 유지. */
 .uploadPoolSticky{padding-bottom:8px;margin-bottom:40px;border-radius:0 0 14px 14px}
-.uploadPoolSticky>div[class*="slotEditorPanel"]{margin-bottom:0!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"]{margin-bottom:0!important}
