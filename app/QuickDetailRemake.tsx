@@ -937,7 +937,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       // 2026-12-24 칸의 '기준' 버튼으로 정한 사진은 편집하지 않고(원본 그대로) 구분 전 기준으로 쓴다.
       const anchorIndex = images.findIndex(image => image.anchor);
       setSectionActions(Object.fromEntries(sections.map((section, index) => [section.id, index === anchorIndex ? "original" : "edit"])));
-      if (anchorIndex >= 0) setUnsortedAnchorId(found[anchorIndex].id);
+      if (anchorIndex >= 0) { setUnsortedAnchorId(found[anchorIndex].id); setColorRefId(found[anchorIndex].id); /* 제품 컬러 '기준컬러'일 때 이 사진이 색 견본도 된다 */ }
       setScanSummary({ found: sections.length, kept: sections.length, excluded: 0 });
       setCut(null);
       setLastCut(null);
@@ -985,7 +985,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     setOriginalSections(current => [...current, ...added]);
     setSectionActions(current => ({ ...current, ...Object.fromEntries(added.map((section, index) => [section.id, anchors[index] ? "original" : "edit"])) }));
     const addedAnchor = added.find((_, index) => anchors[index]);
-    if (addedAnchor) setUnsortedAnchorId(addedAnchor.id);
+    if (addedAnchor) { setUnsortedAnchorId(addedAnchor.id); setColorRefId(addedAnchor.id); }
     setScanSummary(current => current ? { ...current, found: current.found + added.length, kept: current.kept + added.length } : current);
     invalidateResult();
     setMessage(`${from} 사진 ${added.length}장을 맨 아래에 추가했습니다. 기존 사진의 기준·체크는 그대로입니다.`);
