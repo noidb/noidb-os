@@ -4,7 +4,8 @@ import { ChangeEvent, ClipboardEvent, DragEvent, useEffect, useMemo, useRef, use
 import { createPortal } from "react-dom";
 import { extendToSquareCanvas } from "@/lib/thumbnail/fit";
 import { readImageFile, shrinkForUpload, splitDetailPage, type QuickDetailColor, type QuickDetailSection, type QuickDetailStyle } from "@/lib/image-generator/quick-detail";
-import { deleteQuickDraft, getQuickDraft, lightQuickDraft, listQuickDrafts, MAX_QUICK_DRAFTS, saveQuickDraft, type QuickDetailDraft } from "@/lib/image-generator/quick-drafts";
+import { deleteQuickDraft, getQuickDraft, LATEST_DRAFT_ID, lightQuickDraft, listQuickDrafts, saveQuickDraft, type QuickDetailDraft } from "@/lib/image-generator/quick-drafts";
+import { deleteKeptPhotos, getKeptPhoto, KEPT_CHANGED_EVENT, listKeptPhotos, type KeptPhoto } from "@/lib/image-generator/kept-photos";
 import styles from "./quick-detail.module.css";
 
 const STYLE_OPTIONS: Array<{ value: QuickDetailStyle; title: string; description: string }> = [
@@ -810,21 +811,19 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     void listQuickDrafts().then(items => { setDrafts(items); setDraftsReady(true); }).catch(() => setDraftsReady(true));
   }, []);
 
-  // AI 편집은 비용이 들기 때문에 진행 중인 작업을 이 PC에 자동으로 보관한다.
+  // 2026-12-24 AI 편집은 비용이 들기 때문에 '방금 작업' 1개만 이 PC에 임시 보관한다(계속 덮어씀, 목록이 쌓이지 않음). 필요한 사진은 사진 카드의 '보관' 버튼으로 따로 보관한다.
   useEffect(() => {
     if (!draftsReady || !originalSections.length) return;
     const timeout = window.setTimeout(() => {
-      const id = draftId || newDraftId();
-      if (deletedDraftIdsRef.current.has(id)) return;
-      if (!draftId) setDraftId(id);
+      const id = LATEST_DRAFT_ID;
       const draft: QuickDetailDraft = {
         id, savedAt: new Date().toISOString(), modelName, source, sourceName, headerUrl: "", headerName: "", footerUrl: "", footerName: "",
         style, color, outfitNote, modelNote, poseVary, originalSections, editedSections, previousEdits, finalSections, sectionActions, result, scanSummary,
         preview: editedSections[0]?.dataUrl || originalSections[0]?.dataUrl || source,
       };
-      void saveQuickDraft(draft).then(removed => {
+      void saveQuickDraft(draft, { prune: false }).then(() => {
         const light = lightQuickDraft(draft);
-        setDrafts(current => [light, ...current.filter(item => item.id !== light.id && !removed.includes(item.id))].sort((a, b) => b.savedAt.localeCompare(a.savedAt)));
+        setDrafts(current => [light, ...current.filter(item => item.id !== light.id)].sort((a, b) => b.savedAt.localeCompare(a.savedAt)));
       }).catch(() => undefined);
     }, 5000);
     return () => window.clearTimeout(timeout);
@@ -1461,17 +1460,47 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     });
     if (items.length) onAddToList(items);
   }
+  // 2026-12-24 사용자가 '보관'을 누른 사진만 미리보기로 보여 준다. 누르면 위쪽 사진 목록에 넣는다. 전체 파일 저장 때 모델명\\AI편집본 폴더에 저장되고 목록에서 사라진다.
+  const [kept, setKept] = useState<KeptPhoto[]>([]);
+  useEffect(() => {
+    const load = () => { void listKeptPhotos().then(setKept).catch(() => undefined); };
+    load();
+    window.addEventListener(KEPT_CHANGED_EVENT, load);
+    return () => window.removeEventListener(KEPT_CHANGED_EVENT, load);
+  }, []);
+  async function addKeptToPool(light: KeptPhoto) {
+    const full = await getKeptPhoto(light.id);
+    if (!full) { setMessage("보관한 사진을 읽지 못했습니다. 다시 눌러 주세요."); return; }
+    onAddToList([{ fileName: full.fileName, dataUrl: full.dataUrl, source: full.source, kind: full.kind }]);
+  }
+  const oldDrafts = drafts.filter(item => item.id !== LATEST_DRAFT_ID);
+  const latestDraft = drafts.find(item => item.id === LATEST_DRAFT_ID);
   const slotDraftList = (
     <div style={{ marginTop: 16, display: "grid", gap: 8 }}>
-      <strong style={{ fontSize: 13 }}>이어서 작업 <span style={{ color: "#77716a", fontWeight: 600 }}>{drafts.length}/{MAX_QUICK_DRAFTS}</span> <span style={{ color: "#77716a", fontWeight: 600 }}>· 누르면 AI 편집한 사진을 위쪽 사진 목록에 넣습니다</span></strong>
+      <strong style={{ fontSize: 13 }}>보관한 AI 사진 <span style={{ color: "#77716a", fontWeight: 600 }}>{kept.length}장 · 사진 카드의 '보관'을 누른 사진만 모입니다. 전체 파일 저장 때 모델명 폴더의 AI편집본에 저장되고 여기서 사라집니다.</span></strong>
+      {!kept.length && <span style={{ fontSize: 12, color: "#77716a" }}>아직 보관한 사진이 없습니다.</span>}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        {drafts.map(draft => (
-          <span key={draft.id} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #d8d3cc", borderRadius: 8, background: "#f4f1ec", fontSize: 12 }}>
-            <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void loadDraftToPool(draft)}>{draft.modelName || "이름 없는 작업"} · {draft.originalSections.length}장 · AI {draft.editedSections.length}장{draft.result ? " · 완성" : ""}</button>
-            <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void removeDraft(draft.id)}>삭제</button>
+        {kept.map(item => (
+          <span key={item.id} style={{ display: "inline-flex", flexDirection: "column", alignItems: "stretch", gap: 4, padding: 6, border: "1px solid #d8d3cc", borderRadius: 8, background: "#f4f1ec", fontSize: 11, width: 128 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={item.thumb} alt={item.fileName} title="누르면 위쪽 사진 목록에 넣습니다" style={{ width: "100%", height: 116, objectFit: "cover", borderRadius: 6, cursor: "pointer" }} onClick={() => void addKeptToPool(item)} />
+            <strong style={{ wordBreak: "break-all" }}>{item.modelName}</strong>
+            <span style={{ color: "#77716a" }}>{new Date(item.savedAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
+            <button type="button" className="secondaryButton compactFieldButton" onClick={() => void deleteKeptPhotos([item.id])}>삭제</button>
           </span>
         ))}
       </div>
+      {(latestDraft || oldDrafts.length > 0) && <details style={{ marginTop: 4 }}>
+        <summary style={{ cursor: "pointer", fontSize: 12, color: "#77716a" }}>방금 작업·예전 자동 보관 {drafts.length}개 (누르면 AI 편집한 사진을 위쪽 사진 목록에 넣습니다)</summary>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+          {[...(latestDraft ? [latestDraft] : []), ...oldDrafts].map(draft => (
+            <span key={draft.id} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #d8d3cc", borderRadius: 8, background: "#f4f1ec", fontSize: 12 }}>
+              <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void loadDraftToPool(draft)}>{draft.id === LATEST_DRAFT_ID ? "방금 작업(임시) · " : "예전 · "}{draft.modelName || "이름 없는 작업"} · {draft.originalSections.length}장 · AI {draft.editedSections.length}장{draft.result ? " · 완성" : ""}</button>
+              <button type="button" disabled={busy} className="secondaryButton compactFieldButton" onClick={() => void removeDraft(draft.id)}>삭제</button>
+            </span>
+          ))}
+        </div>
+      </details>}
     </div>
   );
 
@@ -1579,7 +1608,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     {/* 2026-11-30 "이어서 작업" 목록을 사진별 확인 아래로 옮김: 위에서부터 1·2·3 칸 → 사진별 확인 → 이어서 작업 순서. */}
     {drafts.length > 0 && (
       <div style={{ marginTop: 16, display: "grid", gap: 8 }}>
-        <strong style={{ fontSize: 13 }}>이어서 작업 <span style={{ color: "#77716a", fontWeight: 600 }}>{drafts.length}/{MAX_QUICK_DRAFTS}</span></strong>
+        <strong style={{ fontSize: 13 }}>이어서 작업 <span style={{ color: "#77716a", fontWeight: 600 }}>{drafts.length}개</span></strong>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {drafts.map(draft => (
             <span key={draft.id} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #d8d3cc", borderRadius: 8, background: draft.id === draftId ? "#e3ede6" : "#f4f1ec", fontSize: 12 }}>
@@ -1917,6 +1946,6 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     )}
 
     {!slotMode && !sourceOnly && (reviewHost ? createPortal(reviewBlock, reviewHost) : reviewBlock)}
-    {slotMode && draftsHost && drafts.length > 0 && createPortal(slotDraftList, draftsHost)}
+    {slotMode && draftsHost && (drafts.length > 0 || kept.length > 0) && createPortal(slotDraftList, draftsHost)}
   </div>;
 }

@@ -26,6 +26,7 @@ import { buildSkuRows, costWithVat, missingColorCodeMessage, missingColorCodes, 
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
+import { addKeptPhoto, deleteKeptPhotos, getKeptPhotosForModel } from "@/lib/image-generator/kept-photos";
 import { runBundleRegistration, readRegisteredModels, clearRegisteredModel } from "@/lib/supplier/bundle-register";
 import { backupModelFiles, diffModelFiles, DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, recordedOutsideFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { autoMinComplyPrice } from "@/lib/domeggook/min-price";
@@ -2548,6 +2549,18 @@ export default function Home() {
     return [...list.slice(0, at), original, ...list.slice(at)];
   };
 
+  /** 2026-12-24 '보관' 버튼: 누른 사진 한 장만 이 PC에 보관한다. 전체 파일 저장 때 모델명 폴더\\AI편집본에 저장된다. */
+  const keepPhoto = async (slot: SlotImage | null | undefined) => {
+    if (!slot?.dataUrl) return;
+    if (!model.trim()) { setPhotoMessage("모델명을 먼저 입력해 주세요. 보관한 사진은 그 모델명 폴더의 AI편집본에 저장됩니다."); return; }
+    try {
+      await addKeptPhoto({ modelName: model.trim(), fileName: slot.fileName, dataUrl: slot.dataUrl, source: slot.source || slot.dataUrl, kind: slot.kind });
+      setPhotoMessage(`${slot.fileName} 사진을 보관했습니다. 사진 칸 아래 '보관한 AI 사진'에 모이고, 전체 파일 저장 때 ${model.trim()} 폴더의 AI편집본에 저장됩니다.`);
+    } catch (e) {
+      setPhotoMessage(`보관하지 못했습니다: ${e instanceof Error ? e.message : "알 수 없는 오류"}`);
+    }
+  };
+
   const returnToPool = (slot: SlotImage | null | undefined) => {
     if (!slot?.dataUrl) return;
     const original = poolOriginal(slot);
@@ -4106,6 +4119,43 @@ export default function Home() {
             gatherNote = `사진 모으기 실패: ${e instanceof Error ? e.message : "알 수 없는 오류"}(저장한 파일은 그대로입니다)`;
           }
         }
+        // 2026-12-24 보관한 AI 사진을 모델명 폴더\AI편집본에 저장한다. 파일이 실제로 써진 것을 확인한 사진만 보관 목록에서 지우고, 실패한 사진은 남긴다.
+        let keptNote = "";
+        try {
+          const keptList = await getKeptPhotosForModel(model);
+          if (keptList.length) {
+            const modelDir = await ensureProductFolderTree(dbHandle, product.category, model);
+            const target = await modelDir.getDirectoryHandle("AI편집본", { create: true });
+            const used = new Set<string>();
+            for await (const [name] of (target as any).entries()) used.add(String(name).toLowerCase());
+            const okIds: string[] = [];
+            const failed: string[] = [];
+            let seq = 0;
+            for (const item of keptList) {
+              try {
+                const blob = dataUrlToBlob(item.source || item.dataUrl);
+                const ext = blob.type.includes("png") ? "png" : blob.type.includes("webp") ? "webp" : "jpg";
+                let name = "";
+                do { seq += 1; name = `${model.trim()}_AI편집_${String(seq).padStart(2, "0")}.${ext}`; } while (used.has(name.toLowerCase()));
+                used.add(name.toLowerCase());
+                const handle = await target.getFileHandle(name, { create: true });
+                const writable = await handle.createWritable();
+                await writable.write(blob);
+                await writable.close();
+                const written = await handle.getFile();
+                if (written.size !== blob.size) throw new Error("크기 확인 실패");
+                okIds.push(item.id);
+              } catch (e) {
+                failed.push(`${item.fileName}(${e instanceof Error ? e.message : "저장 실패"})`);
+              }
+            }
+            await deleteKeptPhotos(okIds);
+            keptNote = `AI편집본 ${okIds.length}장 저장 → ${product.category}/${model}/AI편집본/` + (failed.length ? ` · 저장 못한 ${failed.length}장은 보관 목록에 남겼습니다: ${failed.join(", ")}` : " · 보관 목록에서는 지웠습니다");
+          }
+        } catch (e) {
+          keptNote = `AI편집본 저장 실패: ${e instanceof Error ? e.message : "알 수 없는 오류"}(보관한 사진은 목록에 그대로 있습니다)`;
+        }
+        if (keptNote) gatherNote = gatherNote ? `${gatherNote} · ${keptNote}` : keptNote;
         const quoteSkip = fileSkips.find(item => item.startsWith("견적서 미저장"));
         setBatchStatus(
           (quoteSkip ? `오류: ${quoteSkip} · 다른 파일 ${saved.length}개는 저장했습니다. 견적서는 아래 '견적서만 다운로드'로 만드세요. · ` : "") +
@@ -4867,6 +4917,7 @@ export default function Home() {
               <div className="uploadPoolItem" key={`${item.fileName}-${index}`} draggable
                 onDragStart={e => e.dataTransfer.setData("application/x-laura-pool-index", String(index))}>
                 <button type="button" className="poolRemoveButton" aria-label={`${item.fileName} 목록에서 삭제`} title="이 사진만 목록에서 삭제" onClick={event => { event.stopPropagation(); setUploadPool(prev => prev.filter((_, itemIndex) => itemIndex !== index)); }}>×</button>
+                <button type="button" className="poolKeepButton" aria-label={`${item.fileName} 보관`} title="이 사진을 보관합니다. 전체 파일 저장 때 모델명 폴더의 AI편집본에 저장됩니다." onClick={event => { event.stopPropagation(); void keepPhoto(item); }}>보관</button>
                 <PoolThumb src={item.dataUrl} alt={item.fileName} onOpen={() => { setLightboxList(uploadPool.map(pool => pool.dataUrl)); setLightboxInfo(""); setLightbox(item.dataUrl); }} />
                 <span>{item.fileName}</span>
                 {/* 2026-11-17 분석용 사진은 제품사진선택에서 정하고, 안 쓸 사진은 칸에 넣지 않으므로 이 목록에는 사진·크기·파일명만 둔다. */}
@@ -4901,6 +4952,7 @@ export default function Home() {
             onPoolDrop={index => assignPoolItem(index, "mainWear")}
             onCopy={() => copyToNextSlot("mainWear")}
             onReturnToPool={returnToPool}
+              onKeep={keepPhoto}
             onSlotSwap={swapSlots}
             onExpand={setLightbox}
           />
@@ -4914,6 +4966,7 @@ export default function Home() {
             onChange={setAllOptions}
             onPoolDrop={index => assignPoolItem(index, "all")}
             onReturnToPool={returnToPool}
+              onKeep={keepPhoto}
             onSlotSwap={swapSlots}
             onExpand={setLightbox}
             onAddDetail={
@@ -4934,6 +4987,7 @@ export default function Home() {
               onChange={slot => void setOptionThumbCovered(variant.key, slot)}
               onPoolDrop={index => assignPoolItem(index, `opt:${variant.key}`)}
               onReturnToPool={returnToPool}
+              onKeep={keepPhoto}
               coverSquare
               onSlotSwap={swapSlots}
               onExpand={setLightbox}
@@ -4971,6 +5025,7 @@ export default function Home() {
             onPoolDrop={index => assignPoolItem(index, "detail")}
             onCopy={() => copyToNextSlot("detail")}
             onReturnToPool={returnToPool}
+              onKeep={keepPhoto}
             onSlotSwap={swapSlots}
             onExpand={setLightbox}
             onAddDetail={detailCut ? () => pushDetail("디테일컷", detailCut.dataUrl) : undefined}
@@ -4986,6 +5041,7 @@ export default function Home() {
             onPoolDrop={index => assignPoolItem(index, "wear01")}
             onCopy={() => copyToNextSlot("wear01")}
             onReturnToPool={returnToPool}
+              onKeep={keepPhoto}
             onSlotSwap={swapSlots}
             onExpand={setLightbox}
             onAddDetail={wear01 ? () => pushDetail("착용컷 01", wear01.dataUrl) : undefined}
@@ -5001,6 +5057,7 @@ export default function Home() {
             onPoolDrop={index => assignPoolItem(index, "wear02")}
             onCopy={() => copyToNextSlot("wear02")}
             onReturnToPool={returnToPool}
+              onKeep={keepPhoto}
             onSlotSwap={swapSlots}
             onExpand={setLightbox}
             onAddDetail={wear02 ? () => pushDetail("착용컷 02", wear02.dataUrl) : undefined}
@@ -5019,6 +5076,7 @@ export default function Home() {
               onPoolDrop={poolIndex => assignPoolItem(poolIndex, `custom:${item.id}`)}
               onCopy={item.type === "all" ? undefined : () => copyToNextSlot(`custom:${item.id}`)}
               onReturnToPool={returnToPool}
+              onKeep={keepPhoto}
               onSlotSwap={swapSlots}
               onExpand={setLightbox}
               onAddDetail={item.slot ? () => pushDetail(customSlotTitle(item, index), item.slot!.dataUrl) : undefined}
@@ -6252,6 +6310,7 @@ function ImageSlot({
   onAddDetail,
   onPoolDrop,
   onReturnToPool,
+  onKeep,
   onSlotSwap,
   onRemoveSlot,
   removeLabel,
@@ -6274,6 +6333,8 @@ function ImageSlot({
   onPoolDrop?: (index: number) => void;
   /** 칸에서 빠지는 사진을 이미지 목록으로 되돌린다. */
   onReturnToPool?: (slot: SlotImage) => void;
+  /** 2026-12-24 이 사진을 '보관'(AI편집본 폴더 저장 대상)으로 표시. */
+  onKeep?: (slot: SlotImage) => void;
   onSlotSwap?: (sourceKey: string, targetKey: string) => void;
   onRemoveSlot?: () => void;
   removeLabel?: string;
@@ -6424,6 +6485,7 @@ function ImageSlot({
         {value && aiEdit && aiAnchor && <button type="button" className={(aiAnchor.selected ? "softSageButton" : "softBeigeButton") + " slotAiAnchor"} onClick={aiAnchor.onToggle} title="이 사진을 기준으로 정합니다. 다른 칸을 AI 편집할 때 이 사진의 배경·조명·톤(착용컷이면 얼굴·옷)을 따라가고, 이 사진은 편집하지 않습니다. 다시 누르면 해제됩니다.">{aiAnchor.selected ? "✓ 기준" : "기준"}</button>}
         {value && <button type="button" className={value.locked ? "secondaryButton" : "green"} onClick={() => onChange({ ...value, locked: !value.locked })}>{value.locked ? "수정" : "저장"}</button>}
         {value && onCopy && <button type="button" onClick={onCopy} title="같은 사진을 다음 빈 칸에 복사합니다. 복사본은 확대·위치를 따로 조절할 수 있습니다. (칸 위에서 Ctrl+C → 다른 칸 위에서 Ctrl+V도 됩니다)">복사</button>}
+        {value && onKeep && <button type="button" className="softBeigeButton" onClick={() => onKeep(value)} title="이 사진을 보관합니다. 전체 파일 저장 때 모델명 폴더의 AI편집본에 저장됩니다.">보관</button>}
         {value && <button type="button" className="removeButton" onClick={() => { pendingFileRevision.current += 1; onReturnToPool?.(value); onChange(null); }} title="칸에서 빼서 위쪽 이미지 목록으로 되돌립니다.">삭제</button>}
         {onRemoveSlot && <button type="button" className="removeButton" onClick={onRemoveSlot}>{removeLabel || "칸 삭제"}</button>}
       </div>

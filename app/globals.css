@@ -1164,3 +1164,6 @@ html,body{overflow-x:clip}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="styleChoices"],.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotColors"]{margin:0 0 6px!important}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotControls"]{row-gap:6px!important}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"]{padding-top:6px!important}
+
+/* 2026-12-24 사진 목록 카드 '보관' 버튼 */
+.uploadPoolItem .poolKeepButton{position:absolute;z-index:3;top:4px;left:4px;min-height:0;height:22px;padding:0 8px;border:0;border-radius:8px;background:#e9ddcf;color:#3f4943;font-size:12px;font-weight:800;box-shadow:0 1px 4px rgba(0,0,0,.2);cursor:pointer}.uploadPoolItem .poolKeepButton:hover{background:#dccdb9}

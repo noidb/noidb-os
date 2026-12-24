@@ -39,6 +39,8 @@ const DB_NAME = "noidb-quick-detail-drafts";
 const STORE_NAME = "drafts";
 const DB_VERSION = 1;
 export const MAX_QUICK_DRAFTS = 10;
+/** 2026-12-24 자동 보관은 이 id 하나('방금 작업')만 계속 덮어쓴다. */
+export const LATEST_DRAFT_ID = "latest-temp";
 
 function openDatabase() {
   return new Promise<IDBDatabase>((resolve, reject) => {
@@ -124,7 +126,7 @@ export async function deleteQuickDraft(id: string) {
 }
 
 /** 저장하고, 개수 제한 때문에 지운 작업 id 목록을 돌려준다. 개수가 한도 이하면 다른 작업은 읽지 않는다. */
-export async function saveQuickDraft(draft: QuickDetailDraft): Promise<string[]> {
+export async function saveQuickDraft(draft: QuickDetailDraft, options: { prune?: boolean } = {}): Promise<string[]> {
   const db = await openDatabase();
   let count = 0;
   try {
@@ -137,7 +139,8 @@ export async function saveQuickDraft(draft: QuickDetailDraft): Promise<string[]>
   } finally {
     db.close();
   }
-  if (count <= MAX_QUICK_DRAFTS) return [];
+  // 2026-12-24 '방금 작업' 임시 보관은 예전 보관 작업을 지우지 않는다(prune=false).
+  if (options.prune === false || count <= MAX_QUICK_DRAFTS) return [];
   const drafts = await listQuickDrafts();
   const removed = drafts.slice(MAX_QUICK_DRAFTS).map(item => item.id);
   await Promise.all(removed.map(id => deleteQuickDraft(id)));
