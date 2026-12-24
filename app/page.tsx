@@ -27,7 +27,8 @@ import { buildSkuRows, costWithVat, missingColorCodeMessage, missingColorCodes, 
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
-import { addKeptPhoto, deleteKeptPhotos, getKeptPhotosForModel } from "@/lib/image-generator/kept-photos";
+import { addKeptPhoto, deleteKeptPhotos, getKeptPhoto, getKeptPhotosForModel, listKeptPhotos } from "@/lib/image-generator/kept-photos";
+import ProductPatchModal, { type PatchCandidate } from "./ProductPatchModal";
 import { runBundleRegistration, readRegisteredModels, clearRegisteredModel } from "@/lib/supplier/bundle-register";
 import { backupModelFiles, diffModelFiles, DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, recordedOutsideFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { autoMinComplyPrice } from "@/lib/domeggook/min-price";
@@ -145,7 +146,7 @@ async function analysisPhotoDataUrl(photo: ProductPhoto): Promise<string> {
 }
 // originDataUrl: 위 이미지 목록에서 칸으로 끌어올 때의 "목록 모양" 그대로의 사진. 삭제하면 편집본이 아니라 이걸로 목록에 돌아간다.
 // kind: AI 사진편집에서 확인한 제품컷·착용컷 구분(빈 칸 자동 채우기에 쓴다).
-type SlotImage = { aiResult?: { dataUrl: string; source?: string; crop?: SquareCrop; preEnhance?: string; originDataUrl?: string; ai?: boolean }; beforeAi?: string; preEnhance?: string; review?: string; ai?: boolean; keepDup?: boolean; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
+type SlotImage = { prePatch?: string; aiResult?: { dataUrl: string; source?: string; crop?: SquareCrop; preEnhance?: string; originDataUrl?: string; ai?: boolean }; beforeAi?: string; preEnhance?: string; review?: string; ai?: boolean; keepDup?: boolean; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
 // preEraseSource: 잡티 지우기를 처음 하기 직전의 원본 사진. 크게 보기(전/후)의 '보정 전'에 쓴다. 다른 사진으로 바꾸면 사라진다(임시저장에는 함께 저장).
 
 // 2026-11-10 칸 → 칸 복사. 칸 위에서 Ctrl+C 하면 그 칸 사진을(원본·확대 위치까지) 이 앱 안에 담아 두고,
@@ -2678,10 +2679,39 @@ export default function Home() {
     "mainWear", "all", ...slotVariants.map(variant => `opt:${variant.key}`), "detail", "wear01", "wear02", ...customSlots.map(item => `custom:${item.id}`),
   ].filter(key => getSlotValue(key)?.dataUrl);
   const toggleAiChecked = (key: string) => setAiCheckedSlots(prev => prev.includes(key) ? prev.filter(item => item !== key) : [...prev, key]);
+  // 2026-12-24 상품 붙이기: 가져올 사진 후보(다른 칸·보관한 AI 사진·위쪽 사진 목록)를 모아 창을 연다.
+  const [patchState, setPatchState] = useState<{ key: string; candidates: PatchCandidate[] } | null>(null);
+  const openPatch = async (key: string) => {
+    const candidates: PatchCandidate[] = [];
+    const keys = ["mainWear", "all", ...slotVariants.map(variant => `opt:${variant.key}`), "detail", "wear01", "wear02", ...customSlots.map(item => `custom:${item.id}`)];
+    for (const slotKey of keys) {
+      if (slotKey === key) continue;
+      const slot = getSlotValue(slotKey);
+      if (!slot?.dataUrl) continue;
+      candidates.push({ key: `slot:${slotKey}`, label: slot.fileName || slotKey, thumb: slot.dataUrl, load: async () => slot.source || slot.dataUrl });
+    }
+    try {
+      const kept = await listKeptPhotos();
+      for (const item of kept) candidates.push({ key: `kept:${item.id}`, label: `보관 ${item.modelName}`, thumb: item.thumb, load: async () => { const full = await getKeptPhoto(item.id); return full?.source || full?.dataUrl || null; } });
+    } catch { /* 보관한 사진을 못 읽어도 나머지는 쓴다 */ }
+    uploadPool.forEach((item, index) => candidates.push({ key: `pool:${index}`, label: item.fileName, thumb: item.dataUrl, load: async () => item.source || item.dataUrl }));
+    setPatchState({ key, candidates });
+  };
+  const savePatch = async (dataUrl: string) => {
+    const key = patchState?.key;
+    setPatchState(null);
+    if (!key) return;
+    const previous = getSlotValue(key);
+    if (!previous) return;
+    const reset = { zoom: 1, x: 0, y: 0, brightness: 0, sharpness: 0, angle: 0 };
+    const rendered = await renderSquareCrop(dataUrl, previous.crop || reset);
+    setSlotValue(key, { ...previous, dataUrl: rendered, source: dataUrl, crop: previous.crop || reset, prePatch: previous.prePatch || previous.source || previous.dataUrl, preEnhance: undefined });
+  };
   const aiSlotProps = (key: string) => ({
     aiEdit: { checked: aiCheckedSlots.includes(key), working: aiWorkingSlots.includes(key), onToggle: () => toggleAiChecked(key), onEdit: () => requestAiEdit([key]) },
     domeThumb: { selected: domeThumbKey === key, onToggle: () => setDomeThumbKey(prev => prev === key ? null : key) },
     aiAnchor: { selected: aiAnchorKey === key, onToggle: () => setAiAnchorKey(prev => prev === key ? null : key) },
+    patch: { open: () => void openPatch(key) },
   });
 
   const swapSlots = (sourceKey: string, targetKey: string) => {
@@ -5124,6 +5154,7 @@ export default function Home() {
           ))}
         </div>
         <div id="ai-drafts-host" />
+        {patchState && getSlotValue(patchState.key)?.dataUrl && <ProductPatchModal targetUrl={getSlotValue(patchState.key)!.source || getSlotValue(patchState.key)!.dataUrl} candidates={patchState.candidates} onSave={url => void savePatch(url)} onClose={() => setPatchState(null)} />}
         {dupPrompt && <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, zIndex: 2000, background: "rgba(0,0,0,.35)", display: "grid", placeItems: "center" }}>
           <div style={{ background: "#fff", borderRadius: 12, padding: "22px 24px", width: "min(420px, 92vw)", display: "grid", gap: 14, boxShadow: "0 8px 30px rgba(0,0,0,.25)" }}>
             <strong style={{ fontSize: 16 }}>이미 목록에 추가되었습니다.</strong>
@@ -6227,7 +6258,7 @@ function SlotEraseModal({ img, beforeSrc, baseView, title, busy, undoCount, onSt
   );
 }
 
-function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value: SlotImage; title: string; onChange: (v: SlotImage | null) => void; tuneHost: HTMLElement | null; toolsHost: HTMLElement | null }) {
+function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost, patch }: { value: SlotImage; title: string; onChange: (v: SlotImage | null) => void; tuneHost: HTMLElement | null; toolsHost: HTMLElement | null; patch?: { open: () => void } }) {
   const source = value.source || value.dataUrl;
   const [loadedImg, setLoadedImg] = useState<HTMLImageElement | null>(null);
   // 2026-11-10 화면에서 끌 때는 줄여 둔 미리보기로 그려 빠르게 하고, 저장 파일은 원본에서 만든다.
@@ -6374,6 +6405,14 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
     const reset = { zoom: 1, x: 0, y: 0, brightness: 0, sharpness: 0, angle: 0 };
     const dataUrl = await renderSquareCrop(current.beforeAi, reset);
     onChange({ ...current, dataUrl, source: current.beforeAi, crop: reset, originDataUrl: dataUrl, ai: false, preEnhance: undefined, preEraseSource: undefined, review: undefined, aiResult: { dataUrl: current.dataUrl, source: current.source, crop: current.crop, preEnhance: current.preEnhance, originDataUrl: current.originDataUrl, ai: current.ai } });
+  };
+
+  const undoPatch = async () => {
+    const current = valueRef.current;
+    if (!current.prePatch) return;
+    const dataUrl = await renderSquareCrop(current.prePatch, viewRef.current);
+    const { prePatch: _drop, ...rest } = current;
+    onChange({ ...rest, dataUrl, source: current.prePatch, crop: viewRef.current });
   };
 
   // 칠한 길을 받아 원본 사진에서 지우고, 같은 확대·위치·각도로 다시 만든다.
@@ -6552,6 +6591,8 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost }: { value
               onDoubleClick={() => update({ ...viewRef.current, angle: 0 })} />
           </label>
           <div className="slotRetouch">
+            {patch && value?.dataUrl && <button type="button" className="softSageButton" onClick={patch.open} title="잘 나온 사진의 상품을 오려 이 사진 위에 붙입니다(AI 비용 없음)">상품 붙이기</button>}
+            {patch && value?.prePatch && <button type="button" className="softBeigeButton" onClick={() => void undoPatch()} title="붙이기 전 사진으로 되돌립니다">붙이기 되돌리기</button>}
             <button type="button" className="softApricotButton" style={{ gridColumn: "1 / -1" }} onClick={() => update({ zoom: 1, x: 0, y: 0, brightness: 0, sharpness: 0, angle: 0 })} title="확대·위치·밝기·선명도·각도를 처음 상태로">보기 초기화</button>
             <button type="button" className={"softApricotButton" + (eraseOn ? " slotRetouchOn" : "")}
               onClick={() => { if (!eraseOn) setEraseStartSrc(valueRef.current.preEraseSource || sourceRef.current); setEraseOn(on => !on); }}>
@@ -6592,6 +6633,7 @@ function ImageSlot({
   detailOnly = false,
   domeThumb,
   aiAnchor,
+  patch,
 }: {
   slotKey: string;
   title: string;
@@ -6613,6 +6655,7 @@ function ImageSlot({
   onCopy?: () => void;
   /** 2026-11-17 AI 선택 체크와 [AI 편집] 버튼. 편집 결과는 이 칸으로 돌아온다. */
   aiAnchor?: { selected: boolean; onToggle: () => void };
+  patch?: { open: () => void };
   aiEdit?: { checked: boolean; showCheck?: boolean; working?: boolean; onToggle: () => void; onEdit: () => void };
   coverSquare?: boolean;
   /** false면 빈 칸을 눌러도 파일 선택 창(탐색기)을 열지 않는다. 붙여넣기 전용 칸에서 칸을 눌러 붙여넣기를 준비할 때 창이 뜨지 않게 한다. */
@@ -6734,7 +6777,7 @@ function ImageSlot({
         }}
       >
         {value ? (
-          <SlotCropEditor key={value.fileName} value={value} title={title} onChange={onChange} tuneHost={tuneHost} toolsHost={toolsHost} />
+          <SlotCropEditor key={value.fileName} value={value} title={title} onChange={onChange} tuneHost={tuneHost} toolsHost={toolsHost} patch={patch} />
         ) : (
           <div className="slotPlaceholder">
             <strong>{title}</strong>
