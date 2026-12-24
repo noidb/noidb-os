@@ -797,6 +797,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const [runTotal, setRunTotal] = useState(0);
   // 2026-12-24 고정 패널 아래 줄에 편집 진행·결과·실패 이유를 한 줄로 보여 준다(패널 높이는 늘지 않는다).
   const [slotStatusOn, setSlotStatusOn] = useState(false);
+  /** 2026-12-24 검수를 통과하지 못한 AI 결과(돈이 이미 나간 사진): 버리지 않고 사진 목록에 '검수확인필요'로 넣는다. */
+  const rejectedResultsRef = useRef<Array<{ dataUrl: string; kind?: "product" | "wear" }>>([]);
   const [scanSummary, setScanSummary] = useState<{ found: number; kept: number; excluded: number } | null>(null);
   const [message, setMessage] = useState("상세페이지를 올리거나, 등록이미지에서 사진을 골라주세요.");
   const expectedEdits = originalSections.filter(section => (sectionActions[section.id] || "edit") === "edit").length;
@@ -1255,8 +1257,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode: saveMode && !hiRes, hiRes, category, productGender, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && matchProductColor && (!color || color === "original"), references }),
-      signal,
-    });
+      signal: typeof AbortSignal.any === "function" ? AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(330000)]) : signal,
+    }).catch(error => { if (error instanceof DOMException && error.name === "TimeoutError") throw new Error("AI 편집 답이 5분이 넘도록 오지 않아 멈췄습니다. 서버가 느리거나 사진이 커서일 수 있습니다. 잠시 후 다시 눌러 주세요(이 사진 비용이 나갔는지는 OpenAI 사용량에서 확인하세요)."); throw error; });
     // 서버가 JSON이 아닌 글자(용량 초과·시간 초과 등)를 돌려줘도 알아보기 쉬운 안내가 나오게 한다.
     const raw = await response.text();
     let data: { imageDataUrl?: string; error?: string; warnings?: string[]; approved?: boolean; costKrw?: number; editCount?: number } = {};
@@ -1270,7 +1272,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     if (typeof data.costKrw === "number") { editCostRef.current.krw += data.costKrw; editCostRef.current.edits += data.editCount || 1; editCostRef.current.photos += 1; }
     if (data.warnings?.length) editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: ${data.warnings.join(", ")}`);
     if (data.approved === false) {
-      editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: 제품 또는 배경 기준 검수를 통과하지 않아 AI 완료 사진으로 넣지 않았습니다.`);
+      rejectedResultsRef.current.push({ dataUrl: data.imageDataUrl, kind: section.kind });
+      editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: 제품 또는 배경 기준 검수를 통과하지 않아 AI 완료 사진으로 칸에 넣지 않았습니다(결과는 사진 목록 맨 앞에 '검수확인필요'로 넣었으니 직접 보고 쓰세요).`);
       return null;
     }
     // '밝은 주얼리 화이트'일 때만 결과 사진을 살짝 밝게·색 쏠림 없이 보정한다(고급 아이보리·모던 그레이는 그대로).
@@ -1286,6 +1289,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     stopRef.current = false;
     setStopping(false);
     editWarningsRef.current = [];
+    rejectedResultsRef.current = [];
     editCostRef.current = { krw: 0, edits: 0, photos: 0 };
     const controller = new AbortController();
     abortRef.current = controller;
@@ -1378,12 +1382,24 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         onAddToList(items);
         setAddedVersion(value => value + 1);
       }
+      const rejectedCount = rejectedResultsRef.current.length;
+      if (rejectedCount) {
+        const stampR = Date.now().toString(36).slice(-4);
+        const baseR = modelName.trim() || "NOID-B";
+        const rejectedItems: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear" }> = [];
+        for (let index = 0; index < rejectedResultsRef.current.length; index += 1) {
+          const item = rejectedResultsRef.current[index];
+          rejectedItems.push({ fileName: `${baseR}-검수확인필요-${stampR}-${String(index + 1).padStart(2, "0")}.jpg`, dataUrl: await extendToSquareCanvas(item.dataUrl, await listSquareSize(item.dataUrl)), source: item.dataUrl, kind: item.kind });
+        }
+        onAddToList(rejectedItems);
+        rejectedResultsRef.current = [];
+      }
       setFinalSections(completed);
       setMessage(newlyEdited.length
         ? newlyEdited.some(section => slotKeyBySection.current[section.id])
           ? `AI 편집이 끝났습니다. 편집한 사진을 해당 칸에 넣었습니다(원래 사진은 사진 목록으로 되돌렸습니다). 제품 모양을 꼭 확인해주세요.`
           : `AI 편집 사진 ${newlyEdited.length}장을 4번 쿠팡 등록이미지 목록에 넣었습니다. 제품 모양을 꼭 확인한 뒤 썸네일·추가이미지 칸으로 끌어 넣어주세요.`
-        : "새로 넣을 AI 편집 사진이 없습니다. 이미 4번 목록에 넣었습니다.");
+        : rejectedCount ? `제품 검수를 통과한 사진이 없었습니다. 만들어진 ${rejectedCount}장은 사진 목록 맨 앞에 '검수확인필요'로 넣었으니 직접 보고 쓸지 정해 주세요.` : "새로 넣을 AI 편집 사진이 없습니다. 이미 4번 목록에 넣었습니다.");
       const cost = editCostRef.current;
       if (cost.photos) setMessage(current => `${current} (이번 편집 비용 약 ${cost.krw.toLocaleString("ko-KR")}원 · 사진 ${cost.photos}장, AI 그리기 ${cost.edits}번${hiRes ? " · 고화질 모드" : saveMode ? " · 절약 모드" : ""})`);
       if (editWarningsRef.current.length) setMessage(current => `${current} ⚠ 확인 필요: ${editWarningsRef.current.join(" / ")}. 위 비교 보기로 꼭 확인하고, 이상하면 그 사진만 다시 만들어 주세요.`);
