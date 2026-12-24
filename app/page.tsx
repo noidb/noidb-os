@@ -5417,7 +5417,7 @@ export default function Home() {
         {reviewMessage && <p className="detailMessage">{reviewMessage}</p>}
         {dbFolderName &&<p className="detailMessage">연결: {dbFolderName}</p>}
         {batchMode === "edit" && <p className="detailMessage">수정 저장 위치: {dbHandle ? `${dbHandle.name} › 카테고리 › ${model || "모델명"} › 수정` : "먼저 상품등록자동저장 폴더를 골라주세요"}</p>}
-        {dbStatus && <p className="note">{dbStatus}</p>}
+        {dbStatus && !dbStatus.startsWith("저장폴더 연결 완료") && <p className="note">{dbStatus}</p>}
         <div className="batchModePanel" role="group" aria-label="일괄 생성 용도">
           <button type="button" className={batchMode === "actual" ? "selected" : ""} onClick={() => setBatchMode("actual")}>
             <strong>실제 등록용</strong><span>새 모델 등록 · 판매중지 모델은 기존 행 재사용</span>
