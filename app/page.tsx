@@ -5408,6 +5408,7 @@ export default function Home() {
         <div className="exportActions">
           {dbSupported && <button className="folderPickButton" type="button" onClick={pickFolder}>폴더 선택</button>}
           {dbSupported && <button className="folderPickButton" type="button" onClick={() => void (batchMode === "edit" ? openEditFolder(model, setBatchStatus) : batchMode === "domeggook" ? openDomeggookFolder(setBatchStatus) : openModelFolder(setDbStatus))}>폴더 바로가기</button>}
+          {dbSupported && <button className="folderPickButton" type="button" disabled={emptyBusy || batchBusy} onClick={() => void findEmptyFolders()} title="전체제품사진 안(01·02·03 등)에서 원본을 옮기고 남은 빈 폴더를 찾습니다. 찾기만 하고 지우지 않습니다.">{emptyBusy && !emptyFolders ? "찾는 중..." : "빈 폴더 정리"}</button>}
           <button className="finalSaveDraft" type="button" disabled={draftSaving} onClick={() => void saveDraft()}>
             {draftSaving ? "임시저장 중..." : "임시저장"}
           </button>
@@ -5441,14 +5442,9 @@ export default function Home() {
             {batchBusy ? "저장 중..." : batchMode === "practice" ? "테스트 ZIP 생성" : batchMode === "edit" ? "수정 파일 저장" : batchMode === "domeggook" ? "재고과다 탭에 저장" : colorAddReady ? "새 컬러만 저장" : "전체 파일 저장"}
           </button>
         </div>
-        {(draftStatus || dbSupported) && (
+        {draftStatus && (
           <div className="draftStatusRow">
             <p className="detailMessage" role="status" aria-live="polite">{draftStatus}</p>
-            {dbSupported && (
-              <button className="softBeigeButton emptyCleanButton" type="button" disabled={emptyBusy || batchBusy} onClick={() => void findEmptyFolders()} title="전체제품사진 안(01·02·03 등)에서 원본을 옮기고 남은 빈 폴더를 찾습니다. 찾기만 하고 지우지 않습니다.">
-                {emptyBusy && !emptyFolders ? "찾는 중..." : "빈 폴더 정리"}
-              </button>
-            )}
           </div>
         )}
         {!dbSupported && <p className="saveExplain">모바일에서는 상품DB ZIP이 다운로드됩니다. 다운로드 완료 후 공유 또는 파일 앱에서 Google Drive에 저장하세요.</p>}
