@@ -4747,25 +4747,21 @@ export default function Home() {
             <button className="aiButton" type="button" disabled={loading} onClick={analyzeImage}>
               {loading ? "분석 중..." : "AI 사진분석"}
             </button>
-            {message && <p className={message.startsWith("오류") ? "error" : "message"}>{message}</p>}
           </div>
           <div className="analysisResultPanel">
             <h3>AI 분석 결과</h3>
-            <div className="results">
-              <Result label="사진 특징" value={analysis.visualFeatures?.join(", ") || "-"} />
-              <Result label="각인" value={analysis.engraving || "-"} alert={counterfeitAlert} />
-              <Result
-                label="가품 위험도"
-                value={counterfeitAlert
-                  ? "⚠ 확인필요 — 상표·로고·디자인을 꼼꼼히 확인하세요."
-                  : analysis.counterfeitRisk || "-"}
-                alert={counterfeitAlert}
-              />
-              <Result label="검토 이유" value={analysis.counterfeitReason || "-"} alert={counterfeitAlert} />
-              <Result label="신뢰도" value={analysis.confidence != null ? `${analysis.confidence}%` : "-"} />
-            </div>
+            <dl className="analysisTable">
+              <dt>사진 특징</dt><dd>{analysis.visualFeatures?.join(", ") || "-"}</dd>
+              <dt>각인</dt><dd className={counterfeitAlert ? "dangerAlert" : ""}>{analysis.engraving || "-"}</dd>
+              <dt>가품 위험도</dt><dd className={counterfeitAlert ? "dangerAlert" : ""}>{counterfeitAlert
+                ? "⚠ 확인필요 — 상표·로고·디자인을 꼼꼼히 확인하세요."
+                : analysis.counterfeitRisk || "-"}</dd>
+              <dt>검토 이유</dt><dd className={counterfeitAlert ? "dangerAlert" : ""}>{analysis.counterfeitReason || "-"}</dd>
+              <dt>신뢰도</dt><dd>{analysis.confidence != null ? `${analysis.confidence}%` : "-"}</dd>
+            </dl>
           </div>
         </div>
+        {message && <p className={message.startsWith("오류") ? "error" : "message"} style={{ margin: "6px 0 0" }}>{message}</p>}
       </section>
 
       {manageList && (

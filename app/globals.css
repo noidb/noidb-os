@@ -1319,3 +1319,12 @@ html,body{overflow-x:clip}
 /* 2026-12-24 AI 편집 설정 패널: 아래 버튼 줄의 구분선을 없애고 배경을 위 패널(#fffdf9)과 같게 */
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"]{background:#fffdf9!important;border-top:0!important}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"]:has(div[class*="slotEditorButtons"]) article[class*="slotSettings"]{border-bottom:0!important;border-radius:14px 14px 0 0!important}
+
+/* 2026-12-24 AI 분석 결과: 큰 상자 5개 대신 표 한 개(왼쪽 사진+버튼 높이에 맞춤) */
+.analysisResultPanel .analysisTable{flex:1;margin:0;display:grid;grid-template-columns:96px minmax(0,1fr);grid-auto-rows:1fr;border:1px solid #e0dad1;border-radius:12px;background:#f7f5f1;overflow:hidden}
+.analysisResultPanel .analysisTable dt,.analysisResultPanel .analysisTable dd{margin:0;padding:6px 12px;display:flex;align-items:center;border-top:1px solid #e6e0d7;font-size:14px;line-height:1.4;min-width:0;overflow-wrap:anywhere}
+.analysisResultPanel .analysisTable dt:first-of-type,.analysisResultPanel .analysisTable dt:first-of-type+dd{border-top:0}
+.analysisResultPanel .analysisTable dt{color:#7a7368;font-size:12px;font-weight:700;background:#f0ece5}
+.analysisResultPanel .analysisTable dd{font-weight:700;color:#1f1d1a}
+@media(max-width:760px){.analysisResultPanel .analysisTable{grid-auto-rows:auto}}
+.analysisResultPanel>h3{display:none}
