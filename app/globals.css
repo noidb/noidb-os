@@ -1266,3 +1266,4 @@ html,body{overflow-x:clip}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"] button.slotDomeThumbButton{order:3}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"] button.slotRunStop{order:2;background:#f9e6e1!important;color:#b4554a!important}
 }
+.uploadPoolItem .poolAiBadge{position:absolute;z-index:3;bottom:34px;left:4px;padding:0 6px;border-radius:8px;background:#60766a;color:#fff;font-size:11px;font-style:normal;font-weight:800;line-height:18px}

@@ -144,7 +144,7 @@ async function analysisPhotoDataUrl(photo: ProductPhoto): Promise<string> {
 }
 // originDataUrl: 위 이미지 목록에서 칸으로 끌어올 때의 "목록 모양" 그대로의 사진. 삭제하면 편집본이 아니라 이걸로 목록에 돌아간다.
 // kind: AI 사진편집에서 확인한 제품컷·착용컷 구분(빈 칸 자동 채우기에 쓴다).
-type SlotImage = { dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
+type SlotImage = { ai?: boolean; keepDup?: boolean; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
 // preEraseSource: 잡티 지우기를 처음 하기 직전의 원본 사진. 크게 보기(전/후)의 '보정 전'에 쓴다. 다른 사진으로 바꾸면 사라진다(임시저장에는 함께 저장).
 
 // 2026-11-10 칸 → 칸 복사. 칸 위에서 Ctrl+C 하면 그 칸 사진을(원본·확대 위치까지) 이 앱 안에 담아 두고,
@@ -812,6 +812,10 @@ export default function Home() {
 
   const [uploadPool, setUploadPool] = useState<SlotImage[]>([]);
   const [slotCopyMessage, setSlotCopyMessage] = useState("");
+  /** 2026-12-24 이미 목록에 있다는 걸 알릴 때 잠깐 강조하는 사진(dataUrl). */
+  const [flashPool, setFlashPool] = useState<Set<string>>(new Set());
+  const [dupPrompt, setDupPrompt] = useState<{ items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean }>; inPool: boolean } | null>(null);
+  const aiAddRef = useRef<((items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean; allowDup?: boolean }>) => void) | null>(null);
 
   const [exportLoading, setExportLoading] = useState("");
   const [exportMessage, setExportMessage] = useState("");
@@ -2093,6 +2097,18 @@ export default function Home() {
   addUploadPoolFilesRef.current = addUploadPoolFiles;
 
   // 2026-11-13 사진선택 화면에서 '현재 등록사진에 추가'를 누르면 5번 사진 목록 맨 앞에 바로 넣는다(이미 있는 사진은 건너뜀).
+  // 2026-12-24 목록 안에 내용이 완전히 같은 사진이 여러 장이면 한 장만 남긴다(칸에 들어간 사진은 건드리지 않음). 임시저장을 불러올 때도 적용된다.
+  useEffect(() => {
+    const seen = new Set<string>();
+    const next = uploadPool.filter(item => {
+      const key = item.source || item.dataUrl;
+      if (!key || item.keepDup) return true;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (next.length !== uploadPool.length) setUploadPool(next);
+  }, [uploadPool]);
   const uploadPoolRef = useRef(uploadPool);
   uploadPoolRef.current = uploadPool;
   useEffect(() => {
@@ -4926,11 +4942,12 @@ export default function Home() {
         {!!uploadPool.length && (
           <div className="uploadPool">
             {uploadPool.map((item, index) => (
-              <div className="uploadPoolItem" key={`${item.fileName}-${index}`} draggable
+              <div className="uploadPoolItem" key={`${item.fileName}-${index}`} draggable style={flashPool.has(item.dataUrl) ? { outline: "3px solid #60766a", outlineOffset: 1, borderRadius: 8 } : undefined}
                 onDragStart={e => { e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("application/x-laura-pool-index", String(index)); }}
                 onDragEnd={e => { if (e.dataTransfer.dropEffect === "none") setPhotoMessage("사진이 칸에 놓이지 않았습니다. 사진 칸(큰 사진 그림 위)에서 마우스를 놓아 주세요."); }}>
                 <button type="button" className="poolRemoveButton" aria-label={`${item.fileName} 목록에서 삭제`} title="이 사진만 목록에서 삭제" onClick={event => { event.stopPropagation(); setUploadPool(prev => prev.filter((_, itemIndex) => itemIndex !== index)); }}>×</button>
                 <PoolThumb src={item.dataUrl} alt={item.fileName} onOpen={() => { setLightboxList(uploadPool.map(pool => pool.dataUrl)); setLightboxInfo(""); setLightbox(item.dataUrl); }} />
+                {item.ai && <em className="poolAiBadge">AI</em>}
                 <span>{item.fileName}</span>
                 {/* 2026-11-17 분석용 사진은 제품사진선택에서 정하고, 안 쓸 사진은 칸에 넣지 않으므로 이 목록에는 사진·크기·파일명만 둔다. */}
               </div>
@@ -5097,6 +5114,16 @@ export default function Home() {
           ))}
         </div>
         <div id="ai-drafts-host" />
+        {dupPrompt && <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, zIndex: 2000, background: "rgba(0,0,0,.35)", display: "grid", placeItems: "center" }}>
+          <div style={{ background: "#fff", borderRadius: 12, padding: "22px 24px", width: "min(420px, 92vw)", display: "grid", gap: 14, boxShadow: "0 8px 30px rgba(0,0,0,.25)" }}>
+            <strong style={{ fontSize: 16 }}>이미 목록에 추가되었습니다.</strong>
+            <span style={{ fontSize: 14, color: "#4b4744" }}>{dupPrompt.items.length}장이 {dupPrompt.inPool ? "위쪽 사진 목록" : "사진 칸"}에 이미 있는 사진입니다. 다시 추가할까요?</span>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <button type="button" className="softBeigeButton" style={{ borderRadius: 8, padding: "10px 0", fontWeight: 800 }} onClick={() => setDupPrompt(null)}>취소</button>
+              <button type="button" className="softSageButton" style={{ borderRadius: 8, padding: "10px 0", fontWeight: 800 }} onClick={() => { const list = dupPrompt.items.map(item => ({ ...item, allowDup: true })); setDupPrompt(null); aiAddRef.current?.(list); }}>추가</button>
+            </div>
+          </div>
+        </div>}
         {aiPanelOpen && aiEditorHost && createPortal(<div id="aiPanelBox">
           <QuickDetailRemake
             headerUrl={detailHeader?.dataUrl || DEFAULT_DETAIL_HEADER}
@@ -5121,10 +5148,29 @@ export default function Home() {
             onSectionCount={setAiSectionCount}
             slotMode
             slotButtons={<><button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button><button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button><button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button><button type="button" className="slotRunAiButton" disabled={!aiCheckedSlots.length || aiWorkingSlots.length > 0} onClick={() => void requestAiEdit(aiCheckedSlots)} title="사진 카드 왼쪽 위 체크박스를 체크한 사진을 한꺼번에 AI 편집합니다.">선택한 {aiCheckedSlots.length}장 AI 편집</button><button type="button" className="slotDomeThumbButton" disabled={!aiCheckedSlots.length} onClick={() => { if (aiCheckedSlots.length !== 1) { window.alert("도매꾹 썸네일은 한 장만 지정할 수 있습니다. 사진 카드 체크박스를 한 장만 체크해 주세요."); return; } const key = aiCheckedSlots[0]; setDomeThumbKey(prev => prev === key ? null : key); setAiCheckedSlots([]); }} title="체크한 사진 한 장을 도매꾹 썸네일로 지정합니다(모델명_썸네일.jpg로 저장). 이미 지정된 사진을 체크하고 누르면 해제됩니다.">{domeThumbKey && getSlotValue(domeThumbKey)?.dataUrl ? "✓ 도매꾹썸네일" : "도매꾹썸네일"}</button></>}
-            onAddToList={items => {
+            onAddToList={aiAddRef.current = (incoming: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean; allowDup?: boolean }>) => {
+              // 2026-12-24 이미 위쪽 목록이나 칸에 있는 사진(내용이 같은 사진)은 다시 넣지 않고 잠깐 강조만 한다. 파일 이름은 비교하지 않는다.
+              const seenNew = new Set<string>();
+              const items: typeof incoming = [];
+              const dupKeys = new Set<string>();
+              const dupItems: typeof incoming = [];
+              for (const item of incoming) {
+                if (item.slotKey || item.allowDup) { items.push(item); continue; }
+                const keys = [item.source, item.dataUrl].filter(Boolean) as string[];
+                if (keys.some(key => presentImages.has(key) || seenNew.has(key))) { keys.forEach(key => dupKeys.add(key)); dupItems.push(item); continue; }
+                keys.forEach(key => seenNew.add(key));
+                items.push(item);
+              }
+              if (dupItems.length) {
+                // 이미 있는 사진은 창을 한 번만 띄워 물어본다. '추가'를 누를 때만 겹쳐 넣고, 취소하면 새 사진만 넣는다.
+                const flash = uploadPool.filter(pool => dupKeys.has(pool.dataUrl) || (pool.source && dupKeys.has(pool.source))).map(pool => pool.dataUrl);
+                if (flash.length) { setFlashPool(new Set(flash)); window.setTimeout(() => setFlashPool(new Set()), 4000); }
+                setDupPrompt({ items: dupItems, inPool: flash.length > 0 });
+                if (!items.length) return;
+              }
               // 2026-11-17 칸에서 시작한 AI 편집(slotKey 있음)은 같은 칸에 넣고, 원래 사진은 목록으로 되돌린다.
               const toSlots = items.filter(item => item.slotKey);
-              const toPool = items.filter(item => !item.slotKey);
+              const toPool = items.filter(item => !item.slotKey).map(({ allowDup, ...rest }) => (allowDup ? { ...rest, keepDup: true } : rest));
               const returned: SlotImage[] = [];
               for (const { slotKey, ...image } of toSlots) {
                 const previous = getSlotValue(slotKey!);

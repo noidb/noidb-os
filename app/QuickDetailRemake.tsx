@@ -84,7 +84,7 @@ type Props = {
   onDomeSplitOnly?: (file: File) => Promise<string>;
   onComplete: (result: { dataUrl: string; sections: QuickDetailSection[]; logoApplied?: boolean }) => void;
   /** slotKey가 있으면 그 사진은 목록이 아니라 해당 칸(같은 칸)으로 들어간다. */
-  onAddToList: (items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string }>) => void;
+  onAddToList: (items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean }>) => void;
   /** 2026-11-17 칸의 [AI 편집] 버튼: 고른 칸 사진을 바로 가져와 AI 편집까지 시작한다. 결과는 slotKey 칸으로 돌아간다. */
   /** 칸에서 '기준' 버튼으로 기준 사진을 골랐는지(편집 요청 전에도 '같은 상품' 스위치를 보여 준다). */
   slotAnchorSelected?: boolean;
@@ -1374,9 +1374,9 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       if (newlyEdited.length) {
         const stamp = Date.now().toString(36).slice(-4);
         const base = modelName.trim() || "NOID-B";
-        const items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string }> = [];
+        const items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean }> = [];
         for (let index = 0; index < newlyEdited.length; index += 1) {
-          items.push({ fileName: `${base}-ai-${stamp}-${String(index + 1).padStart(2, "0")}.jpg`, dataUrl: await extendToSquareCanvas(newlyEdited[index].dataUrl, await listSquareSize(newlyEdited[index].dataUrl)), source: newlyEdited[index].dataUrl, kind: newlyEdited[index].kind, slotKey: slotKeyBySection.current[newlyEdited[index].id] });
+          items.push({ fileName: `${base}-ai-${stamp}-${String(index + 1).padStart(2, "0")}.jpg`, dataUrl: await extendToSquareCanvas(newlyEdited[index].dataUrl, await listSquareSize(newlyEdited[index].dataUrl)), source: newlyEdited[index].dataUrl, kind: newlyEdited[index].kind, slotKey: slotKeyBySection.current[newlyEdited[index].id], ai: true });
           alreadyAdded.current.add(newlyEdited[index].dataUrl);
         }
         onAddToList(items);
@@ -1480,7 +1480,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     const edited = new Map(draft.editedSections.map(item => [item.id, item]));
     const items = draft.originalSections.map((section, index) => {
       const shown = edited.get(section.id) || section;
-      return { fileName: `${draft.modelName || "작업"}-${index + 1}.jpg`, dataUrl: shown.dataUrl, source: shown.dataUrl, kind: section.kind };
+      const isAi = shown !== section;
+      return { fileName: `${draft.modelName || "작업"}-${index + 1}${isAi ? "-AI" : ""}.jpg`, dataUrl: shown.dataUrl, source: shown.dataUrl, kind: section.kind, ai: isAi };
     });
     if (items.length) onAddToList(items);
   }
