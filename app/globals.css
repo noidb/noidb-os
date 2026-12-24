@@ -1187,3 +1187,9 @@ html,body{overflow-x:clip}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] article[class*="slotSettings"]>div{margin:0!important}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotControls"]{row-gap:6px!important}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"]{padding:6px 0 0!important;margin:0!important}
+/* 2026-12-24 사진 목록 가로 스크롤바를 굵고 잡기 쉽게(막대 15px, 둥글게, 진한 회색). */
+.uploadPoolSticky .uploadPool{scrollbar-width:auto!important}
+.uploadPoolSticky .uploadPool::-webkit-scrollbar{height:15px}
+.uploadPoolSticky .uploadPool::-webkit-scrollbar-track{background:#ece8e2;border-radius:8px}
+.uploadPoolSticky .uploadPool::-webkit-scrollbar-thumb{background:#8a847d;border-radius:8px;border:2px solid #ece8e2}
+.uploadPoolSticky .uploadPool::-webkit-scrollbar-thumb:hover{background:#5f5a54}
