@@ -1,5 +1,6 @@
 "use client";
 
+import { copyImageToClipboard, isCopyKey } from "@/lib/copy-image";
 import { ChangeEvent, ClipboardEvent, DragEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { extendToSquareCanvas } from "@/lib/thumbnail/fit";
@@ -654,6 +655,8 @@ function PhotoLightbox({ items, start, onClose }: { items: LightboxItem[]; start
   const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
   const drag = useRef<{ x: number; y: number } | null>(null);
   const item = items[index];
+  const srcRef = useRef("");
+  srcRef.current = src;
   useEffect(() => {
     let alive = true;
     setSrc(""); setView({ zoom: 1, x: 0, y: 0 });
@@ -663,6 +666,7 @@ function PhotoLightbox({ items, start, onClose }: { items: LightboxItem[]; start
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
+      else if (isCopyKey(event)) { event.preventDefault(); void copyImageToClipboard(srcRef.current); }
       else if (event.key === "ArrowLeft") setIndex(current => Math.max(0, current - 1));
       else if (event.key === "ArrowRight") setIndex(current => Math.min(items.length - 1, current + 1));
     };

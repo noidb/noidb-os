@@ -1,5 +1,6 @@
 "use client";
 
+import { copyImageToClipboard, isCopyKey } from "@/lib/copy-image";
 import { enhanceClarity } from "@/lib/enhance-clarity";
 import DomeggookBulkPanel from "./DomeggookBulkPanel";
 import { createPortal } from "react-dom";
@@ -5973,6 +5974,8 @@ function SlotCompareModal({ before, after, title, beforeLabel, afterLabel, onClo
   closeRef.current = onClose;
   const downInsideRef = useRef(false);
   const movedRef = useRef(false);
+  const afterRef = useRef(after);
+  afterRef.current = after;
 
   const apply = (nextZoom: number, nextPan: { x: number; y: number }) => {
     const z = Math.max(1, Math.min(8, nextZoom));
@@ -5985,7 +5988,10 @@ function SlotCompareModal({ before, after, title, beforeLabel, afterLabel, onClo
   };
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") closeRef.current(); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeRef.current();
+      else if (isCopyKey(event)) { event.preventDefault(); void copyImageToClipboard(afterRef.current); }
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
