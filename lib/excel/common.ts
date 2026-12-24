@@ -190,6 +190,7 @@ export function templateFileForCategory(category: string) {
   if (category === "반지") return "반지.xlsx";
   if (category === "발찌") return "발찌.xlsx";
   if (category === "팔찌") return "팔찌.xlsx";
+  if (category === "세트") return "세트.xlsx";
   return null;
 }
 
@@ -230,6 +231,9 @@ export function categoryPath(category: string, gender: string) {
       여성: "패션의류잡화>여성패션>여성쥬얼리>팔찌/발찌>여성패션발찌 (71607)",
       남성: "패션의류잡화>남성패션>남성쥬얼리>팔찌/발찌>남성패션발찌 (71654)",
       남녀공용: "패션의류잡화>유니섹스/남녀공용 패션>공용 쥬얼리>팔찌/발찌>남녀공용패션발찌 (71686)",
+    },
+    세트: {
+      여성: "패션의류잡화>여성패션>여성쥬얼리>쥬얼리세트>여성패션주얼리세트 (71611)",
     },
   };
 
