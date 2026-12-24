@@ -2236,7 +2236,13 @@ export default function Home() {
 
   const resetAll = () => {
     if (!window.confirm("기본값을 제외한 입력값과 업로드 이미지를 모두 초기화할까요?")) return;
-    try { localStorage.removeItem(LAST_OPEN_MODEL_KEY); } catch { /* 무시 */ }
+    try { localStorage.removeItem(LAST_OPEN_MODEL_KEY); localStorage.removeItem(PHOTO_SELECT_RETURN_KEY); localStorage.removeItem(PRODUCT_INFO_STORAGE_KEY); } catch { /* 무시 */ }
+    // 2026-12-24 주소의 ?newPhotoModel·reregisterModel·rocketModel이 남아 있으면 새로고침 때 같은 상품 사진·정보가 다시 채워져 초기화가 안 됐다. 주소에서 뺀다.
+    try {
+      const url = new URL(window.location.href);
+      ["newPhotoModel", "reregisterModel", "reregisterSku", "rocketModel", "openDraft"].forEach(key => url.searchParams.delete(key));
+      window.history.replaceState(null, "", url.pathname + (url.search || "") + url.hash);
+    } catch { /* 무시 */ }
     setProduct({ ...DEFAULT_PRODUCT });
     setTitleBackup("");
     setTagsBackup("");
