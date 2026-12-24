@@ -1172,3 +1172,10 @@ html,body{overflow-x:clip}
 .imageSlotGrid .slotActions .slotDomeBadge{right:auto;left:8px}
 .slotExpandCorner{position:absolute;right:6px;bottom:6px;z-index:4;display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:rgba(255,255,255,.92);color:#3f4943;box-shadow:0 1px 3px rgba(40,35,30,.25);cursor:pointer}
 .slotExpandCorner:hover:not(:disabled){background:#fff}
+/* 2026-12-24 화질 문구는 왼쪽, 회전·밝기 두 버튼은 같은 줄 오른쪽 끝에 한 줄로. 좁으면 문구 글자·여백을 줄임. */
+@media(min-width:761px){
+.imageSlotGrid .slotToolsRow{flex-wrap:nowrap;gap:6px;margin-top:6px}
+.imageSlotGrid .slotToolsRow .slotQuality{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 6px;font-size:10.5px}
+.imageSlotGrid .slotToolsRow .slotCropTools{flex:none;margin-left:auto;width:auto}
+.imageSlotGrid .slotToolsRow .slotCropTools button{flex:none;width:26px;height:26px}
+}
