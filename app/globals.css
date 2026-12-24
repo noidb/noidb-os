@@ -1203,3 +1203,44 @@ html,body{overflow-x:clip}
 .slotCropTune label:not(.slotZoomLimit){display:grid;grid-template-columns:78px minmax(0,1fr);align-items:center;gap:8px}
 .slotCropTune label:not(.slotZoomLimit) input[type=range]{flex:1 1 auto;min-width:0;width:auto}
 .slotCropTune label:not(.slotZoomLimit){white-space:nowrap}
+/* 2026-12-24 설정 패널 새 디자인(시안 A 위쪽 + 시안 B 아래 버튼 줄): 분위기·컬러·의상은 알약 선택 막대, 체크 3개는 스위치, 입력칸은 테두리 없는 옅은 바탕, 아래 버튼 줄은 카드 아래쪽 옅은 바탕 막대. PC만. 모든 줄 간격 6px 유지. */
+@media(min-width:761px){
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] article[class*="slotSettings"]{background:#fffdf9!important;border:1px solid #e2dbd2!important;border-bottom:0!important;border-radius:14px 14px 0 0!important;box-shadow:none!important;padding:8px 18px 4px!important}
+/* 1 분위기 */
+.uploadPoolSticky #ai-editor-host div[class*="styleChoices"]{display:grid!important;grid-template-columns:96px minmax(0,1fr)!important;column-gap:12px!important;align-items:center!important}
+.uploadPoolSticky #ai-editor-host div[class*="styleChoices"]::before{content:"분위기"!important;font-size:13px!important;font-weight:800!important;color:#4d6358!important}
+.uploadPoolSticky #ai-editor-host div[class*="styleSeg"]{display:flex;gap:2px;background:#f1ede7;border-radius:10px;padding:3px}
+.uploadPoolSticky #ai-editor-host div[class*="styleSeg"] label{flex:1 1 0;position:relative;display:flex!important;align-items:center;justify-content:center;min-width:0;min-height:30px!important;padding:3px 6px!important;border:0!important;border-radius:8px!important;background:transparent!important;box-shadow:none!important;cursor:pointer}
+.uploadPoolSticky #ai-editor-host div[class*="styleSeg"] label input{position:absolute;opacity:0;pointer-events:none}
+.uploadPoolSticky #ai-editor-host div[class*="styleSeg"] label strong{font-size:13px!important;font-weight:600;color:#6f6962;white-space:nowrap}
+.uploadPoolSticky #ai-editor-host div[class*="styleSeg"] label[class*="selectedStyle"]{background:#fff!important;box-shadow:0 1px 4px rgba(60,50,40,.15)!important}
+.uploadPoolSticky #ai-editor-host div[class*="styleSeg"] label[class*="selectedStyle"] strong{color:#2f3934;font-weight:800}
+/* 2 제품 컬러 */
+.uploadPoolSticky #ai-editor-host div[class*="slotColors"]{grid-template-columns:96px minmax(0,1fr)!important;column-gap:12px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotColors"]>strong::before{content:"제품 컬러"!important;font-size:13px!important;font-weight:800;color:#4d6358}
+.uploadPoolSticky #ai-editor-host div[class*="slotColors"]>div,.uploadPoolSticky #ai-editor-host div[class*="slotControls"]>div[class*="outfitChoices"]{display:flex!important;gap:2px!important;background:#f1ede7;border-radius:10px;padding:3px}
+.uploadPoolSticky #ai-editor-host div[class*="slotColors"] button,.uploadPoolSticky #ai-editor-host div[class*="slotControls"]>div[class*="outfitChoices"]>button{flex:1 1 0!important;flex-direction:row!important;justify-content:center!important;align-items:center!important;gap:5px!important;min-width:0;min-height:30px!important;padding:3px 4px!important;border:0!important;border-radius:8px!important;background:transparent!important;box-shadow:none!important;font-size:13px!important;font-weight:600!important;color:#6f6962!important;white-space:nowrap}
+.uploadPoolSticky #ai-editor-host div[class*="slotColors"] button i,.uploadPoolSticky #ai-editor-host div[class*="slotControls"]>div[class*="outfitChoices"]>button i{width:13px!important;height:13px!important;flex:none}
+.uploadPoolSticky #ai-editor-host div[class*="slotColors"] button[class*="colorSelected"],.uploadPoolSticky #ai-editor-host div[class*="slotControls"]>div[class*="outfitChoices"]>button[class*="colorSelected"]{background:#fff!important;box-shadow:0 1px 4px rgba(60,50,40,.15)!important;color:#2f3934!important;font-weight:800!important}
+/* 3 의상 */
+.uploadPoolSticky #ai-editor-host div[class*="slotControls"]{grid-template-columns:96px 230px minmax(0,1fr)!important;column-gap:12px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotControls"]>strong::before{content:""!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotControls"]>strong{font-size:13px!important;font-weight:800;color:#4d6358}
+.uploadPoolSticky #ai-editor-host div[class*="slotInputs"]{gap:10px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotInputs"] input{background:#f1ede7!important;border:0!important;border-radius:10px!important;min-height:36px!important;padding:6px 12px!important;font-size:12px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotInputs"] input:focus{outline:0;background:#fff!important;box-shadow:0 0 0 2px rgba(96,118,106,.35)}
+/* 체크 3개 → 스위치 */
+.uploadPoolSticky #ai-editor-host div[class*="slotToggles"]{display:flex!important;gap:22px!important;grid-column:2/-1!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotToggles"] label{flex:none;display:flex!important;align-items:center;gap:8px;min-height:24px!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;font-size:12px!important;font-weight:600;color:#5a544d;white-space:nowrap!important;cursor:pointer}
+.uploadPoolSticky #ai-editor-host div[class*="slotToggles"] input[type=checkbox]{appearance:none;-webkit-appearance:none;width:30px!important;height:17px!important;border-radius:9px;background:#d8d2c9;position:relative;margin:0;cursor:pointer;transition:background .15s;flex:none}
+.uploadPoolSticky #ai-editor-host div[class*="slotToggles"] input[type=checkbox]::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:left .15s}
+.uploadPoolSticky #ai-editor-host div[class*="slotToggles"] input[type=checkbox]:checked{background:#60766a}
+.uploadPoolSticky #ai-editor-host div[class*="slotToggles"] input[type=checkbox]:checked::after{left:15px}
+.uploadPoolSticky #ai-editor-host div[class*="slotToggles"] input[type=checkbox]:disabled{opacity:.5;cursor:not-allowed}
+/* 아래 버튼 줄(시안 B): 카드 아래쪽 옅은 바탕 막대, 왼쪽 3개 추가 버튼·오른쪽 AI 편집·도매꾹썸네일 */
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"]{display:flex!important;gap:8px!important;align-items:center;padding:8px 18px!important;background:#faf6f0;border:1px solid #e2dbd2;border-top-color:#ece6dd;border-radius:0 0 14px 14px;margin:0!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"] button{flex:0 0 auto!important;min-height:34px!important;padding:0 16px!important;border:0!important;border-radius:9px!important;background:#e9ddcf!important;color:#40372f!important;font-size:13px!important;font-weight:700!important;white-space:nowrap}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"] button.slotRunAiButton{margin-left:auto;background:#60766a!important;color:#fff!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"] button.slotDomeThumbButton{background:#fff!important;border:1px solid #d8cec2!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"] button:disabled{opacity:.45;cursor:not-allowed}
+}

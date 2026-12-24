@@ -1748,7 +1748,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       </article>}
       {!sourceOnly && <article className={slotMode ? styles.slotSettings : undefined}>
         <div className={styles.stepHead}><span>2</span><h3>{slotMode ? "AI 편집" : "분위기·컬러·의상 선택"}</h3></div>
-        <div className={styles.styleChoices}>{STYLE_OPTIONS.map(option => <label key={option.value} title={option.description} className={style === option.value ? styles.selectedStyle : ""}><input type="radio" name="quick-style" value={option.value} checked={style === option.value} onChange={() => { setStyle(option.value); invalidateResult(); }} /><strong>{option.title}</strong></label>)}</div>
+        <div className={styles.styleChoices}>{(() => { const labels = STYLE_OPTIONS.map(option => <label key={option.value} title={option.description} className={style === option.value ? styles.selectedStyle : ""}><input type="radio" name="quick-style" value={option.value} checked={style === option.value} onChange={() => { setStyle(option.value); invalidateResult(); }} /><strong>{option.title}</strong></label>); return slotMode ? <div className={styles.styleSeg}>{labels}</div> : labels; })()}</div>
         <div className={`${styles.colorPick} ${slotMode ? styles.slotColors : ""}`}>
           <strong>제품 컬러</strong>
           <div role="radiogroup" aria-label="제품 컬러">
@@ -1771,23 +1771,23 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
             </button>)}
           </div>
           <div className={slotMode ? styles.slotInputs : undefined}>
-            <input type="text" value={outfitNote} maxLength={200} disabled={busy} placeholder="옷 추가 요청 (예: 흰색 롱코트에 베이지 터틀넥) · 200자까지" aria-label="의상 추가 요청"
+            <input type="text" value={outfitNote} maxLength={200} disabled={busy} placeholder="옷 추가 요청 (예: 흰색 롱코트)" title="옷 추가 요청 (예: 흰색 롱코트에 베이지 터틀넥) · 200자까지" aria-label="의상 추가 요청"
               onChange={event => { setOutfitNote(event.target.value); invalidateResult(); }}
               style={{ marginTop: 0, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
             {/* 2026-12-16 모델(얼굴·머리·포즈) 요청 칸. 착용컷에만 쓰이고, 기준을 누른 사진은 포즈 요청만 따른다. */}
-            <input type="text" value={modelNote} maxLength={200} disabled={busy} placeholder="모델 요청 (예: 20대 초반 한국 여성, 단발머리 · 정면, 손 내리고) · 200자까지" aria-label="모델 요청"
+            <input type="text" value={modelNote} maxLength={200} disabled={busy} placeholder="모델 요청 (예: 20대 초반, 단발머리)" title="모델 요청 (예: 20대 초반 한국 여성, 단발머리 · 정면, 손 내리고) · 200자까지" aria-label="모델 요청"
               onChange={event => { setModelNote(event.target.value); invalidateResult(); }}
               style={{ marginTop: 6, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
           </div>
           <div className={slotMode ? styles.slotToggles : undefined}>
             <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 고개 각도·시선·손 위치를 사진마다 조금씩 다르게 합니다. 기준을 누른 사진이나 모델 요청에 포즈를 적은 사진에는 적용되지 않습니다.">
-              <input type="checkbox" checked={poseVary} disabled={busy} onChange={event => { setPoseVary(event.target.checked); invalidateResult(); }} />포즈 약간 바꾸기 (고개·시선·손, 상품은 그대로)
+              <input type="checkbox" checked={poseVary} disabled={busy} onChange={event => { setPoseVary(event.target.checked); invalidateResult(); }} />포즈 약간 바꾸기
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 2880px 고화질로 만듭니다(1장 약 250원). 완성된 사진 카드의 '부분 잘라쓰기'로 클로즈업을 여러 장 잘라 쓸 수 있습니다. 끄면 원래 크기로 돌아갑니다.">
-              <input type="checkbox" checked={hiRes} disabled={busy} onChange={event => setHiRes(event.target.checked)} />고화질 모드 (사진 2880px, 1장 약 250원 · 완성 후 '부분 잘라쓰기')
+              <input type="checkbox" checked={hiRes} disabled={busy} onChange={event => setHiRes(event.target.checked)} />고화질 모드 · 2880px
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 1536px 대신 1024px로 만듭니다. 1장 비용이 약 30% 줄고 사진이 조금 작아집니다. 이 컴퓨터에서 계속 기억합니다.">
-              <input type="checkbox" checked={saveMode} disabled={busy} onChange={event => { const on = event.target.checked; setSaveMode(on); try { localStorage.setItem("noidb-ai-edit-save-mode", on ? "1" : "0"); } catch { /* 저장소 사용 불가 */ } }} />절약 모드 (사진 1024px, 1장 비용 약 30% 절약)
+              <input type="checkbox" checked={saveMode} disabled={busy} onChange={event => { const on = event.target.checked; setSaveMode(on); try { localStorage.setItem("noidb-ai-edit-save-mode", on ? "1" : "0"); } catch { /* 저장소 사용 불가 */ } }} />절약 모드 · 1024px
             </label>
           </div>
           {(productAnchorId || unsortedAnchorId) && (
