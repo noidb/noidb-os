@@ -800,6 +800,11 @@ export default function Home() {
   /** 2026-12-24 칸의 '기준' 버튼으로 정한 사진 칸: AI 편집할 때 편집하지 않고 배경·톤(착용컷이면 얼굴·옷) 기준으로만 함께 보낸다. */
   const [aiAnchorKey, setAiAnchorKey] = useState<string | null>(null);
   useEffect(() => { setAiEditorHost(document.getElementById("ai-editor-host")); }, []);
+  useEffect(() => {
+    const onNotice = (event: Event) => { const text = (event as CustomEvent<string>).detail; if (text) setPhotoMessage(text); };
+    window.addEventListener("noidb-slot-notice", onNotice);
+    return () => window.removeEventListener("noidb-slot-notice", onNotice);
+  }, []);
   const [quoteQueueHost, setQuoteQueueHost] = useState<HTMLElement | null>(null);
   useEffect(() => { setQuoteQueueHost(document.getElementById("quote-queue-host")); }, []);
   const [dragDetailIndex, setDragDetailIndex] = useState<number | null>(null);
@@ -2569,7 +2574,7 @@ export default function Home() {
 
   const assignPoolItem = (index: number, key: string) => {
     const slot = uploadPool[index];
-    if (!slot) return;
+    if (!slot) { setPhotoMessage("끌어온 사진을 위 사진 목록에서 찾지 못했습니다. 목록이 바뀌었을 수 있으니 한 번 더 끌어 주세요."); return; }
     poolOriginRef.current.set(slot.dataUrl, { index, nextUrl: uploadPool[index + 1]?.dataUrl });
     const previous = getSlotValue(key);
     // 목록에 따로 원본(source)이 있던 사진은 목록 모양(dataUrl)을 기억해 둔다.
@@ -2711,7 +2716,11 @@ export default function Home() {
       setOptionThumb(option, null);
       return;
     }
-    const covered = await coverSquareSlot(slot);
+    let covered: SlotImage;
+    try { covered = await coverSquareSlot(slot); } catch (error) {
+      setPhotoMessage(`사진을 칸에 넣지 못했습니다: ${error instanceof Error ? error.message : "이미지를 읽지 못했습니다."} 다른 사진으로 다시 끌어 주세요.`);
+      return;
+    }
     if (variantUploadRevision.current[option] === revision) setOptionThumb(option, covered);
   };
 
@@ -4915,7 +4924,8 @@ export default function Home() {
           <div className="uploadPool">
             {uploadPool.map((item, index) => (
               <div className="uploadPoolItem" key={`${item.fileName}-${index}`} draggable
-                onDragStart={e => e.dataTransfer.setData("application/x-laura-pool-index", String(index))}>
+                onDragStart={e => { e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("application/x-laura-pool-index", String(index)); }}
+                onDragEnd={e => { if (e.dataTransfer.dropEffect === "none") setPhotoMessage("사진이 칸에 놓이지 않았습니다. 사진 칸(큰 사진 그림 위)에서 마우스를 놓아 주세요."); }}>
                 <button type="button" className="poolRemoveButton" aria-label={`${item.fileName} 목록에서 삭제`} title="이 사진만 목록에서 삭제" onClick={event => { event.stopPropagation(); setUploadPool(prev => prev.filter((_, itemIndex) => itemIndex !== index)); }}>×</button>
                 <PoolThumb src={item.dataUrl} alt={item.fileName} onOpen={() => { setLightboxList(uploadPool.map(pool => pool.dataUrl)); setLightboxInfo(""); setLightbox(item.dataUrl); }} />
                 <span>{item.fileName}</span>
@@ -6451,7 +6461,12 @@ function ImageSlot({
             onSlotSwap(sourceKey, slotKey);
             return;
           }
-          void applyFile(e.dataTransfer.files?.[0]);
+          const droppedFile = e.dataTransfer.files?.[0];
+          if (!droppedFile) {
+            window.dispatchEvent(new CustomEvent("noidb-slot-notice", { detail: "놓은 사진 정보를 읽지 못했습니다(칸에 닿기 전에 끌기가 끊겼을 수 있습니다). 위 목록의 사진 그림 부분을 누른 채 칸까지 끌어서 놓아 주세요." }));
+            return;
+          }
+          void applyFile(droppedFile);
         }}
       >
         {value ? (
