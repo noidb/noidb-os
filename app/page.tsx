@@ -4783,12 +4783,12 @@ export default function Home() {
       <section className="card full basicInfoCard" id="basic-info-section">
         <h2>2. 기본정보 확인</h2>
         <div className="formGrid">
-          <Field label={<>거래처<ManageLink onClick={() => setManageList("suppliers")} /></>}>
+          <Field className="shortField" label={<>거래처<ManageLink onClick={() => setManageList("suppliers")} /></>}>
             <OptionSelect label="거래처" value={product.supplier} items={availableSuppliers}
               onChange={value => update("supplier", value)}
               onAdd={async value => { await productOptions.send({ action: "addItem", list: "suppliers", value }); }} />
           </Field>
-          <Field label={<>카테고리<ManageLink onClick={() => setCategoryManagerFor(product.category)} /></>}>
+          <Field className="shortField" label={<>카테고리<ManageLink onClick={() => setCategoryManagerFor(product.category)} /></>}>
             {/* 새 카테고리는 모델명 글자·쿠팡 양식이 필요해서 카테고리 설정 창에서 추가한다 */}
             <select value={product.category} onChange={e => {
               if (e.target.value === "__add_category__") { setCategoryManagerFor(""); return; }
@@ -4798,20 +4798,20 @@ export default function Home() {
               <option value="__add_category__">+ 새 카테고리 추가</option>
             </select>
           </Field>
-          <Field label={<>성별<ManageLink onClick={() => setManageList("genders")} /></>}>
+          <Field className="shortField" label={<>성별<ManageLink onClick={() => setManageList("genders")} /></>}>
             <OptionSelect label="성별" value={product.gender} items={productOptions.config.genders}
               onChange={value => update("gender", value)}
               onAdd={async value => { await productOptions.send({ action: "addItem", list: "genders", value }); }} />
           </Field>
-          <Field label={<>소재<ManageLink onClick={() => setManageList("materials")} /></>}>
+          <Field className="shortField" label={<>소재<ManageLink onClick={() => setManageList("materials")} /></>}>
             <OptionSelect label="소재" value={product.material} items={productOptions.config.materials}
               onChange={value => update("material", value)}
               onAdd={async value => { await productOptions.send({ action: "addItem", list: "materials", value }); }} />
           </Field>
-          <Field label="색상옵션">
+          <Field className="shortField" label="색상옵션">
             <input value={product.colors} onChange={e => update("colors", e.target.value)} />
           </Field>
-          <Field label={<>사이즈{sizeRequired && <span className="requiredMark">(필수입력)</span>}</>}>
+          <Field className="shortField" label={<>사이즈{sizeRequired && <span className="requiredMark">(필수입력)</span>}</>}>
             <input value={product.sizes} onChange={e => updateSizes(keepCaretLowercaseUnits(e.target))} />
             {sizeRequired && !product.sizes.trim() && (
               <small style={{ color: "#d92d20", fontWeight: 700 }}>
@@ -4819,19 +4819,19 @@ export default function Home() {
               </small>
             )}
           </Field>
-          <Field label={<>치수<span className="requiredMark">(필수입력)</span></>}>
+          <Field className="shortField" label={<>치수<span className="requiredMark">(필수입력)</span></>}>
             <input value={product.dimension} onChange={e => { const typed = keepCaretLowercaseUnits(e.target); update("dimension", typed.startsWith("\"") || typed.startsWith("“") ? stripWrappingQuotes(typed) : typed); }}
               placeholder="예: 폭 8mm, 길이 42cm" />
             <button type="button" className="registrationActionButton dimensionAutoButton" disabled={dimensionOcrBusy || (!detailPreview && !preparedDetail)}
               onClick={() => void fillDimensionFromExistingDetail()}
               onPointerEnter={prewarmDimensionOcr} onFocus={prewarmDimensionOcr}
               title="기존 상세페이지의 ‘사이즈’ 항목을 읽어 치수 칸에 넣습니다.">
-              {dimensionOcrBusy ? "치수 읽는 중..." : "기존 상세페이지에서 치수 자동입력"}
+              {dimensionOcrBusy ? "치수 읽는 중..." : "치수 자동입력"}
             </button>
             {!detailPreview && !preparedDetail && !dimensionOcrMessage && <small>기존 상세페이지를 불러오면(사진선택에서 고르거나 5번 칸에 넣으면) 누를 수 있습니다.</small>}
             {dimensionOcrMessage && <small className="modelAvailable">{dimensionOcrMessage}</small>}
           </Field>
-          <Field label="모델번호 숫자">
+          <Field className="shortField" label="모델번호 숫자">
             <input value={product.modelNo} readOnly={modelLocked} onChange={e => update("modelNo", e.target.value)} />
             {modelLocked && (
               <button type="button" className="registrationActionButton registrationNewProductButton"
@@ -4845,18 +4845,18 @@ export default function Home() {
               </button>
             )}
           </Field>
-          <Field label="모델명">
+          <Field className="shortField" label="모델명">
             <input value={model} readOnly={modelLocked} onChange={e => updateModel(e.target.value)} />
             {modelCheckMessage && <small className={modelDuplicate && !modelReregisterable ? "duplicateModel" : "modelAvailable"}>{modelCheckMessage}</small>}
           </Field>
-          <Field label="창고번호">
+          <Field className="shortField" label="창고번호">
             <input value={product.warehouse || ""} onChange={e => update("warehouse", e.target.value)}
               placeholder="예: 711(592) · 미정이면 비워두세요" />
           </Field>
           <Field label="핵심키워드">
             <input value={product.keyword} onChange={e => update("keyword", e.target.value)} />
           </Field>
-          <Field label="쿠팡 상품명">
+          <Field className="fullRowField" label="쿠팡 상품명">
             <input value={product.coupangTitle || generatedTitle} onChange={e => update("coupangTitle", e.target.value)} />
             <button className="existingDetailUseButton compactFieldButton" type="button" disabled={!product.coupangTitle && !titleBackup}
               onClick={() => {

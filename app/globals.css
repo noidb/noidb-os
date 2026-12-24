@@ -1292,3 +1292,13 @@ html,body{overflow-x:clip}
 .basicInfoCard .formGrid .priceRow{gap:6px 10px}
 .basicInfoCard .statusLineResults .result{display:flex;align-items:center;gap:10px;padding:6px 12px}
 .basicInfoCard .statusLineResults .result span{margin:0}
+
+/* 2026-12-24 짧은 칸은 한 줄에 4개(PC), 나머지는 절반 폭. 좁은 화면은 2개→1개 */
+.basicInfoCard .formGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.basicInfoCard .formGrid>.field{grid-column:span 2}
+.basicInfoCard .formGrid>.field.shortField{grid-column:span 1}
+.basicInfoCard .formGrid>.fullRowField,.basicInfoCard .formGrid>.priceRow{grid-column:1/-1}
+.basicInfoCard{padding-top:14px;padding-bottom:14px}
+.basicInfoCard h2{margin-bottom:8px}
+@media(max-width:1100px){.basicInfoCard .formGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.basicInfoCard .formGrid>.field.shortField{grid-column:span 1}}
+@media(max-width:760px){.basicInfoCard .formGrid{grid-template-columns:1fr}.basicInfoCard .formGrid>.field,.basicInfoCard .formGrid>.field.shortField{grid-column:1/-1}}
