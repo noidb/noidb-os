@@ -6484,7 +6484,7 @@ function ImageSlot({
         {value && onCopy && <button type="button" onClick={onCopy} title="같은 사진을 다음 빈 칸에 복사합니다. 복사본은 확대·위치를 따로 조절할 수 있습니다. (칸 위에서 Ctrl+C → 다른 칸 위에서 Ctrl+V도 됩니다)">복사</button>}
         {value && onKeep && <button type="button" className="softBeigeButton" onClick={() => onKeep(value)} title="이 사진을 보관합니다. 전체 파일 저장 때 모델명 폴더의 AI편집본에 저장됩니다.">보관</button>}
         {value && <button type="button" className="removeButton" onClick={() => { pendingFileRevision.current += 1; onReturnToPool?.(value); onChange(null); }} title="칸에서 빼서 위쪽 이미지 목록으로 되돌립니다.">삭제</button>}
-        {onRemoveSlot && <button type="button" className="removeButton" onClick={onRemoveSlot}>{removeLabel || "칸 삭제"}</button>}
+        {onRemoveSlot && <button type="button" className="removeButton slotRemoveCorner" title="이 추가 칸 자체를 삭제합니다." onClick={onRemoveSlot}>{removeLabel || "칸 삭제"}</button>}
       </div>
     </div>
   );
