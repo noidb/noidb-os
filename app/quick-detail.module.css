@@ -220,3 +220,4 @@
 .slotEditorPanel .quickSteps .slotSettings .slotInputs input:focus{outline:0;border-color:#60766a!important;box-shadow:0 0 0 2px rgba(96,118,106,.18)}
 .slotEditorPanel .quickSteps .slotSettings .slotToggles label{border-radius:10px;box-shadow:0 1px 2px rgba(60,50,40,.04)}
 }
+.styleSeg{display:flex}
