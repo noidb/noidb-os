@@ -796,7 +796,7 @@ export default function Home() {
   // 2026-11-17 칸마다 [AI 편집] / 체크한 칸 한꺼번에 AI 편집. 결과는 같은 칸으로 돌아온다.
   const [aiCheckedSlots, setAiCheckedSlots] = useState<string[]>([]);
   const [aiWorkingSlots, setAiWorkingSlots] = useState<string[]>([]);
-  const [aiRequest, setAiRequest] = useState<{ token: number; append?: boolean; images: Array<{ dataUrl: string; name: string; slotKey: string }> } | null>(null);
+  const [aiRequest, setAiRequest] = useState<{ token: number; append?: boolean; shapeRef?: string; images: Array<{ dataUrl: string; name: string; slotKey: string; anchor?: boolean }> } | null>(null);
   const [aiSectionCount, setAiSectionCount] = useState(0);
   const [aiEditorHost, setAiEditorHost] = useState<HTMLElement | null>(null);
   /** 2026-12-24 칸의 '기준' 버튼으로 정한 사진 칸: AI 편집할 때 편집하지 않고 배경·톤(착용컷이면 얼굴·옷) 기준으로만 함께 보낸다. */
@@ -2657,9 +2657,18 @@ export default function Home() {
         images.push({ dataUrl: anchorUrl, name: anchorSlot.fileName, slotKey: aiAnchorKey, anchor: true });
       }
     }
+    // 2026-12-24 착용컷 편집용 '상품 모양 참고': 편집 대상이 아닌 제품 칸(썸네일·옵션·디테일·전체옵션) 중 사진이 있는 첫 칸을 자동으로 고른다.
+    let shapeRef = "";
+    const shapeCandidates = [...slotVariants.map(variant => `opt:${variant.key}`), "detail", "all"].filter(key => !keys.includes(key) && key !== aiAnchorKey);
+    for (const key of shapeCandidates) {
+      const slot = getSlotValue(key);
+      if (!slot?.dataUrl) continue;
+      shapeRef = slot.dataUrl;
+      break;
+    }
     setAiPanel(true);
     setAiWorkingSlots(images.filter(image => !image.anchor).map(image => image.slotKey));
-    setAiRequest(prev => ({ token: (prev?.token || 0) + 1, append, images }));
+    setAiRequest(prev => ({ token: (prev?.token || 0) + 1, append, images, ...(shapeRef ? { shapeRef } : {}) }));
     setAiCheckedSlots([]);
     // 사진 칸 위의 고정 설정 영역은 그대로 두고, 선택한 칸만 바로 편집한다.
     // 카드의 AI 편집은 위 고정 1·2번 설정으로 바로 실행된다.

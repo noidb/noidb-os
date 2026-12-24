@@ -91,7 +91,7 @@ type Props = {
   slotAnchorSelected?: boolean;
   /** AI 편집이 시작·끝날 때 알려 준다(칸의 '편집 중' 표시를 끄기 위해). */
   onEditingChange?: (editing: boolean) => void;
-  request?: { token: number; append?: boolean; images: Array<{ dataUrl: string; name: string; slotKey?: string; anchor?: boolean }> } | null;
+  request?: { token: number; append?: boolean; shapeRef?: string; images: Array<{ dataUrl: string; name: string; slotKey?: string; anchor?: boolean }> } | null;
   /** 2026-12-22 아래 '사진별 확인'에 사진이 몇 장 있는지(위 칸의 버튼이 '추가'로 바뀌는 데 쓴다). */
   onSectionCount?: (count: number) => void;
   /** 2026-11-17 "사진별 확인"을 그릴 자리(요소 id). 칸 아래에 두려고 쓴다. 없으면 이 자리에 그대로 그린다. */
@@ -708,6 +708,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   // 2026-12-24 제품컷 AI 결과를 칸에 넣을 때 대비·선명도를 자동 보정(AI 비용 0원, 칸의 ✦ 버튼으로 되돌림).
   const [autoEnhance, setAutoEnhance] = useState(true);
   const autoEnhanceRef = useRef(true);
+  const shapeRefRef = useRef("");
   const [sparkle, setSparkle] = useState(true);
   const sparkleRef = useRef(true);
   useEffect(() => { try { const on = localStorage.getItem("noidb-ai-sparkle") !== "0"; setSparkle(on); sparkleRef.current = on; } catch { /* 저장소 사용 불가 */ } }, []);
@@ -975,6 +976,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   useEffect(() => { onSectionCount?.(originalSections.length); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [originalSections.length]);
   useEffect(() => {
+    shapeRefRef.current = request?.shapeRef || "";
     if (!request?.images.length) return;
     if (request.append && originalSections.length) {
       const have = new Set(Object.values(slotKeyBySection.current));
@@ -1257,6 +1259,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       const faceDataUrl = await getModelFace(modelNote.trim(), signal);
       if (faceDataUrl) references.push({ dataUrl: faceDataUrl, role: "model-face" });
     }
+    // 2026-12-24 착용컷에는 칸에 있는 깨끗한 제품 사진 1장을 '상품 모양 참고'로 자동으로 함께 보낸다(어두운 옷에 묻힌 검정 테두리 등 부위를 알려 줌).
+    if (isWear && shapeRefRef.current) references.push({ dataUrl: await shrinkForUpload(shapeRefRef.current, 896, 0.8), role: "shape-reference" });
     // 제품컷 기준: 두 번째 참고 사진으로 보낸다(배경·소품·조명·톤만 따르고 상품은 첫 번째 사진 그대로).
     if (!isWear && styleAnchor) references.push({ dataUrl: await shrinkForUpload(styleAnchor.dataUrl), role: "style-reference" });
     const colorRefSection = color === "reference" ? originalSections.find(item => item.id === colorRefId) : undefined;
