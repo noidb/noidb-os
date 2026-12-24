@@ -4824,7 +4824,7 @@ export default function Home() {
               title="기존 상세페이지의 ‘사이즈’ 항목을 읽어 치수 칸에 넣습니다.">
               {dimensionOcrBusy ? "치수 읽는 중..." : "치수 자동입력"}
             </button>
-            {!detailPreview && !preparedDetail && !dimensionOcrMessage && <small>기존 상세페이지를 불러오면(사진선택에서 고르거나 5번 칸에 넣으면) 누를 수 있습니다.</small>}
+            {!detailPreview && !preparedDetail && !dimensionOcrMessage && <small>상세페이지를 불러오면 누를 수 있어요.</small>}
             {dimensionOcrMessage && <small className="modelAvailable">{dimensionOcrMessage}</small>}
           </Field>
           <Field className="shortField" label="모델번호 숫자">

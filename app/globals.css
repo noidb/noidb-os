@@ -98,7 +98,7 @@
 @media(max-width:900px){.shotGrid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:760px){.shotGrid{grid-template-columns:1fr}.shotOptionRow label{width:100%;min-width:0}}
 
-.dbSetupCard{margin-bottom:16px}
+.dbSetupCard{margin-bottom:0}
 /* 자주 쓰는 카테고리별 묶음 견적서는 7번의 가끔 쓰는 라벨·기타 파일보다 먼저 보이게 한다. */
 .dbSetupCard{display:flex;flex-direction:column}
 .dbSetupCard>h2{order:-2}
@@ -1298,8 +1298,6 @@ html,body{overflow-x:clip}
 .basicInfoCard .formGrid>.field{grid-column:span 2}
 .basicInfoCard .formGrid>.field.shortField{grid-column:span 1}
 .basicInfoCard .formGrid>.fullRowField,.basicInfoCard .formGrid>.priceRow{grid-column:1/-1}
-.basicInfoCard{padding-top:14px;padding-bottom:14px}
-.basicInfoCard h2{margin-bottom:8px}
 @media(max-width:1100px){.basicInfoCard .formGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.basicInfoCard .formGrid>.field.shortField{grid-column:span 1}}
 @media(max-width:760px){.basicInfoCard .formGrid{grid-template-columns:1fr}.basicInfoCard .formGrid>.field,.basicInfoCard .formGrid>.field.shortField{grid-column:1/-1}}
 
@@ -1311,3 +1309,13 @@ html,body{overflow-x:clip}
 .analysisResultPanel .results .result{display:flex;flex-direction:column;justify-content:center}
 .analysisResultPanel .results .result:last-child:nth-child(odd){grid-column:1/-1}
 @media(max-width:760px){.analysisResultPanel .results{grid-auto-rows:auto}}
+
+/* 2026-12-24 AI상품등록 큰 카드 공통: 카드 사이 간격·안쪽 여백·제목 아래 간격을 모두 같게 */
+.shell>section.card{margin:0 0 12px;padding:16px 20px}
+.shell>section.card>h2,.shell>section.card>.sectionTitleRow{margin-top:0}
+.shell>section.card>h2{margin-bottom:10px}
+.shell>section.card>.sectionTitleRow{margin-bottom:10px}
+.shell>section.card>.sectionTitleRow>h2{margin:0}
+/* 2026-12-24 AI 편집 설정 패널: 아래 버튼 줄의 구분선을 없애고 배경을 위 패널(#fffdf9)과 같게 */
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotEditorButtons"]{background:#fffdf9!important;border-top:0!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"]:has(div[class*="slotEditorButtons"]) article[class*="slotSettings"]{border-bottom:0!important;border-radius:14px 14px 0 0!important}
