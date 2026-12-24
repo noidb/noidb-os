@@ -1279,3 +1279,5 @@ html,body{overflow-x:clip}
 .dbSetupCard>.draftStatusRow p{margin:0}
 .dbSetupCard .batchModePanel{margin:6px 0 0}
 .dbSetupCard .finalSaveActions{margin-top:6px}
+.quoteGroupList:empty{display:none}
+.dbSetupCard>.quoteQueuePanel{padding-bottom:12px}

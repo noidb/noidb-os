@@ -5647,7 +5647,6 @@ export default function Home() {
             </div>
           </div>
           {exportArea === "quote" && exportMessage && <p className={exportMessage.startsWith("오류") ? "error" : "detailMessage"}>{exportMessage}</p>}
-          {!quoteGroups.length && <p className="note">대기목록을 불러오거나 새 상품을 저장하면 여기에 표시됩니다.</p>}
           <div className="quoteGroupList">
             {quoteGroups.map(group => (
               <div className="quoteGroupItem" key={group.key}>
