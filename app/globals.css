@@ -1118,3 +1118,22 @@ html,body{overflow-x:clip}
 .uploadPoolSticky #ai-editor-host div[class*="slotControls"]>div[class*="outfitChoices"]>button{min-height:32px!important;padding:2px 4px!important}
 .uploadPoolSticky #ai-editor-host div[class*="slotInputs"] input{min-height:32px!important;padding:3px 10px!important}
 .uploadPoolSticky #ai-editor-host div[class*="slotToggles"] label{min-height:30px!important;padding:2px 8px!important;font-size:11px!important;line-height:1.2!important}
+/* 2026-12-24 고정 영역이 한 화면에 다 보이도록 여백·칸 높이만 한 번 더 조정(디자인·구조는 그대로, 클릭 칸 약 30px 이상 유지). */
+.uploadPoolSticky{padding-top:5px;padding-bottom:5px}
+.uploadPoolSticky .uploadPool{padding:1px 0 2px;margin-bottom:0;gap:8px;scrollbar-width:thin}
+.uploadPoolSticky .uploadPoolItem{padding:3px}
+.uploadPoolSticky .uploadPoolItem img{height:50px}
+.uploadPoolSticky .uploadPoolItem span{margin:0}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"]{margin-top:0!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] article[class*="slotSettings"]{padding:6px 16px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="styleChoices"]{margin:0 0 4px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotColors"]{margin:0 0 4px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotControls"]{row-gap:4px!important}
+.uploadPoolSticky #ai-editor-host div[class*="styleChoices"] label{min-height:30px!important;padding:2px 10px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotColors"] button{min-height:32px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotColors"] button i{width:14px!important;height:14px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotControls"]>div[class*="outfitChoices"]>button{min-height:30px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotInputs"] input{min-height:30px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotToggles"] label{min-height:28px!important;padding:1px 8px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"]{padding-top:4px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"] button{min-height:32px!important;padding-top:3px!important;padding-bottom:3px!important}
