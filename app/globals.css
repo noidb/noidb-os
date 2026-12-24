@@ -1093,3 +1093,7 @@ html,body{overflow-x:clip}
 /* 2026-12-24 고정 영역 흰 배경: 버튼 줄 아래 여백을 위쪽 여백(8px)처럼 좁히고 아래 모서리를 둥글게. 아래 카드와의 간격(약 40px)은 바깥 여백으로 유지. */
 .uploadPoolSticky{padding-bottom:8px;margin-bottom:40px;border-radius:0 0 14px 14px}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"]{margin-bottom:0!important}
+/* 2026-12-24 설정 카드↔버튼 줄 사이(위)와 버튼 줄↔흰 배경 끝(아래) 여백을 둘 다 6px로 맞춤. */
+.uploadPoolSticky{padding-bottom:6px}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"]{padding-bottom:0!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotEditorButtons"]{padding-top:6px!important;padding-bottom:0!important;margin:0!important}
