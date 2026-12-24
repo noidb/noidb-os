@@ -190,6 +190,8 @@ function hexDistance(a: string, b: string) {
 type EditCheck = { watermark: boolean; changed: boolean; pose: boolean; gender?: boolean; tattoo?: boolean; bg?: boolean; color?: boolean };
 
 async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey: string, wear = false, expectedColor = "", target = "product", colorRefUrl = "", backgroundRefUrl = "", outfitAsk = ""): Promise<EditCheck> {
+  // 2026-12-24 배경 기준 사진이 3번째로 먼저 가므로, 색 견본이 다른 사진이면 4번째다(문장의 'image 3'을 맞춘다).
+  if (expectedColor && backgroundRefUrl && colorRefUrl && colorRefUrl !== backgroundRefUrl) expectedColor = expectedColor.replace(/image 3/g, "image 4");
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
