@@ -1108,3 +1108,13 @@ html,body{overflow-x:clip}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="styleChoices"]{margin:0 0 6px!important}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotColors"]{margin:0 0 6px!important}
 .uploadPoolSticky #ai-editor-host div[class*="slotEditorPanel"] div[class*="slotControls"]{margin:0!important;row-gap:6px!important}
+/* 2026-12-24 고정 영역 높이 더 낮춤(클릭 칸은 최소 약 30px 유지). */
+.uploadPoolSticky .uploadPoolItem{padding:4px;flex-basis:96px;width:96px;min-width:96px;max-width:96px}
+.uploadPoolSticky .uploadPoolItem img{height:60px}
+.uploadPoolSticky .uploadPoolItem span{font-size:9px;line-height:1.15;margin:1px 0}
+.uploadPoolSticky #ai-editor-host div[class*="styleChoices"] label{min-height:34px!important;padding:3px 10px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotColors"] button{min-height:36px!important;padding:2px 1px!important;gap:1px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotColors"] button i{width:16px!important;height:16px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotControls"]>div[class*="outfitChoices"]>button{min-height:32px!important;padding:2px 4px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotInputs"] input{min-height:32px!important;padding:3px 10px!important}
+.uploadPoolSticky #ai-editor-host div[class*="slotToggles"] label{min-height:30px!important;padding:2px 8px!important;font-size:11px!important;line-height:1.2!important}
