@@ -88,6 +88,8 @@ type Props = {
   /** 2026-11-17 칸의 [AI 편집] 버튼: 고른 칸 사진을 바로 가져와 AI 편집까지 시작한다. 결과는 slotKey 칸으로 돌아간다. */
   /** 칸에서 '기준' 버튼으로 기준 사진을 골랐는지(편집 요청 전에도 '같은 상품' 스위치를 보여 준다). */
   slotAnchorSelected?: boolean;
+  /** AI 편집이 시작·끝날 때 알려 준다(칸의 '편집 중' 표시를 끄기 위해). */
+  onEditingChange?: (editing: boolean) => void;
   request?: { token: number; append?: boolean; images: Array<{ dataUrl: string; name: string; slotKey?: string; anchor?: boolean }> } | null;
   /** 2026-12-22 아래 '사진별 확인'에 사진이 몇 장 있는지(위 칸의 버튼이 '추가'로 바뀌는 데 쓴다). */
   onSectionCount?: (count: number) => void;
@@ -643,7 +645,7 @@ function ZoomableThumb({ src, alt, view, disabled, onView, onOpen }: { src: stri
   );
 }
 
-export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, slotAnchorSelected = false, request = null, onSectionCount, reviewHostId, slotMode = false, sourceOnly = false, slotButtons, poolImages = [], presentImages }: Props) {
+export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, slotAnchorSelected = false, onEditingChange, request = null, onSectionCount, reviewHostId, slotMode = false, sourceOnly = false, slotButtons, poolImages = [], presentImages }: Props) {
   const [domeSplitBusy, setDomeSplitBusy] = useState(false);
   const [domeSplitMessage, setDomeSplitMessage] = useState("");
   const [pickingPool, setPickingPool] = useState(false);
@@ -672,6 +674,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   useEffect(() => { setReviewHost(!slotMode && reviewHostId ? document.getElementById(reviewHostId) : null); }, [reviewHostId, slotMode]);
   // 2026-11-17 AI 편집 중단하기: 진행 중인 요청을 끊고, 남은 사진은 보내지 않는다. 끝난 사진은 보관된다.
   const [editing, setEditing] = useState(false);
+  useEffect(() => { if (editing) setSlotStatusOn(true); onEditingChange?.(editing); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
   /** 2026-12-22 지금 AI가 편집하고 있는 사진(카드에 '작업 중' 표시). */
   const [workingId, setWorkingId] = useState("");
   const [stopping, setStopping] = useState(false);
@@ -791,6 +795,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const [progress, setProgress] = useState(0);
   /** 2026-12-14 이번에 실제로 만드는 장수(체크한 사진 중 아직 안 끝난 것). 진행 표시가 이미 끝난 사진까지 세지 않게 한다. */
   const [runTotal, setRunTotal] = useState(0);
+  // 2026-12-24 고정 패널 아래 줄에 편집 진행·결과·실패 이유를 한 줄로 보여 준다(패널 높이는 늘지 않는다).
+  const [slotStatusOn, setSlotStatusOn] = useState(false);
   const [scanSummary, setScanSummary] = useState<{ found: number; kept: number; excluded: number } | null>(null);
   const [message, setMessage] = useState("상세페이지를 올리거나, 등록이미지에서 사진을 골라주세요.");
   const expectedEdits = originalSections.filter(section => (sectionActions[section.id] || "edit") === "edit").length;
@@ -1810,7 +1816,12 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
         {message && originalSections.length === 0 && <p>{message}</p>}
       </article>}
     </div>
-    {slotMode && slotButtons && <div className={styles.slotEditorButtons}>{slotButtons}</div>}
+    {slotMode && slotButtons && <div className={styles.slotEditorButtons}>{slotButtons}
+      {slotStatusOn && message && <span className="slotRunStatus" title={message} style={{ color: editing ? "#3f574b" : /문제|실패|오류|중단|못|없습니다|다시 누르/.test(message) ? "#b4554a" : "#5a544d" }}>
+        {editing ? `AI 편집 중 · ${runTotal}장 중 ${Math.min(progress, runTotal)}장 완료${stopping ? " · 멈추는 중…" : ""}` : message}
+      </span>}
+      {editing && !stopping && <button type="button" className="slotRunStop" onClick={stopEditing} title="지금 기다리는 요청을 끊고 남은 사진은 보내지 않습니다(끝난 사진은 보관).">중단</button>}
+    </div>}
 
     {pickingPool && (
       <div style={{ marginTop: 16, padding: 12, border: "1px solid #d8d3cc", borderRadius: 10, background: "#faf9f7" }}>
