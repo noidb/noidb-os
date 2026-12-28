@@ -100,7 +100,9 @@ export default function Shoot3dPage() {
   const [modelName, setModelName] = useState("");
   const [photos, setPhotos] = useState<Partial<Record<SlotKey, SlotPhoto>>>({});
   const boxes = useRef<Partial<Record<SlotKey, HTMLDivElement | null>>>({});
-  const [refs, setRefs] = useState<Photo[]>([]);
+  const [refs, setRefs] = useState<SlotPhoto[]>([]);
+  const [selectedRef, setSelectedRef] = useState("");
+  const refBoxes = useRef(new Map<string, HTMLDivElement>());
   const [requests, setRequests] = useState<Shoot3dRequest[]>([]);
   const [imported, setImported] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -193,7 +195,9 @@ export default function Shoot3dPage() {
         // 저장 공간을 아끼려고 참고 사진은 더 작게 줄인다.
         const blob = await shrink(file, 800_000);
         if (refsRef.current.length >= MAX_REFS) { setMessage(`참고 사진은 ${MAX_REFS}장까지예요.`); return; }
-        refsRef.current = [...refsRef.current, { blob, preview: URL.createObjectURL(blob) }];
+        const preview = URL.createObjectURL(blob);
+        const { naturalWidth: width, naturalHeight: height } = await readImage(preview);
+        refsRef.current = [...refsRef.current, { blob, preview, file, width, height, view: FULL_VIEW }];
         setRefs(refsRef.current);
         setMessage("");
       } catch (error) {
@@ -263,8 +267,14 @@ export default function Shoot3dPage() {
         const region = box ? cropRegion(photo.view, photo, { width: box.clientWidth, height: box.clientHeight }) : undefined;
         main.push([slot.key, region ? await shrink(photo.file, 2_500_000, region) : photo.blob]);
       }
+      const extra: Blob[] = [];
+      for (const item of refs) {
+        const box = refBoxes.current.get(item.preview);
+        const region = box ? cropRegion(item.view, item, { width: box.clientWidth, height: box.clientHeight }) : undefined;
+        extra.push(region ? await shrink(item.file, 800_000, region) : item.blob);
+      }
       const { id } = await call(API, send("POST", { modelName }));
-      const uploads: Array<[string, Blob]> = [...main, ...refs.map((item, index) => [`ref-${index + 1}`, item.blob] as [string, Blob])];
+      const uploads: Array<[string, Blob]> = [...main, ...extra.map((blob, index) => [`ref-${index + 1}`, blob] as [string, Blob])];
       for (const [file, blob] of uploads) await call(fileUrl(id!, file), { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: blob });
       await call(API, send("PATCH", { id, status: "접수" }));
       setPhotos({});
@@ -317,16 +327,22 @@ export default function Shoot3dPage() {
           </label>
         </div>)}
       </div>
-      {(photos.ruler || photos.close) && <span style={{ fontSize: 12, color: wmsColors.muted }}>칸을 누른 뒤 휠로 확대·축소, 끌어서 옮기기. 확대하면 보이는 부분만 맡겨요.</span>}
-      <div role="button" tabIndex={0} aria-label="참고 사진 칸" aria-pressed={active === "ref"} onClick={() => setActive("ref")} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, "ref")}
+      {(photos.ruler || photos.close || refs.length > 0) && <span style={{ fontSize: 12, color: wmsColors.muted }}>사진을 누른 뒤 휠로 확대·축소, 끌어서 옮기기. 확대하면 보이는 부분만 맡겨요.</span>}
+      <div role="button" tabIndex={0} aria-label="참고 사진 칸" aria-pressed={active === "ref"} onClick={() => { setActive("ref"); setSelectedRef(""); }} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, "ref")}
         style={{ border: active === "ref" ? "2px solid #60766a" : `2px dashed ${wmsColors.borderStrong}`, borderRadius: 10, padding: 6, display: "grid", gap: 6, cursor: "pointer", background: active === "ref" ? wmsColors.greenSoft : wmsColors.surface }}>
         <span style={{ fontSize: 13 }}><strong>③ 참고 사진 (선택, {refs.length}/{MAX_REFS})</strong> <span style={{ color: wmsColors.muted, fontSize: 12 }}>착용컷 샘플, 펜던트·체인이 잘 보이는 컷</span></span>
-        {refs.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(76px,1fr))", gap: 6 }}>
-          {refs.map((item, index) => <div key={item.preview} style={{ position: "relative", aspectRatio: "1", border: `1px solid ${wmsColors.border}`, borderRadius: 8, overflow: "hidden", background: "#fff" }}>
-            <img src={item.preview} alt={`참고 ${index + 1}`} style={{ display: "block", width: "100%", height: "100%", objectFit: "contain" }} />
-            <button type="button" aria-label={`참고 ${index + 1} 빼기`} onClick={e => { e.stopPropagation(); refsRef.current = refsRef.current.filter(other => other !== item); setRefs(refsRef.current); }}
-              style={{ position: "absolute", top: 2, right: 2, width: 24, height: 24, minHeight: 0, padding: 0, borderRadius: 8, border: `1px solid ${wmsColors.border}`, background: "#fff", cursor: "pointer", lineHeight: 1 }}>×</button>
-          </div>)}
+        {refs.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(150px,1fr))", gap: 6 }}>
+          {refs.map((item, index) => {
+            const selected = active === "ref" && selectedRef === item.preview;
+            return <div key={item.preview} ref={element => { if (element) refBoxes.current.set(item.preview, element); else refBoxes.current.delete(item.preview); }}
+              onClick={event => { event.stopPropagation(); setActive("ref"); setSelectedRef(item.preview); }}
+              style={{ position: "relative", height: 180, border: selected ? "2px solid #60766a" : `1px solid ${wmsColors.border}`, borderRadius: 8, overflow: "hidden", background: "#fff" }}>
+              <ZoomPhoto src={item.preview} alt={`참고 ${index + 1}`} image={item} view={item.view} active={selected}
+                onChange={view => setRefs(prev => prev.map(other => other.preview === item.preview ? { ...other, view } : other))} />
+              <button type="button" aria-label={`참고 ${index + 1} 빼기`} onClick={e => { e.stopPropagation(); refsRef.current = refsRef.current.filter(other => other.preview !== item.preview); setRefs(refsRef.current); }}
+                style={{ position: "absolute", top: 2, right: 2, width: 24, height: 24, minHeight: 0, padding: 0, borderRadius: 8, border: `1px solid ${wmsColors.border}`, background: "#fff", cursor: "pointer", lineHeight: 1 }}>×</button>
+            </div>;
+          })}
         </div>}
         <span style={{ fontSize: 12, fontWeight: 800, color: wmsColors.greenDark }}>{active === "ref" ? "Ctrl+V로 붙여넣기, 아래 사진 누르기" : "누르고 Ctrl+V · 끌어놓기"}</span>
       </div>
