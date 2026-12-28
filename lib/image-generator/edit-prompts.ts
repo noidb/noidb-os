@@ -85,7 +85,7 @@ export function backgroundLine(style: string) {
 
 const METALS: Record<string, string> = {
   rosegold: "rose gold (warm pinkish copper-gold)",
-  silver: "polished silver (cool white-gray metal with darker gray reflections, never flat white)",
+  silver: "bright polished silver (luminous white metal with crisp, darker reflections, never flat white or dull gray)",
   gold: "warm classic yellow gold",
   black: "glossy jet-black plated metal",
   white: "glossy pearl-white plated metal",
@@ -101,7 +101,7 @@ function colorOption(body: Record<string, unknown>, target: string, wear: boolea
     const finish = FABRIC.test(String(body.category || "")) ? "" : " For jewelry metal, also match the sample's matte and polished balance, contrast and dark gaps between links.";
     return `COLOR OPTION: recolor only the ${target} to match the product color in the LAST input image. That image is a color sample only: never copy its shape, items or composition.${finish} This is the only permitted color change.`;
   }
-  if (METALS[color]) return `COLOR OPTION: recolor only the metal parts of the product to ${METALS[color]}, keeping every link and part shape, finish, reflections and dark gaps. Stones, pearls, enamel, leather and black decoration keep their own colors. This is the only permitted color change.`;
+  if (METALS[color]) return `COLOR OPTION: recolor only the metal parts of the product to ${METALS[color]}, keeping every link and part shape, finish, reflections and dark gaps. Stones, pearls, enamel, leather and black decoration keep their own colors. This is the only permitted color change. It is a local change to the metal, not a filter: the backdrop, dish, shadows${wear ? ", skin, hair, clothing" : ""} and overall white balance stay exactly as bright, clean and colored as they would be without it; never gray, darken or desaturate the rest of the image.`;
   if (color === "navy") return `COLOR OPTION: recolor only the ${target} to a soft muted steel-blue navy (about #4F6A8F; not dark, royal or purple), keeping its texture, folds and shading. Other items keep their colors. This is the only permitted color change.`;
   const measured = body.matchHex as ColorTarget | undefined;
   const hex = measured && !measured.multi ? ` The measured product body color is about ${measured.product}.` : "";
@@ -129,7 +129,7 @@ function productPrompt({ body, recolorTarget }: EditPromptInput) {
     color,
     [
       "Also remove paper tags, display cards, price labels, loose decorations and other products beside this one; several colors or copies of this product arranged together as one set all stay.",
-      "A clear glass, white or ivory dish or tray visible in the photo is part of this shot, not an unrelated object: keep it, even partly visible, with its rim continuous.",
+      "A clear glass, white or ivory dish or tray visible in the photo is part of this shot, not an unrelated object: keep it, even partly visible. Where its rim or edge was hidden behind a removed tag or card, continue it along the same curve until it leaves the frame or closes naturally; it must never stop abruptly.",
       "If removing a tag leaves a post, clasp or link cut off, complete only that hidden part by copying the matching visible piece in this photo.",
       WATERMARK_RULE,
       SQUARE_RULE,
