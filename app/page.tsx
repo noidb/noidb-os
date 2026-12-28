@@ -1,5 +1,6 @@
 "use client";
 
+import { createVariantSlotMemory, remapVariantSlots, resolveVariantKey, SINGLE_THUMB_KEY } from "@/lib/product-registration/variant-slots";
 import { copyImageToClipboard, isCopyKey } from "@/lib/copy-image";
 import DomeggookBulkPanel from "./DomeggookBulkPanel";
 import { createPortal } from "react-dom";
@@ -23,7 +24,7 @@ import {
   previewOverstockSheet,
   createLabelBlob,
 } from "@/lib/product-db/files";
-import { buildSkuRows, costWithVat, missingColorCodeMessage, missingColorCodes, parseNumber, setCustomColorCodes, stripWrappingQuotes } from "@/lib/excel/common";
+import { splitList, buildSkuRows, costWithVat, missingColorCodeMessage, missingColorCodes, parseNumber, setCustomColorCodes, stripWrappingQuotes } from "@/lib/excel/common";
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
@@ -303,7 +304,6 @@ function wholesaleFromDomemae(domemae: string): string {
 }
 
 /** 색상 입력 전 '썸네일' 한 칸의 키(옵션 칸 키는 JSON 배열이라 겹치지 않는다) */
-const SINGLE_THUMB_KEY = "__single_thumb__";
 
 const DEFAULT_PRODUCT: Product = {
   supplier: DEFAULT_SUPPLIER,
@@ -669,6 +669,7 @@ export default function Home() {
   const [allOptions, setAllOptions] = useState<SlotImage | null>(null);
   const [optionThumbs, setOptionThumbs] = useState<Record<string, SlotImage | null>>({});
   const [variantThumbs, setVariantThumbs] = useState<Record<string, SlotImage | null>>({});
+  const variantSlotMemory = useRef(createVariantSlotMemory<SlotImage>());
   /** 도매꾹 썸네일로 지정한 옵션 칸(variant.key). 한 장만, 다시 누르면 해제. */
   const [domeThumbKey, setDomeThumbKey] = useState<string | null>(null);
   const [sheetImagePick, setSheetImagePick] = useState<{ candidates: SheetImageCandidate[]; selected: number[]; notFound: string[] } | null>(null);
@@ -1470,36 +1471,33 @@ export default function Home() {
     ? { ...activeVariantThumbs, [SINGLE_THUMB_KEY]: variantThumbs[SINGLE_THUMB_KEY] || null }
     : activeVariantThumbs;
   // 2026-12-11 3번 기본정보에서 카테고리·성별·색상·사이즈를 바꾸면 옵션 칸 이름이 바뀌어, 칸에 넣어 둔 사진이 화면과 목록에서 모두 사라졌다(wh011196).
-  // 이제 칸이 없어진 옵션 사진은 같은 색상·사이즈의 새 칸으로 옮기고, 옮길 칸이 없으면 5번 이미지 목록으로 되돌린다. 어떤 값을 고쳐도 사진이 사라지지 않는다.
+  // 2026-12-28 옵션명 자체를 고칠 때도(AI 편집 중 포함) 사진은 그 칸에 남는다. 옵션을 정말 없앤 경우에만 4번 이미지 목록으로 되돌린다.
   useEffect(() => {
     if (variantOptions.error) return;
-    const liveKeys = new Set(variants.map(variant => variant.key));
-    if (!variants.length) liveKeys.add(SINGLE_THUMB_KEY);
-    const liveColors = new Set(variants.map(variant => variant.color));
-    const orphanKeys = Object.keys(variantThumbs).filter(key => variantThumbs[key]?.dataUrl && !liveKeys.has(key));
-    const orphanColors = Object.keys(optionThumbs).filter(color => optionThumbs[color]?.dataUrl && !liveColors.has(color));
-    if (!orphanKeys.length && !orphanColors.length) return;
-    const nextThumbs: Record<string, SlotImage | null> = { ...variantThumbs };
-    const toPool: SlotImage[] = [];
-    for (const key of orphanKeys) {
-      const slot = nextThumbs[key]!;
-      delete nextThumbs[key];
-      let color = "", size = "";
-      try { const parsed = JSON.parse(key); color = String(parsed?.[1] ?? ""); size = String(parsed?.[2] ?? ""); } catch { /* 예전 형식 키 */ }
-      const target = key === SINGLE_THUMB_KEY
-        ? variants.find(variant => !nextThumbs[variant.key]?.dataUrl && !optionThumbs[variant.color]?.dataUrl)
-        : variants.find(variant => variant.color === color && variant.size === size && !nextThumbs[variant.key]?.dataUrl);
-      if (target) nextThumbs[target.key] = slot;
-      else toPool.push(slot);
+    const result = remapVariantSlots<SlotImage>({
+      memory: variantSlotMemory.current, rows: variants, colors: splitList(product.colors), sizes: splitList(product.sizes),
+      thumbs: variantThumbs, legacy: optionThumbs,
+      inPool: slot => uploadPool.some(item => item.dataUrl === poolOriginal(slot).dataUrl),
+    });
+    if (result.moves.length) {
+      // 칸 키로 기억하던 값(AI 편집 체크·진행 표시·기준·도매꾹썸네일·상품 보호)도 새 칸으로 함께 옮긴다.
+      const renamed = new Map(result.moves.map(([from, to]) => [`opt:${from}`, `opt:${to}`]));
+      const rename = (key: string) => renamed.get(key) || key;
+      setAiCheckedSlots(prev => prev.map(rename));
+      setAiWorkingSlots(prev => prev.map(rename));
+      setAiAnchorKey(prev => prev && rename(prev));
+      setDomeThumbKey(prev => prev && rename(prev));
+      setSlotProtection(prev => Object.fromEntries(Object.entries(prev).map(([key, value]) => [rename(key), value])));
     }
-    if (orphanKeys.length) setVariantThumbs(nextThumbs);
-    if (orphanColors.length) {
-      orphanColors.forEach(color => toPool.push(optionThumbs[color]!));
-      setOptionThumbs(prev => Object.fromEntries(Object.entries(prev).filter(([color]) => !orphanColors.includes(color))));
+    if (!result.changed) return;
+    setVariantThumbs(result.thumbs);
+    if (result.removedColors.length) {
+      setOptionThumbs(prev => Object.fromEntries(Object.entries(prev).filter(([color]) => !result.removedColors.includes(color))));
     }
-    if (toPool.length) {
-      setUploadPool(prev => toPool.reduce((list, slot) => insertIntoPool(list, poolOriginal(slot)), prev));
-      setMessage(`옵션이 바뀌어 칸이 없어진 사진 ${toPool.length}장을 4번 이미지 목록으로 되돌렸습니다. 새 옵션 칸에 다시 끌어 넣어 주세요.`);
+    if (result.toPool.length || result.restored.length) {
+      const restored = new Set(result.restored.map(slot => poolOriginal(slot).dataUrl));
+      setUploadPool(prev => result.toPool.reduce((list, slot) => insertIntoPool(list, poolOriginal(slot)), prev.filter(item => !restored.has(item.dataUrl))));
+      if (result.toPool.length) setMessage(`옵션이 바뀌어 칸이 없어진 사진 ${result.toPool.length}장을 4번 이미지 목록으로 되돌렸습니다. 옵션명을 다시 쓰면 칸으로 돌아옵니다.`);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [variants, variantThumbs, optionThumbs, variantOptions.error]);
@@ -2218,6 +2216,7 @@ export default function Home() {
     setDraftRestoreRevision(value => value + 1);
     setMainWear(null);
     setAllOptions(null);
+    variantSlotMemory.current = createVariantSlotMemory<SlotImage>();
     setOptionThumbs({});
     setVariantThumbs({});
     Object.keys(variantUploadRevision.current).forEach(key => { variantUploadRevision.current[key] += 1; });
@@ -2821,7 +2820,8 @@ export default function Home() {
   };
 
   const setOptionThumb = (option: string, slot: SlotImage | null) => {
-    setVariantThumbs(prev => ({ ...prev, [option]: slot }));
+    // 편집하는 동안 옵션명이 바뀌었으면 새 이름 칸에 넣는다.
+    setVariantThumbs(prev => ({ ...prev, [resolveVariantKey(variantSlotMemory.current, option)]: slot }));
   };
 
   const setOptionThumbCovered = async (option: string, slot: SlotImage | null) => {
@@ -3318,6 +3318,7 @@ export default function Home() {
     setPhotos(Array.isArray(data.photos) ? data.photos : []);
     setMainWear(data.mainWear || null);
     setAllOptions(data.allOptions || null);
+    variantSlotMemory.current = createVariantSlotMemory<SlotImage>();
     setOptionThumbs(data.optionThumbs || {});
     setVariantThumbs(data.variantThumbs || {});
     setDetailCut(data.detailCut || null);
