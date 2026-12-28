@@ -2717,6 +2717,22 @@ export default function Home() {
   // 2026-12-28 고정 줄 '전체 선택/해제': 사진이 있는 칸 전부(기준으로 정한 칸은 편집 대상이 아니라 제외).
   const selectableAiKeys = allFilledAiSlotKeys().filter(key => key !== aiAnchorKey);
   const allAiChecked = selectableAiKeys.length > 0 && selectableAiKeys.every(key => aiCheckedSlots.includes(key));
+  // 2026-12-28 고정 줄 '저장': 체크한 카드마다 카드의 '저장' 버튼을 누른 것과 같게 처리한다(이미 저장된 카드는 그대로).
+  const [bulkSavedCount, setBulkSavedCount] = useState(0);
+  const bulkSavedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveCheckedSlots = () => {
+    let count = 0;
+    for (const key of aiCheckedSlots) {
+      const slot = getSlotValue(key);
+      if (!slot?.dataUrl) continue;
+      count += 1;
+      if (!slot.locked) setSlotValue(key, { ...slot, locked: true });
+    }
+    setAiCheckedSlots([]);
+    setBulkSavedCount(count);
+    if (bulkSavedTimer.current) clearTimeout(bulkSavedTimer.current);
+    bulkSavedTimer.current = setTimeout(() => setBulkSavedCount(0), 4000);
+  };
   const toggleAiChecked = (key: string) => setAiCheckedSlots(prev => prev.includes(key) ? prev.filter(item => item !== key) : [...prev, key]);
   // 2026-12-24 상품 붙이기: 가져올 사진 후보(다른 칸·보관한 AI 사진·위쪽 사진 목록)를 모아 창을 연다.
   const [patchState, setPatchState] = useState<{ key: string; candidates: PatchCandidate[] } | null>(null);
@@ -5292,7 +5308,7 @@ export default function Home() {
             onEditingChange={editing => { if (!editing) setAiWorkingSlots([]); }}
             onSectionCount={setAiSectionCount}
             slotMode
-            slotButtons={<><button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button><button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button><button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button><button type="button" disabled={!selectableAiKeys.length} onClick={() => setAiCheckedSlots(allAiChecked ? [] : selectableAiKeys)} title={allAiChecked ? "체크한 사진 카드를 모두 해제합니다." : "사진이 있는 카드를 모두 체크합니다. 기준으로 정한 사진은 빼고 체크합니다."}>{allAiChecked ? "전체 해제" : "전체 선택"}</button><button type="button" className="slotRunAiButton" disabled={!aiCheckedSlots.length || aiWorkingSlots.length > 0} onClick={() => void requestAiEdit(aiCheckedSlots)} title="사진 카드 왼쪽 위 체크박스를 체크한 사진을 한꺼번에 AI 편집합니다.">선택한 {aiCheckedSlots.length}장 AI 편집</button><button type="button" className="slotDomeThumbButton" disabled={!aiCheckedSlots.length} onClick={() => { if (aiCheckedSlots.length !== 1) { window.alert("도매꾹 썸네일은 한 장만 지정할 수 있습니다. 사진 카드 체크박스를 한 장만 체크해 주세요."); return; } const key = aiCheckedSlots[0]; setDomeThumbKey(prev => prev === key ? null : key); setAiCheckedSlots([]); }} title="체크한 사진 한 장을 도매꾹 썸네일로 지정합니다(모델명_썸네일.jpg로 저장). 이미 지정된 사진을 체크하고 누르면 해제됩니다.">{domeThumbKey && getSlotValue(domeThumbKey)?.dataUrl ? "✓ 도매꾹썸네일" : "도매꾹썸네일"}</button></>}
+            slotButtons={<><button type="button" onClick={() => addCustomSlot("all")}>+ 전체옵션 이미지</button><button type="button" onClick={() => addCustomSlot("detail")}>+ 디테일컷</button><button type="button" onClick={() => addCustomSlot("wear")}>+ 착용컷</button><button type="button" disabled={!selectableAiKeys.length} onClick={() => setAiCheckedSlots(allAiChecked ? [] : selectableAiKeys)} title={allAiChecked ? "체크한 사진 카드를 모두 해제합니다." : "사진이 있는 카드를 모두 체크합니다. 기준으로 정한 사진은 빼고 체크합니다."}>{allAiChecked ? "전체 해제" : "전체 선택"}</button><button type="button" className="slotSaveAllButton" disabled={(!aiCheckedSlots.length && !bulkSavedCount) || aiWorkingSlots.length > 0} onClick={saveCheckedSlots} title="체크한 사진 카드의 '저장'을 한 번에 누릅니다.">{bulkSavedCount ? `✓ ${bulkSavedCount}장 저장` : "저장"}</button><button type="button" className="slotRunAiButton" disabled={!aiCheckedSlots.length || aiWorkingSlots.length > 0} onClick={() => void requestAiEdit(aiCheckedSlots)} title="사진 카드 왼쪽 위 체크박스를 체크한 사진을 한꺼번에 AI 편집합니다.">선택한 {aiCheckedSlots.length}장 AI 편집</button><button type="button" className="slotDomeThumbButton" disabled={!aiCheckedSlots.length} onClick={() => { if (aiCheckedSlots.length !== 1) { window.alert("도매꾹 썸네일은 한 장만 지정할 수 있습니다. 사진 카드 체크박스를 한 장만 체크해 주세요."); return; } const key = aiCheckedSlots[0]; setDomeThumbKey(prev => prev === key ? null : key); setAiCheckedSlots([]); }} title="체크한 사진 한 장을 도매꾹 썸네일로 지정합니다(모델명_썸네일.jpg로 저장). 이미 지정된 사진을 체크하고 누르면 해제됩니다.">{domeThumbKey && getSlotValue(domeThumbKey)?.dataUrl ? "✓ 도매꾹썸네일" : "도매꾹썸네일"}</button></>}
             onAddToList={aiAddRef.current = (incoming: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean; review?: string; preEnhance?: string; allowDup?: boolean }>) => {
               // 2026-12-24 이미 위쪽 목록이나 칸에 있는 사진(내용이 같은 사진)은 다시 넣지 않고 잠깐 강조만 한다. 파일 이름은 비교하지 않는다.
               const seenNew = new Set<string>();
