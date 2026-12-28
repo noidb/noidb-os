@@ -178,12 +178,14 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   // 사용자 확정(2026-12-28): 모델은 무조건 20대 한국인. 원본(또는 상품)이 남성일 때만 남성.
   const person = isMan ? "a young Korean man in his 20s" : "a young adult Korean woman in her early 20s";
   const poseOverride = Boolean(modelNote) && poseRequested;
-  const poseVary = body.poseVary === true && !noFace && !anchored && !poseOverride;
+  // 2026-12-28 '포즈 약간 바꾸기'를 켜면 기준(모델) 사진이 있거나 얼굴이 안 보여도 적용한다. 예전에는 두 경우 모두 조용히 무시돼 켜도 달라지지 않았다.
+  const poseVary = body.poseVary === true && !poseOverride;
+  const varyParts = noFace ? "the finger shapes, hand angle, arm angle and body posture" : "the finger shapes, arm angle, gaze, head tilt and body posture";
 
   const composition = poseOverride
     ? "Keep the original crop, camera angle, distance and body scale. Follow the head direction, gaze, expression or hand position asked in the model request; keep the product fully visible and unchanged, moving a hand away rather than the product. The product moves only as the body naturally carries it, at the same size relative to the body."
     : poseVary
-      ? "Keep the original crop, camera angle, distance and body scale. Change the head angle, gaze and hand position only slightly (about 10 to 20 degrees) while keeping the product fully visible and unchanged. The product moves only as the body naturally carries it, at the same size relative to the body."
+      ? `POSE VARIATION — REQUIRED: do not copy the original pose. Change ${varyParts} a little (about 10 to 20 degrees), so the difference is clearly noticeable side by side. Keep the same crop, camera distance and body scale, and do not move things far from where they were. The product keeps exactly the same shape, size and amount visible; it moves or turns only as the body naturally carries it. This overrides any other line that says to keep the original pose, gaze, hand position or exact product coordinates. Never add a body part that is not in the FIRST photo.`
       : DEFAULT_COMPOSITION;
 
   const face = noFace
@@ -228,8 +230,10 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
         ? `clothing exactly as requested: "${outfitNote}"${season ? `, fitting ${season}` : ""}`
         : season ? `elegant plain white ${men}${season}` : `elegant plain white ${men}clothing`;
 
+  const faceText = poseVary ? face.replace("Pose, gaze, crop and product come from the FIRST image.", "Crop and product come from the FIRST image.").replace("Pose, gaze, face size and crop come from the FIRST image.", "Face size and crop come from the FIRST image.") : face;
+
   const model = [
-    face,
+    faceText,
     noFace ? "" : `The model is always ${person}.`,
     isMan && !noFace ? "The model is a man: keep a clearly masculine face, neck and hair, with no makeup or feminine styling." : "",
     anchor || anchorText
@@ -255,7 +259,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
     : "";
 
   const shapeReference = body.hasShapeReference === true
-    ? `The ${body.shapeRefLast === false ? "second-to-last" : "LAST"} input image is a product-only photo of the same product: use it only to understand its true construction and part colors where the worn photo hides them. Angle, size and position stay as in the FIRST image.`
+    ? `The ${body.shapeRefLast === false ? "second-to-last" : "LAST"} input image is a product-only photo of the same product: use it only to understand its true construction and part colors where the worn photo hides them. ${poseVary ? "Size stays as in the FIRST image; angle and position follow the new pose." : "Angle, size and position stay as in the FIRST image."}`
     : "";
 
   return join([

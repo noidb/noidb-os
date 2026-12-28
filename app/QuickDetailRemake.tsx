@@ -1871,8 +1871,7 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
               style={{ marginTop: 6, width: "100%", boxSizing: "border-box", padding: "5px 8px", border: "1px solid #d8d3cc", borderRadius: 8, fontSize: 12 }} />
           </div>
           <div className={slotMode ? styles.slotToggles : undefined}>
-            <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 고개 각도·시선·손 위치를 사진마다 조금씩 다르게 합니다. 기준을 누른 사진이나 모델 요청에 포즈를 적은 사진에는 적용되지 않습니다.">
-              <input type="checkbox" checked={poseVary} disabled={busy} onChange={event => { setPoseVary(event.target.checked); invalidateResult(); }} />포즈 약간 바꾸기
+            <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="착용컷에서 손가락 모양·팔 각도·시선·자세를 조금씩 바꿉니다. 상품은 그대로입니다. 제품컷에는 적용되지 않고, 모델 요청에 포즈를 적으면 그 요청을 따릅니다.">\n              <input type="checkbox" checked={poseVary} disabled={busy} onChange={event => { setPoseVary(event.target.checked); invalidateResult(); }} />포즈 약간 바꾸기 · 착용컷만
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 2880px 고화질로 만듭니다(1장 약 250원). 완성된 사진 카드의 '부분 잘라쓰기'로 클로즈업을 여러 장 잘라 쓸 수 있습니다. 끄면 원래 크기로 돌아갑니다.">
               <input type="checkbox" checked={hiRes} disabled={busy} onChange={event => setHiRes(event.target.checked)} />고화질 모드 · 2880px

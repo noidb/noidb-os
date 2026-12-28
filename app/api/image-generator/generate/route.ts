@@ -546,7 +546,7 @@ export async function POST(request: NextRequest) {
       }
       // 2026-12-28 상품 보호는 선택 기능: 사용자가 '상품 보호'에서 저장한 영역이 있는 사진만 고정한다. 저장하지 않으면 바로 편집한다(자동 윤곽 확인 실패로 멈추지 않는다).
       // Explicit product recolor / pose change uses the existing workflow, not the fixed-position composite.
-      const poseChange = body.sectionKind === "wear" && (wantsPoseChange(body) || (body.poseVary === true && body.faceVisibleRead !== false && body.anchorUsed !== true));
+      const poseChange = body.sectionKind === "wear" && (wantsPoseChange(body) || body.poseVary === true);
       const protectEligible = kind === "quick-detail" && (!body.color || body.color === "original") && body.matchProductColor !== true && !poseChange;
       const manualMask = typeof body.productProtectionMask === "string" && body.productProtectionMask ? body.productProtectionMask : undefined;
       if (kind === "quick-detail" && manualMask && !protectEligible) return NextResponse.json({ error: "상품 보호 영역을 적용하려면 제품 컬러를 원본 유지로 선택하고 포즈 변경·같은 상품 색 맞춤을 꺼 주세요." }, { status: 422 });
@@ -583,7 +583,7 @@ export async function POST(request: NextRequest) {
         retry.append("size", editSize);
         retry.append("quality", "medium");
         retry.append("output_format", "jpeg");
-        retry.append("prompt", promptFor(retryBody) + (body.sectionKind === "wear" ? "\n\nSECOND ATTEMPT: the previous result changed the product or the framing, or missed a model rule. Keep the product and the composition of the FIRST input photo exactly (same angle, gaze, crop and zoom), and still apply every model change described above (face, hair, clothing, background)." + (lookPhoto ? " The SECOND input image is only the model identity reference: never copy its pose, crop or product." : "") : "\n\nSECOND ATTEMPT: the previous result changed the product, the framing, or failed to match the style reference. Copy the product from the FIRST input photo pixel for pixel: the same number of pearls, the same size of every pearl, the same post length, engraving, metal color and angles. If a SECOND input is present, copy its backdrop material, brightness and lighting only (never glossy or draped fabric). Never replace it with a generic white studio backdrop and never copy its product. Replace original photography props, even supports, with different unprinted neutral props that keep the product contact geometry; preserve only the actual sale items. Change the background, brightness and (if requested) product color."));
+        retry.append("prompt", promptFor(retryBody) + (body.sectionKind === "wear" ? "\n\nSECOND ATTEMPT: the previous result changed the product or the framing, or missed a model rule. " + (body.poseVary === true ? "Keep the product, crop and zoom of the FIRST input photo exactly, keep the slight pose variation described above" : "Keep the product and the composition of the FIRST input photo exactly (same angle, gaze, crop and zoom)") + ", and still apply every model change described above (face, hair, clothing, background)." + (lookPhoto ? " The SECOND input image is only the model identity reference: never copy its pose, crop or product." : "") : "\n\nSECOND ATTEMPT: the previous result changed the product, the framing, or failed to match the style reference. Copy the product from the FIRST input photo pixel for pixel: the same number of pearls, the same size of every pearl, the same post length, engraving, metal color and angles. If a SECOND input is present, copy its backdrop material, brightness and lighting only (never glossy or draped fabric). Never replace it with a generic white studio backdrop and never copy its product. Replace original photography props, even supports, with different unprinted neutral props that keep the product contact geometry; preserve only the actual sale items. Change the background, brightness and (if requested) product color."));
         const parsed = parseDataUrl(sendRefs[0].dataUrl!);
         retry.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), "reference-1.jpg");
         if (lookPhoto) {
@@ -641,7 +641,7 @@ export async function POST(request: NextRequest) {
     const outfitAsk = String(body.outfitNote || "").replace(/[\r\n"]+/g, " ").trim().slice(0, 120);
     if (kind === "quick-detail" && references[0]?.dataUrl) {
       // 2026-12-16 모델 요청에 포즈를 적은 착용컷은 구도(POSE) 점검을 무시한다(요청대로 바뀐 것이므로 재편집·경고 안 함).
-      const poseAsked = isWearEdit && (wantsPoseChange(body) || (body.poseVary === true && body.faceVisibleRead !== false && body.anchorUsed !== true));
+      const poseAsked = isWearEdit && (wantsPoseChange(body) || body.poseVary === true);
       const lookRefUrl = isWearEdit && body.anchorUsed === true ? references[1]?.dataUrl || "" : "";
       let check = await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || matchRef?.dataUrl || "", !isWearEdit ? checkStyleRef : "", outfitAsk, lookRefUrl, requireRestyle, String(body.style || "clean"));
       if (poseAsked) check = { ...check, pose: false, placement: check.placement === "shifted" ? undefined : check.placement };
@@ -682,7 +682,7 @@ export async function POST(request: NextRequest) {
       // 2026-12-17 착용컷 얼굴이 원본과 같은 사람으로 남았으면(옆모습·클로즈업은 구도 고정 때문에 자주 그렇다) 얼굴만 다시 그리는 2차 편집 1회.
       // 상품(귀걸이)·구도가 바뀌거나 얼굴이 그래도 같으면 1차 결과를 그대로 쓰고 안내 문구를 띄운다. 사진 1장당 점검 2회+편집 1회가 추가될 수 있다.
       const faceExtraWarnings: string[] = [];
-      if (isWearEdit && body.faceVisibleRead !== false && !poseAsked && extraLeft > 0 && Date.now() - startedAt < 150000) {
+      if (isWearEdit && body.faceVisibleRead !== false && !wantsPoseChange(body) && !(body.poseVary === true && body.anchorUsed !== true) && extraLeft > 0 && Date.now() - startedAt < 150000) {
         // 2026-12-28 기준(모델 참고) 사진이 있으면 얼굴만 다시 그릴 때도 그 얼굴로 그린다. 이미 그 얼굴이면 다시 그리지 않는다.
         const modelPhoto = body.anchorUsed === true ? references[1]?.dataUrl || "" : "";
         const same = await faceStillSame(references[0].dataUrl, imageDataUrl, apiKey);
@@ -695,7 +695,7 @@ export async function POST(request: NextRequest) {
           if (faceRedone) {
             const faceCheck = await checkEditedResult(references[0].dataUrl, faceRedone, apiKey, true, expectedColor, checkTarget, "");
             const nowSame = await faceStillSame(references[0].dataUrl, faceRedone, apiKey);
-            if (!faceCheck.changed && !faceCheck.pose && !faceCheck.gender && nowSame !== true) { imageDataUrl = faceRedone; check = { ...check, watermark: faceCheck.watermark }; }
+            if (!faceCheck.changed && (poseAsked || !faceCheck.pose) && !faceCheck.gender && nowSame !== true) { imageDataUrl = faceRedone; check = { ...check, watermark: faceCheck.watermark }; }
             else faceExtraWarnings.push(faceCheck.changed ? "얼굴을 바꾸려다 상품이 달라져 1차 결과를 그대로 썼어요. 모델 요청 칸에 얼굴 특징을 적고 '다시 편집'을 눌러 보세요." : "얼굴이 원본과 거의 같게 나왔어요. 모델 요청 칸에 얼굴 특징(예: 눈은 크고 동그랗게, 입술은 작게)을 적고 '다시 편집'을 눌러 보세요.");
           }
         }

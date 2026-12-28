@@ -37,7 +37,7 @@ assert.match(prompt({ category: "모자" }), /preserve its exact contact points/
 assert.match(prompt({ hasLookReference: true }), /match the reference model’s hair color and distinctive hairstyle/);
 assert.match(prompt({ lookFromReference: true, look: { hair: "black", hairstyle: "side-parted bun", face: "defined lips" } }), /black; side-parted bun/);
 assert.match(prompt({ hasFaceReference: true }), /SECOND input image, a new model/);
-assert.match(prompt({ poseVary: true }), /Change the head angle, gaze and hand position only slightly/);
+assert.match(prompt({ poseVary: true }), /POSE VARIATION — REQUIRED: do not copy the original pose\. Change the finger shapes, arm angle, gaze/);
 assert.match(prompt({}, "측면", true), /Follow the head direction/);
 assert.doesNotMatch(prompt({ sectionKind: "product" }), /MODEL REPLACEMENT|PRODUCT SCALE AND FIT LOCK/);
 assert.match(prompt({ color: "gold" }), /only the metal parts of the product/);
@@ -99,7 +99,7 @@ try {
     let maskCalls = 0, compositeCalls = 0;
     globalThis.__mockProtection = async (_source, mask) => { maskCalls++; assert.equal(Boolean(mask), manual); return maskFailure ? null : { source: Buffer.from([1,2,3]), apiMask: Buffer.from([4,5,6]), alpha: Buffer.from([255]), side: 1, method: manual ? "manual" : "automatic" }; };
     globalThis.__mockComposite = async (_photo,_generated,_side,tone) => { assert.equal(tone, sectionKind === "wear" && human !== "no" ? undefined : slotRole === "thumbnail" ? "clean" : style); compositeCalls++; if (compositeFailure) throw new Error("mock composite failure"); return Buffer.from([9,8,7]); };
-    const shouldProtect = manual && color === "original" && !(sectionKind === "wear" && human !== "no" && poseVary && !anchor && !noFace);
+    const shouldProtect = manual && color === "original" && !(sectionKind === "wear" && human !== "no" && poseVary);
     globalThis.fetch = async (url, options) => {
       calls.push(url);
       if (url.endsWith("/images/edits")) {
@@ -208,12 +208,19 @@ try {
   const earScale = await simulate({ noFace: true, appearance: "FACE_APPEARANCE: not_visible\nHAIR_APPEARANCE: changed", placement: "scaled" });
   assert.equal(earScale.approved, false);
   assert.ok(earScale.warnings.some(w => w.includes("화면상 크기")));
-  const earShift = await simulate({ noFace: true, poseVary: true, appearance: "FACE_APPEARANCE: not_visible\nHAIR_APPEARANCE: changed", placement: "shifted" });
+  const earShift = await simulate({ noFace: true, appearance: "FACE_APPEARANCE: not_visible\nHAIR_APPEARANCE: changed", placement: "shifted" });
   assert.equal(earShift.approved, false);
   assert.ok(earShift.warnings.some(w => w.includes("화면상 위치")));
   assert.match(prompt({ faceVisibleRead: false }), /not a retouch or zoom of the original/);
   assert.match(prompt({ faceVisibleRead: false }), /exact absolute position AND width\/height/);
-  assert.doesNotMatch(prompt({ faceVisibleRead: false, poseVary: true }), /Change the head angle, gaze and hand position only slightly/);
+  // '포즈 약간 바꾸기'는 기준 사진이 있거나 얼굴이 안 보여도 착용컷에 들어가고, 제품컷에는 들어가지 않는다.
+  for (const extra of [{}, {faceVisibleRead:false}, {hasLookReference:true}, {anchorUsed:true}, {hasFaceReference:true}]) {
+    assert.match(prompt({ ...extra, poseVary: true }), /POSE VARIATION — REQUIRED/);
+    assert.doesNotMatch(prompt(extra), /POSE VARIATION/);
+    assert.doesNotMatch(prompt({ ...extra, poseVary: true }), /Pose, gaze, (face size and )?crop/);
+  }
+  assert.doesNotMatch(prompt({ faceVisibleRead: false, poseVary: true }), /arm angle, gaze, head tilt/);
+  assert.doesNotMatch(prompt({ sectionKind: "product", poseVary: true }), /POSE VARIATION/);
   const rotated = await simulate({ sectionKind: "product", geometry: "changed", poseStatus: "changed" });
   assert.equal(rotated.approved, false);
   const mislabeled = await simulate({ sectionKind: "wear", human: "no", anchor: true });
