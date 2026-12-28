@@ -1367,3 +1367,6 @@ html,body{overflow-x:clip}
 .basicInfoCard .statusLineResults .result{padding:8px 12px;border-radius:8px}
 @media(max-width:1100px){.basicInfoCard .formGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.basicInfoCard .formGrid>.field.titleField,.basicInfoCard .formGrid>.field.tagsField{grid-column:1/-1}}
 @media(max-width:760px){.basicInfoCard .formGrid{grid-template-columns:1fr}.basicInfoCard .formGrid>.field,.basicInfoCard .formGrid>.field.shortField{grid-column:1/-1}}
+/* 사진 칸 아래 버튼 글자 잘림 방지: 글자보다 좁아지지 않고, 칸이 아주 좁을 때만 다음 줄로 넘긴다 */
+.imageSlotGrid .slotActions{flex-wrap:wrap;gap:3px}
+.imageSlotGrid .slotActions button:not(.slotDomeBadge):not(.slotReviewBadge):not(.slotRemoveCorner){flex:1 0 auto;width:auto;min-width:max-content;padding-left:1px;padding-right:1px;font-size:11.5px;letter-spacing:-.04em}
