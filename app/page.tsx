@@ -4774,7 +4774,7 @@ export default function Home() {
               if (!showDrafts) { void refreshDrafts(); refreshReviewItems(); }
             }}>임시저장 불러오기</button>
             <button className="resetAllButton" type="button" onClick={resetAll}>전체 초기화</button>
-            <a className="imageGeneratorLink" style={{ gridColumn: "1 / -1" }} href={`/shoot-3d?model=${encodeURIComponent(model.trim())}&category=${encodeURIComponent(product.category)}`} target="_blank" rel="noreferrer">3D 촬영 맡기기</a>
+            <a className="imageGeneratorLink" style={{ gridColumn: "1 / -1" }} href={`/shoot-3d?model=${encodeURIComponent(model.trim())}&category=${encodeURIComponent(product.category)}`} target="_blank" rel="noreferrer">3D 촬영 · 세트 썸네일 맡기기</a>
           </div>
         </div>
       </header>

@@ -19,8 +19,9 @@ import ZoomPhoto, { cropRegion, FULL_VIEW, type Region, type View } from "./Zoom
 const API = "/api/wms/shoot-3d";
 const CACHE_KEY = "noidb-shoot3d-cache";
 const IMPORTED_KEY = "noidb-shoot3d-imported";
-type SlotKey = "ruler" | "close";
-type Target = SlotKey | "ref";
+/** "ruler" | "close"(3D 촬영), "item-1"~"item-6"(세트 구성품) */
+type SlotKey = string;
+type Target = SlotKey; // 참고 사진 칸은 "ref"
 type Photo = { blob: Blob; preview: string };
 type SlotPhoto = Photo & { file: File; width: number; height: number; view: View };
 const MAX_REFS = 6;
@@ -29,6 +30,12 @@ const SLOTS: Array<{ key: SlotKey; label: string; hint: string }> = [
   { key: "close", label: "② 가까이 찍은 사진", hint: "모양·색이 잘 보이게" },
 ];
 const DRAG_TYPE = "application/x-noidb-photo";
+const MAX_ITEMS = 6;
+const SET_KIND = "세트 썸네일";
+const SET_COLORS = ["실버", "골드", "로즈골드", "블랙"];
+const itemSlots = (count: number) => Array.from({ length: count }, (_, index) => ({ key: `item-${index + 1}`, label: `${"①②③④⑤⑥"[index]} 구성품 ${index + 1}`, hint: index ? "다른 구성품" : "함께 찍은 사진이면 1장이면 돼요" }));
+const modelFromName = (name: string) => name.match(/[wmu][a-z]\d{4,}/i)?.[0]?.toLowerCase() || "";
+const inputLabel = (file: string) => file === "ruler" ? "자 사진" : file === "close" ? "가까이 찍은 사진" : file.startsWith("item-") ? "구성품 사진" : "참고 사진";
 const fileUrl = (id: string, file: string) => `${API}?id=${encodeURIComponent(id)}&file=${file}`;
 
 function readImage(src: string) {
@@ -92,12 +99,20 @@ async function importResults(r: Shoot3dRequest) {
     });
     const image = await readImage(source);
     const size = Math.max(1000, Math.min(2000, Math.max(image.naturalWidth, image.naturalHeight)));
-    await addAiResult({ modelName: r.modelName, fileName: `${r.modelName}-3d-${index + 1}.jpg`, dataUrl: await extendToSquareCanvas(source, size), source, kind: result.shot });
+    await addAiResult({ modelName: r.modelName, fileName: `${r.modelName}-${r.kind === "세트 썸네일" ? "set" : "3d"}-${index + 1}.jpg`, dataUrl: await extendToSquareCanvas(source, size), source, kind: result.shot });
   }
 }
 
 export default function Shoot3dPage() {
   const [modelName, setModelName] = useState("");
+  const [isSet, setIsSet] = useState(false);
+  const [itemCount, setItemCount] = useState(2);
+  const [itemModels, setItemModels] = useState<Record<string, string>>({});
+  const [colors, setColors] = useState<string[]>([]);
+  const [memo, setMemo] = useState("");
+  const slots = isSet ? itemSlots(itemCount) : SLOTS;
+  const slotsRef = useRef(slots);
+  slotsRef.current = slots;
   const [photos, setPhotos] = useState<Partial<Record<SlotKey, SlotPhoto>>>({});
   const boxes = useRef<Partial<Record<SlotKey, HTMLDivElement | null>>>({});
   const [refs, setRefs] = useState<SlotPhoto[]>([]);
@@ -124,7 +139,7 @@ export default function Shoot3dPage() {
   // 모델명 글자(w/m/u 다음 글자)가 팔찌와 다르면 접수 전에 알려 준다.
   const letter = modelName.trim().match(/^[wmu]([a-z])\d/i)?.[1]?.toLowerCase() || "";
   const letterName = categoryNames(options.config).find(name => categoryLetter(options.config, name) === letter) || "";
-  const mismatch = letter && letter !== categoryLetter(options.config, "팔찌")
+  const mismatch = !isSet && letter && letter !== categoryLetter(options.config, "팔찌")
     ? `모델명 ${modelName.trim()}의 글자 '${letter}'는 ${letterName || "팔찌가 아닌 종류"}예요. 지금은 팔찌만 맡길 수 있어요.`
     : "";
 
@@ -183,6 +198,9 @@ export default function Shoot3dPage() {
       const preview = URL.createObjectURL(blob);
       const { naturalWidth: width, naturalHeight: height } = await readImage(preview);
       setPhotos(prev => ({ ...prev, [key]: { blob, preview, file, width, height, view: FULL_VIEW } }));
+      // 사진 파일 이름에 모델명이 있으면 구성품 모델명 칸을 채운다.
+      const found = key.startsWith("item-") ? modelFromName(file.name) : "";
+      if (found) setItemModels(prev => prev[key] ? prev : { ...prev, [key]: found });
       setMessage("");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "사진을 읽지 못했습니다.");
@@ -209,7 +227,7 @@ export default function Shoot3dPage() {
   /** 고른 칸부터, 안 골랐으면 빈 칸부터 차례로 넣고 남는 사진은 참고 사진에 넣는다. */
   const place = async (files: File[], first?: Target | null) => {
     if (first === "ref") { await addRefs(files); return; }
-    const empty = SLOTS.map(slot => slot.key).filter(key => !photosRef.current[key]);
+    const empty = slotsRef.current.map(slot => slot.key).filter(key => !photosRef.current[key]);
     const order = first ? [first, ...empty.filter(key => key !== first)] : empty;
     setActive(null);
     for (let index = 0; index < Math.min(files.length, order.length); index += 1) await pick(order[index], files[index]);
@@ -254,18 +272,20 @@ export default function Shoot3dPage() {
 
   const submit = async () => {
     if (!modelName.trim()) { setMessage("모델명을 입력해 주세요."); return; }
-    if (!photos.ruler || !photos.close) { setMessage("사진 2장을 모두 골라 주세요."); return; }
+    const filled = slots.filter(slot => photos[slot.key]);
+    if (isSet && !filled.length) { setMessage("구성품 사진을 1장 이상 골라 주세요."); return; }
+    if (!isSet && filled.length < slots.length) { setMessage("사진 2장을 모두 골라 주세요."); return; }
     if (mismatch && warned !== mismatch) { setWarned(mismatch); setMessage("모델명과 종류를 확인해 주세요. 팔찌가 맞으면 '맡기기'를 한 번 더 눌러 주세요."); return; }
     setBusy(true);
     setMessage("사진을 올리는 중이에요…");
     try {
       // 확대해 둔 칸은 보이는 부분만 원본에서 잘라 올린다.
       const main: Array<[string, Blob]> = [];
-      for (const slot of SLOTS) {
+      for (const [index, slot] of filled.entries()) {
         const photo = photos[slot.key]!;
         const box = boxes.current[slot.key];
         const region = box ? cropRegion(photo.view, photo, { width: box.clientWidth, height: box.clientHeight }) : undefined;
-        main.push([slot.key, region ? await shrink(photo.file, 2_500_000, region) : photo.blob]);
+        main.push([isSet ? `item-${index + 1}` : slot.key, region ? await shrink(photo.file, 2_500_000, region) : photo.blob]);
       }
       const extra: Blob[] = [];
       for (const item of refs) {
@@ -273,7 +293,7 @@ export default function Shoot3dPage() {
         const region = box ? cropRegion(item.view, item, { width: box.clientWidth, height: box.clientHeight }) : undefined;
         extra.push(region ? await shrink(item.file, 800_000, region) : item.blob);
       }
-      const { id } = await call(API, send("POST", { modelName }));
+      const { id } = await call(API, send("POST", isSet ? { modelName, kind: SET_KIND, colors, memo, itemModels: filled.map(slot => itemModels[slot.key] || "") } : { modelName }));
       const uploads: Array<[string, Blob]> = [...main, ...extra.map((blob, index) => [`ref-${index + 1}`, blob] as [string, Blob])];
       for (const [file, blob] of uploads) await call(fileUrl(id!, file), { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: blob });
       await call(API, send("PATCH", { id, status: "접수" }));
@@ -281,6 +301,9 @@ export default function Shoot3dPage() {
       refsRef.current = [];
       setRefs([]);
       setModelName("");
+      setItemModels({});
+      setColors([]);
+      setMemo("");
       setMessage("맡겼어요. 완성되면 아래 목록에 사진이 나타나요.");
       await load();
     } catch (error) {
@@ -303,17 +326,20 @@ export default function Shoot3dPage() {
 
   return <main style={{ maxWidth: 760, margin: "0 auto", padding: 12, boxSizing: "border-box", color: wmsColors.ink, display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap: 6 }}>
     <a href="/" style={{ color: wmsColors.slateDark, fontSize: 13 }}>← 상품등록</a>
-    <h1 style={{ margin: 0, fontSize: 24 }}>3D 촬영 맡기기</h1>
-    <p style={{ margin: 0, color: wmsColors.muted, fontSize: 13 }}>사진 2장을 맡기면 Claude가 3D로 제품컷·착용컷 6장을 만들어요. 바로 나오지는 않아요.</p>
+    <h1 style={{ margin: 0, fontSize: 24 }}>{isSet ? "세트 썸네일 맡기기" : "3D 촬영 맡기기"}</h1>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+      {[{ set: false, label: "3D 촬영" }, { set: true, label: "세트 썸네일" }].map(mode => <button key={mode.label} type="button" aria-pressed={isSet === mode.set} className={isSet === mode.set ? "softInkButton" : "softApricotButton"} onClick={() => { setIsSet(mode.set); setActive(null); setMessage(""); }}>{mode.label}</button>)}
+    </div>
+    <p style={{ margin: 0, color: wmsColors.muted, fontSize: 13 }}>{isSet ? "구성품 사진을 맡기면 Claude가 합성해 정사각형 썸네일 1장을 만들어요." : "사진 2장을 맡기면 Claude가 3D로 제품컷·착용컷 6장을 만들어요."} 바로 나오지는 않아요.</p>
 
     <section style={card}>
-      <input value={modelName} onChange={e => setModelName(e.target.value)} placeholder="모델명 (예: wb00287)" aria-label="모델명" style={{ padding: 11, border: `1px solid ${wmsColors.borderStrong}`, borderRadius: 8, font: "inherit", width: "100%", boxSizing: "border-box" }} />
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 6 }}>
+      <input value={modelName} onChange={e => setModelName(e.target.value)} placeholder={isSet ? "새 세트 상품의 모델명" : "모델명 (예: wb00287)"} aria-label="모델명" style={{ padding: 11, border: `1px solid ${wmsColors.borderStrong}`, borderRadius: 8, font: "inherit", width: "100%", boxSizing: "border-box" }} />
+      {!isSet && <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 6 }}>
         <button type="button" className="softSageButton" aria-pressed="true">팔찌</button>
         {["목걸이", "귀걸이"].map(name => <button key={name} type="button" className="softApricotButton" disabled style={{ opacity: 0.55, cursor: "default", flexDirection: "column", lineHeight: 1.3, fontSize: 13 }}>{name}<br />준비 중</button>)}
-      </div>
+      </div>}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-        {SLOTS.map(slot => <div key={slot.key} style={{ display: "grid", gap: 6 }}>
+        {slots.map(slot => <div key={slot.key} style={{ display: "grid", gap: 6, alignContent: "start" }}>
           <div ref={element => { boxes.current[slot.key] = element; }} role="button" tabIndex={0} aria-pressed={active === slot.key} onClick={() => setActive(slot.key)} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, slot.key)}
             style={{ border: active === slot.key ? "2px solid #60766a" : `2px dashed ${wmsColors.borderStrong}`, borderRadius: 10, height: "min(42vw, 220px)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", gap: 4, cursor: "pointer", overflow: "hidden", background: active === slot.key ? wmsColors.greenSoft : wmsColors.surface }}>
             {photos[slot.key]
@@ -325,12 +351,21 @@ export default function Shoot3dPage() {
             {slot.label.slice(0, 1)} 파일에서 고르기
             <input type="file" accept="image/*" hidden onChange={e => { void pick(slot.key, e.target.files?.[0]); e.target.value = ""; }} />
           </label>
+          {isSet && <input value={itemModels[slot.key] || ""} onChange={e => setItemModels(prev => ({ ...prev, [slot.key]: e.target.value }))} placeholder="구성품 모델명 (선택)" aria-label={`${slot.label} 모델명`} style={{ padding: 8, border: `1px solid ${wmsColors.borderStrong}`, borderRadius: 8, font: "inherit", fontSize: 13, width: "100%", boxSizing: "border-box" }} />}
         </div>)}
       </div>
-      {(photos.ruler || photos.close || refs.length > 0) && <span style={{ fontSize: 12, color: wmsColors.muted }}>사진을 누른 뒤 휠로 확대·축소, 끌어서 옮기기. 확대하면 보이는 부분만 맡겨요.</span>}
+      {isSet && <>
+        {itemCount < MAX_ITEMS && <button type="button" className="softBeigeButton" style={{ minHeight: 34, padding: "6px 8px", fontSize: 13 }} onClick={() => setItemCount(count => Math.min(MAX_ITEMS, count + 1))}>＋ 구성품 칸 추가</button>}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 6 }} role="group" aria-label="쓸 색">
+          {SET_COLORS.map(color => <button key={color} type="button" aria-pressed={colors.includes(color)} className={colors.includes(color) ? "softSageButton" : "softApricotButton"} style={{ minHeight: 38, padding: "6px 4px", fontSize: 13 }} onClick={() => setColors(prev => prev.includes(color) ? prev.filter(item => item !== color) : [...prev, color])}>{colors.includes(color) ? "✓ " : ""}{color}</button>)}
+        </div>
+        <span style={{ fontSize: 12, color: wmsColors.muted }}>쓸 색은 여러 색이 한 장에 찍힌 사진일 때 골라요(선택).</span>
+        <input value={memo} onChange={e => setMemo(e.target.value)} placeholder="메모 (선택, 예: 목걸이를 위에)" aria-label="메모" style={{ padding: 9, border: `1px solid ${wmsColors.borderStrong}`, borderRadius: 8, font: "inherit", fontSize: 13, width: "100%", boxSizing: "border-box" }} />
+      </>}
+      {(slots.some(slot => photos[slot.key]) || refs.length > 0) && <span style={{ fontSize: 12, color: wmsColors.muted }}>사진을 누른 뒤 휠로 확대·축소, 끌어서 옮기기. 확대하면 보이는 부분만 맡겨요.</span>}
       <div role="button" tabIndex={0} aria-label="참고 사진 칸" aria-pressed={active === "ref"} onClick={() => { setActive("ref"); setSelectedRef(""); }} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, "ref")}
         style={{ border: active === "ref" ? "2px solid #60766a" : `2px dashed ${wmsColors.borderStrong}`, borderRadius: 10, padding: 6, display: "grid", gap: 6, cursor: "pointer", background: active === "ref" ? wmsColors.greenSoft : wmsColors.surface }}>
-        <span style={{ fontSize: 13 }}><strong>③ 참고 사진 (선택, {refs.length}/{MAX_REFS})</strong> <span style={{ color: wmsColors.muted, fontSize: 12 }}>착용컷 샘플, 펜던트·체인이 잘 보이는 컷</span></span>
+        <span style={{ fontSize: 13 }}><strong>{isSet ? "" : "③ "}참고 사진 (선택, {refs.length}/{MAX_REFS})</strong> <span style={{ color: wmsColors.muted, fontSize: 12 }}>{isSet ? "원하는 느낌의 예시 사진" : "착용컷 샘플, 펜던트·체인이 잘 보이는 컷"}</span></span>
         {refs.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(150px,1fr))", gap: 6 }}>
           {refs.map((item, index) => {
             const selected = active === "ref" && selectedRef === item.preview;
@@ -347,7 +382,7 @@ export default function Shoot3dPage() {
         <span style={{ fontSize: 12, fontWeight: 800, color: wmsColors.greenDark }}>{active === "ref" ? "Ctrl+V로 붙여넣기, 아래 사진 누르기" : "누르고 Ctrl+V · 끌어놓기"}</span>
       </div>
       <label className="softApricotButton" style={{ minHeight: 34, padding: "6px 8px", fontSize: 13 }}>
-        ③ 파일에서 고르기
+        {isSet ? "참고 사진" : "③"} 파일에서 고르기
         <input type="file" accept="image/*" multiple hidden onChange={e => { void addRefs(Array.from(e.target.files || [])); e.target.value = ""; }} />
       </label>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 13 }}>
@@ -388,7 +423,7 @@ export default function Shoot3dPage() {
             <button type="button" className="softBeigeButton" style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }} onClick={() => void put(r)}>다시 넣기</button>
           </div>
         </>
-        : <div style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 6 }}>{r.inputs.map(file => thumb(fileUrl(r.id, file), file === "ruler" ? "자 사진" : file === "close" ? "가까이 찍은 사진" : "참고 사진"))}</div>}
+        : <div style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 6 }}>{r.inputs.map(file => thumb(fileUrl(r.id, file), inputLabel(file)))}</div>}
     </article>)}
 
     {zoom && <div role="dialog" aria-modal="true" onClick={() => setZoom("")} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, cursor: "zoom-out" }}>

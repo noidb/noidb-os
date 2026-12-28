@@ -12,10 +12,13 @@ import { getFreshPrivateBlob } from "./fresh-blob-get";
  */
 export type Shoot3dStatus = "올리는 중" | "접수" | "만드는 중" | "완성";
 export type Shoot3dResult = { file: string; shot: "product" | "wear" };
-export type Shoot3dRequest = {
+export type Shoot3dKind = "팔찌" | "세트 썸네일";
+/** 세트 썸네일 접수에만 있는 값. 예전 접수에는 없다. */
+export type Shoot3dSet = { colors?: string[]; memo?: string; itemModels?: string[] };
+export type Shoot3dRequest = Shoot3dSet & {
   id: string;
   modelName: string;
-  kind: "팔찌";
+  kind: Shoot3dKind;
   createdAt: string;
   updatedAt: string;
   status: Shoot3dStatus;
@@ -27,6 +30,9 @@ type Index = { schemaVersion: 1; requests: Shoot3dRequest[] };
 export const SHOOT3D_INPUTS = ["ruler", "close"];
 /** 선택 참고 사진(착용컷 샘플·펜던트·체인 디테일 등). */
 export const SHOOT3D_REF_FILE = /^ref-[1-6]$/;
+/** 세트 썸네일의 구성품 사진. */
+export const SHOOT3D_ITEM_FILE = /^item-[1-6]$/;
+export const isShoot3dInput = (file: string) => SHOOT3D_INPUTS.includes(file) || SHOOT3D_REF_FILE.test(file) || SHOOT3D_ITEM_FILE.test(file);
 export const SHOOT3D_RESULT_FILE = /^result-([1-9]|1[0-2])$/;
 export const SHOOT3D_ID = /^[a-z0-9-]{6,64}$/i;
 const MAX_REQUESTS = 40;
@@ -106,7 +112,7 @@ export async function listShoot3d(): Promise<Shoot3dRequest[]> {
   return (await readIndex()).value.requests;
 }
 
-export async function createShoot3d(id: string, modelName: string): Promise<void> {
+export async function createShoot3d(id: string, modelName: string, kind: Shoot3dKind = "팔찌", set: Shoot3dSet = {}): Promise<void> {
   const now = new Date().toISOString();
   const removed = await mutate(index => {
     // 올리다가 끊긴 접수(하루 지남)는 버린다.
@@ -118,7 +124,7 @@ export async function createShoot3d(id: string, modelName: string): Promise<void
       if (oldest < 0) throw new Error(`접수가 ${MAX_REQUESTS}건 쌓였습니다. 필요 없는 접수를 지운 뒤 다시 해 주세요.`);
       stale.push(...index.requests.splice(oldest, 1));
     }
-    index.requests.unshift({ id, modelName, kind: "팔찌", createdAt: now, updatedAt: now, status: "올리는 중", inputs: [], results: [] });
+    index.requests.unshift({ ...set, id, modelName, kind, createdAt: now, updatedAt: now, status: "올리는 중", inputs: [], results: [] });
     return stale;
   });
   await removeFiles(removed.flatMap(filesOf));
@@ -129,7 +135,7 @@ export async function saveShoot3dFile(id: string, file: string, shot: "product" 
   await writeFile(filePath(id, file), bytes, "image/jpeg");
   await mutate(index => {
     const request = find(index, id);
-    if (SHOOT3D_INPUTS.includes(file) || SHOOT3D_REF_FILE.test(file)) {
+    if (isShoot3dInput(file)) {
       if (!request.inputs.includes(file)) request.inputs.push(file);
     } else {
       request.results = [...request.results.filter(item => item.file !== file), { file, shot }]
@@ -142,7 +148,10 @@ export async function saveShoot3dFile(id: string, file: string, shot: "product" 
 export async function setShoot3dStatus(id: string, status: Exclude<Shoot3dStatus, "올리는 중">): Promise<void> {
   await mutate(index => {
     const request = find(index, id);
-    if (!SHOOT3D_INPUTS.every(file => request.inputs.includes(file))) throw new Error("사진 2장이 다 올라가지 않았습니다.");
+    const ready = request.kind === "세트 썸네일"
+      ? request.inputs.some(file => SHOOT3D_ITEM_FILE.test(file))
+      : SHOOT3D_INPUTS.every(file => request.inputs.includes(file));
+    if (!ready) throw new Error("사진이 다 올라가지 않았습니다.");
     if (status === "완성" && !request.results.length) throw new Error("완성 사진이 없습니다.");
     request.status = status;
     request.updatedAt = new Date().toISOString();
