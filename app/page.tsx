@@ -6353,6 +6353,14 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost, patch }: 
     return () => { alive = false; };
   }, [source]);
 
+  // 2026-12-28 ↩·↪·AI 결과처럼 사진이 바깥에서 바뀌면 화면의 확대·위치도 그 사진에 저장된 값으로 맞춘다(예전에는 앞 사진의 값이 남아 확대가 풀렸다).
+  useEffect(() => {
+    const next = valueRef.current.crop || { zoom: 1, x: 0, y: 0 };
+    if (timerRef.current) clearTimeout(timerRef.current);
+    viewRef.current = next;
+    setView(next);
+  }, [source]);
+
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
 
   // 칸에 처음 들어온 사진이 1000×1000이 아니면, 화면에 보이는 그대로(가장자리 자연스럽게 채움) 1000×1000으로 바로 만든다.
@@ -6413,7 +6421,9 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost, patch }: 
     if (current.aiResult) {
       const saved = current.aiResult;
       const { aiResult: _drop, ...rest } = current;
-      onChange({ ...rest, dataUrl: saved.dataUrl, source: saved.source, crop: saved.crop, preEnhance: saved.preEnhance, originDataUrl: saved.originDataUrl, ai: saved.ai, preEraseSource: undefined });
+      // 원본을 보는 동안 다시 확대·이동한 값은 기억해 두었다가 다음 ↩ 때 그대로 보여 준다.
+      const beforeAiCrop = current.source === current.beforeAi ? current.crop || current.beforeAiCrop : current.beforeAiCrop;
+      onChange({ ...rest, beforeAiCrop, dataUrl: saved.dataUrl, source: saved.source, crop: saved.crop, preEnhance: saved.preEnhance, originDataUrl: saved.originDataUrl, ai: saved.ai, preEraseSource: undefined });
       return;
     }
     if (!current.beforeAi) return;
