@@ -5236,7 +5236,8 @@ export default function Home() {
                 // 2026-12-24 크게 보기 왼쪽에 'AI 편집 전 원본'을 보여 주려고 최초 원본을 보관한다(여러 번 편집해도 처음 것 유지).
                 const beforeAi = previous?.beforeAi || previous?.source || previous?.dataUrl;
                 // 2026-12-28 전/후 비교의 왼쪽을 AI 편집 전에 칸에서 확대·이동해 둔 모습으로 보여 주려고 그 값도 보관한다.
-                const beforeAiCrop = previous?.beforeAi ? previous.beforeAiCrop : previous?.source ? previous.crop : undefined;
+                // 칸에 원본이 있으면(처음이거나 ↩로 되돌린 뒤) 지금 확대한 모습을, AI 결과가 있으면 전에 기억한 값을 쓴다.
+                const beforeAiCrop = previous?.source && (!previous.beforeAi || previous.source === previous.beforeAi) ? previous.crop : previous?.beforeAiCrop;
                 setSlotValue(slotKey!, { ...(image.source && image.source !== image.dataUrl ? { ...image, originDataUrl: image.dataUrl } : image), ...(beforeAi ? { beforeAi, ...(beforeAiCrop ? { beforeAiCrop } : {}) } : {}) });
                 if (previous?.dataUrl) returned.push(poolOriginal(previous));
               }
@@ -6416,7 +6417,8 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost, patch }: 
       return;
     }
     if (!current.beforeAi) return;
-    const reset = { zoom: 1, x: 0, y: 0, brightness: 0, sharpness: 0, angle: 0 };
+    // 2026-12-28 AI 편집 전에 확대·이동해 둔 모습이 있으면 그 모습으로 되돌린다(다시 편집할 때 같은 부분이 간다).
+    const reset = current.beforeAiCrop || { zoom: 1, x: 0, y: 0, brightness: 0, sharpness: 0, angle: 0 };
     const dataUrl = await renderSquareCrop(current.beforeAi, reset);
     onChange({ ...current, dataUrl, source: current.beforeAi, crop: reset, originDataUrl: dataUrl, ai: false, preEnhance: undefined, preEraseSource: undefined, review: undefined, aiResult: { dataUrl: current.dataUrl, source: current.source, crop: current.crop, preEnhance: current.preEnhance, originDataUrl: current.originDataUrl, ai: current.ai } });
   };

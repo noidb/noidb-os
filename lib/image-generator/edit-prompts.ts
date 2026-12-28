@@ -129,6 +129,7 @@ function productPrompt({ body, recolorTarget }: EditPromptInput) {
     color,
     [
       "Also remove paper tags, display cards, price labels, loose decorations and other products beside this one; several colors or copies of this product arranged together as one set all stay.",
+      "A clear glass, white or ivory dish or tray visible in the photo is part of this shot, not an unrelated object: keep it, even partly visible, with its rim continuous.",
       "If removing a tag leaves a post, clasp or link cut off, complete only that hidden part by copying the matching visible piece in this photo.",
       WATERMARK_RULE,
       SQUARE_RULE,
