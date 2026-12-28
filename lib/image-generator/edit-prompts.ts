@@ -85,7 +85,7 @@ export function backgroundLine(style: string) {
 
 const METALS: Record<string, string> = {
   rosegold: "rose gold (warm pinkish copper-gold)",
-  silver: "bright polished silver (luminous white metal with crisp, darker reflections, never flat white or dull gray)",
+  silver: "real stainless-steel silver (neutral light-to-medium gray metal, not blue or warm; clean bright highlights with crisp dark reflections along the edges and side faces, clearly metallic; never chalky white or a flat dull gray)",
   gold: "warm classic yellow gold",
   black: "glossy jet-black plated metal",
   white: "glossy pearl-white plated metal",
