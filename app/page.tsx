@@ -2053,16 +2053,19 @@ export default function Home() {
   // 브라우저는 선택한 상품등록자동저장 폴더의 전체 경로를 알려주지 않으므로 처음 한 번만 사용자가 입력한다.
   // 쿠팡 대량상품등록 자동 입력: 확장이 견적서·이미지·라벨을 올리고 체크한 뒤 '파일 검증하기'까지 누른다(최종 제출은 직접).
   // 2026-12-17 저장해 둔 경로가 없으면 연결한 폴더가 '상품등록자동저장'일 때 기본 경로를 쓴다(경로 복사 버튼을 먼저 안 눌러도 됨).
-  const readProductDbBase = () => {
+  // 2026-12-29 저장해 둔 경로의 마지막 폴더가 연결한 폴더와 다르면 옛 경로이므로 쓰지 않는다.
+  const readProductDbBase = (rootName?: string) => {
     let base = "";
     try { base = localStorage.getItem(PRODUCT_DB_PATH_KEY) || ""; } catch { /* 저장공간을 못 쓰면 기본 경로 */ }
-    if (!base && (dbHandle?.name || dbFolderName) === "상품등록자동저장") base = DEFAULT_PRODUCT_DB_PATH;
+    const folder = rootName || dbHandle?.name || dbFolderName;
+    if (base && folder && base.replace(/[\\/]+$/, "").split(/[\\/]/).pop() !== folder) base = "";
+    if (!base && folder === "상품등록자동저장") base = DEFAULT_PRODUCT_DB_PATH;
     return base;
   };
 
-  const startAutoRegister = () => {
+  const startAutoRegister = async () => {
     if (!model || !product.category || !registrationUploadReady || registrationUploadReady.model !== model) return setAutoRegisterMessage("먼저 '전체 파일 저장'을 끝내 주세요.");
-    const base = readProductDbBase();
+    const base = readProductDbBase(dbHandle ? (await resolveProductDbRoot(dbHandle).catch(() => dbHandle)).name : undefined);
     if (!base) return setAutoRegisterMessage("먼저 '폴더 경로 복사'를 한 번 눌러 상품등록자동저장 폴더 경로를 입력해 주세요(한 번만).");
     const requestId = `reg_${Date.now()}`;
     const names = registrationUploadReady.files.filter(path => !path.includes("/")).map(path => path.split("/").pop() || path);
@@ -2398,7 +2401,8 @@ export default function Home() {
   const autoRegisterGroup = async (group: { key: string; gender: string; category: string; models: number; skuCount: number; records: QuoteQueueRecord[] }) => {
     setExportArea("quote");
     if (!dbHandle) return setExportMessage("먼저 상품등록자동저장 폴더를 선택해주세요.");
-    const base = readProductDbBase();
+    if (!(await ensureReadWritePermission(dbHandle))) return setExportMessage("상품등록자동저장 폴더 권한이 필요합니다.");
+    const base = readProductDbBase((await resolveProductDbRoot(dbHandle)).name);
     if (!base) return setExportMessage("먼저 모델 화면의 '폴더 경로 복사'를 한 번 눌러 상품등록자동저장 폴더 경로(예: G:\\내 드라이브\\전체제품사진\\상품등록자동저장)를 입력해 주세요(한 번만).");
     if (!window.confirm(`${group.gender} ${group.category} 묶음(${group.models.toLocaleString()}모델 · ${group.skuCount.toLocaleString()} SKU행)을 쿠팡 대량등록에 자동으로 올립니다.\n마지막에 '파일 검증하기'까지 눌러, 검증이 끝나면 실제 등록이 진행됩니다.\n계속할까요?`)) return;
     setQuoteQueueBusy(group.key);
