@@ -1534,6 +1534,11 @@ export default function Home() {
     void syncRegisteredModels().then(setRegisteredModels).catch(() => undefined);
   }, []);
 
+  // 2026-12-29 묶음에서 아직 쿠팡에 안 올린 것만 세고 만든다('✓등록됨'은 뺀다).
+  const notRegistered = <T extends { model: string }>(records: T[], registered: Record<string, string>) =>
+    records.filter(record => !(record.model.trim().toLowerCase() in registered));
+  const modelCount = (records: { model: string }[]) => new Set(records.map(record => record.model.trim().toLowerCase())).size;
+
   const quoteGroups = useMemo(() => {
     const groups = new Map<string, { key: string; gender: string; category: string; models: number; modelNames: string[]; skuCount: number; records: QuoteQueueRecord[] }>();
     quoteQueue.forEach(record => {
@@ -2363,12 +2368,18 @@ export default function Home() {
         .filter((record: QuoteQueueRecord) => record.gender === group.gender && record.category === group.category);
       if (!latestRecords.length) throw new Error("이 카테고리의 견적서 대기목록이 비어 있습니다.");
       setQuoteQueue(Array.isArray(queueData.records) ? queueData.records : []);
-      const latestSkuCount = latestRecords.reduce(
+      const registered = await syncRegisteredModels().catch(() => readRegisteredModels());
+      setRegisteredModels(registered);
+      const todo: QuoteQueueRecord[] = notRegistered<QuoteQueueRecord>(latestRecords, registered);
+      if (!todo.length) throw new Error("이 묶음은 모두 '✓등록됨'이라 견적서에 넣을 상품이 없습니다.");
+      const skipped = modelCount(latestRecords) - modelCount(todo);
+      const skippedNote = skipped ? ` (등록됨 ${skipped}모델은 뺐습니다)` : "";
+      const latestSkuCount = todo.reduce(
         (sum: number, record: QuoteQueueRecord) => sum + Number(record.skuCount || 0),
         0
       );
       setExportMessage(`${group.gender} ${group.category} 최신 정보로 묶음 견적서를 만들고 있습니다...`);
-      const response = await requestQuote({ payloads: latestRecords.map((record: QuoteQueueRecord) => record.payload), saveToDrive: true });
+      const response = await requestQuote({ payloads: todo.map((record: QuoteQueueRecord) => record.payload), saveToDrive: true });
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
         throw new Error(data.error || "묶음 견적서 생성 실패");
@@ -2376,7 +2387,7 @@ export default function Home() {
       const encodedName = response.headers.get("X-Download-Name") || "";
       const name = encodedName ? decodeURIComponent(encodedName) : `견적서_${group.gender}_${group.category}.${latestSkuCount > 1000 ? "zip" : "xlsx"}`;
       const blob = await response.blob();
-      const summary = `${group.gender} ${group.category} · ${latestRecords.length}모델 · ${latestSkuCount.toLocaleString()} SKU`;
+      const summary = `${group.gender} ${group.category} · ${modelCount(todo)}모델 · ${latestSkuCount.toLocaleString()} SKU${skippedNote}`;
       // 2026-11-13: 서버가 G:\내 드라이브\전체제품사진\상품등록자동저장\<카테고리> 폴더에 자동 저장했으면 저장창·다운로드 없이 완료 문구만 보여 준다.
       if (response.headers.get("X-NOIDB-Drive-Saved") === "true") {
         const driveFolder = decodeURIComponent(response.headers.get("X-NOIDB-Drive-Folder") || `전체제품사진\\상품등록자동저장\\${group.category}`);
@@ -2391,10 +2402,10 @@ export default function Home() {
         // 카테고리 폴더 원본 저장과 별도로 검수용 사본을 브라우저 다운로드에도 보냅니다.
         // 브라우저 다운로드 목록에서 누르면 Excel로 바로 열 수 있습니다.
         downloadBlobFile(blob, name);
-        setExportMessage(withQuoteTemplateNote(`${group.gender} ${group.category} · ${latestRecords.length}모델 · ${latestSkuCount.toLocaleString()} SKU 최신 묶음 견적서 저장 완료 → ${savedPath} · 검수용 파일도 다운로드했습니다. 브라우저 다운로드 목록에서 눌러 Excel로 여세요.`));
+        setExportMessage(withQuoteTemplateNote(`${group.gender} ${group.category} · ${modelCount(todo)}모델 · ${latestSkuCount.toLocaleString()} SKU 최신 묶음 견적서 저장 완료${skippedNote} → ${savedPath} · 검수용 파일도 다운로드했습니다. 브라우저 다운로드 목록에서 눌러 Excel로 여세요.`));
       } else {
         downloadBlobFile(blob, name);
-        setExportMessage(withQuoteTemplateNote(`${group.gender} ${group.category} · ${latestRecords.length}모델 · ${latestSkuCount.toLocaleString()} SKU 최신 묶음 견적서 다운로드 완료 · 상품등록자동저장 폴더를 선택하면 ${group.category} 폴더에 바로 저장됩니다.`));
+        setExportMessage(withQuoteTemplateNote(`${group.gender} ${group.category} · ${modelCount(todo)}모델 · ${latestSkuCount.toLocaleString()} SKU 최신 묶음 견적서 다운로드 완료${skippedNote} · 상품등록자동저장 폴더를 선택하면 ${group.category} 폴더에 바로 저장됩니다.`));
       }
     } catch (error) {
       setExportMessage(`오류: ${error instanceof Error ? error.message : "묶음 견적서 생성 실패"}`);
@@ -2409,7 +2420,6 @@ export default function Home() {
     if (!dbHandle) return setExportMessage("먼저 상품등록자동저장 폴더를 선택해주세요.");
     const base = readProductDbBase();
     if (!base) return setExportMessage("먼저 모델 화면의 '폴더 경로 복사'를 한 번 눌러 상품등록자동저장 폴더 경로(예: G:\\내 드라이브\\전체제품사진\\상품등록자동저장)를 입력해 주세요(한 번만).");
-    if (!window.confirm(`${group.gender} ${group.category} 묶음(${group.models.toLocaleString()}모델 · ${group.skuCount.toLocaleString()} SKU행)을 쿠팡 대량등록에 자동으로 올립니다.\n마지막에 '파일 검증하기'까지 눌러, 검증이 끝나면 실제 등록이 진행됩니다.\n계속할까요?`)) return;
     setQuoteQueueBusy(group.key);
     try {
       if (!(await ensureReadWritePermission(dbHandle))) throw new Error("상품등록자동저장 폴더 권한이 필요합니다.");
@@ -2424,9 +2434,14 @@ export default function Home() {
       // 다른 PC에서 올린 기록까지 확인하지 못하면 중복 등록을 막기 위해 멈춘다.
       const alreadyRegistered = await syncRegisteredModels().catch(() => { throw new Error("다른 PC의 등록 기록을 확인하지 못해 멈췄습니다. 잠시 뒤 다시 눌러 주세요."); });
       setRegisteredModels(alreadyRegistered);
-      const todo = latest.filter(record => !(record.model.trim().toLowerCase() in alreadyRegistered));
-      if (!todo.length) throw new Error("이 묶음은 모두 쿠팡에 올린 모델이에요(회색 '등록됨'). 다시 올리려면 그 모델을 저장 당시 화면에서 다시 저장해 주세요.");
-      if (todo.length < latest.length) setExportMessage(`이미 올린 ${latest.length - todo.length}모델은 빼고 새 ${todo.length}모델만 올립니다...`);
+      const todo: QuoteQueueRecord[] = notRegistered<QuoteQueueRecord>(latest, alreadyRegistered);
+      if (!todo.length) throw new Error("올릴 것이 없습니다. 이 묶음은 모두 쿠팡에 올린 모델이에요(회색 '✓등록됨'). 다시 올리려면 그 모델을 저장 당시 화면에서 다시 저장해 주세요.");
+      const skipped = modelCount(latest) - modelCount(todo);
+      const rows = todo.reduce((sum, record) => sum + Number(record.skuCount || 0), 0);
+      if (!window.confirm(`${group.gender} ${group.category} 새 상품 ${modelCount(todo).toLocaleString()}모델 · ${rows.toLocaleString()} SKU행을 쿠팡 대량등록에 자동으로 올립니다.\n${skipped ? `(✓등록됨 ${skipped.toLocaleString()}모델은 빼고 올립니다)\n` : ""}마지막에 '파일 검증하기'까지 눌러, 검증이 끝나면 실제 등록이 진행됩니다.\n계속할까요?`)) {
+        setExportMessage("쿠팡 자동 입력을 취소했습니다.");
+        return;
+      }
       const result = await runBundleRegistration({
         gender: group.gender, category: group.category, base, root,
         records: todo.map(record => ({ model: record.model, skuCount: Number(record.skuCount || 0), payload: record.payload })),
@@ -5797,7 +5812,7 @@ export default function Home() {
                 return bundle ? (
                   <button type="button" className="softPinkButton" disabled={Boolean(quoteQueueBusy)} onClick={() => void autoRegisterGroup(bundle)}
                     title="이 모델이 든 묶음 견적서·이미지·라벨을 쿠팡 대량등록에 자동으로 올리고 '파일 검증하기'까지 누릅니다.">
-                    {bundle.gender} {bundle.category} 묶음({bundle.models.toLocaleString()}모델) 쿠팡에 자동 입력
+                    {bundle.gender} {bundle.category} 새 상품 {modelCount(notRegistered(bundle.records, registeredModels)).toLocaleString()}모델 쿠팡에 자동 입력
                   </button>
                 ) : (
                   <>
@@ -5928,7 +5943,7 @@ export default function Home() {
               <div className="quoteGroupItem" key={group.key}>
                 <div>
                   <strong>{group.gender} · {group.category}</strong>
-                  <span>{group.models.toLocaleString()}모델 · {group.skuCount.toLocaleString()} SKU행</span>
+                  <span>{group.models.toLocaleString()}모델 · {group.skuCount.toLocaleString()} SKU행{modelCount(notRegistered(group.records, registeredModels)) < group.models && ` · 올릴 것 ${modelCount(notRegistered(group.records, registeredModels)).toLocaleString()}모델`}</span>
                   <span className="quoteModelNames quoteModelHead">
                     포함 모델 {group.modelNames.length.toLocaleString()}개
                     {group.modelNames.length > 6 && (
