@@ -89,7 +89,7 @@ const originalFetch = globalThis.fetch;
 const previousKey = process.env.OPENAI_API_KEY;
 process.env.OPENAI_API_KEY = "local-test-only";
 try {
-  async function simulate({ appearance, failReview = false, noFace = false, poseVary = false, sectionKind = "wear", anchor = false, anchorFace = true, setLook = "same", slotRole = "", skinTone = "natural", finish = "ok", scene = "new", geometry = "same", poseStatus = "same", human = "yes", saveMode = false, productBox = "none" }) {
+  async function simulate({ appearance, failReview = false, noFace = false, poseVary = false, sectionKind = "wear", anchor = false, anchorFace = true, setLook = "same", slotRole = "", skinTone = "natural", finish = "ok", scene = "new", props = "ok", geometry = "same", poseStatus = "same", human = "yes", saveMode = false, productBox = "none" }) {
     const calls = [];
     globalThis.fetch = async (url, options) => {
       calls.push(url);
@@ -119,15 +119,16 @@ try {
         if (instruction.startsWith("Image 1 is the ORIGINAL")) {
           if (failReview) return new Response(null, { status: 502 });
           if (sectionKind === "wear" && human !== "no") {
-            assert.match(instruction, anchor ? /Answer exactly 10 lines/ : /Answer exactly 9 lines/);
+            assert.match(instruction, anchor ? /Answer exactly 11 lines/ : /Answer exactly 10 lines/);
             assert.match(instruction, /SKIN_TONE/);
             if (anchor) assert.match(instruction, /SET_LOOK/);
             assert.match(instruction, /FACE_APPEARANCE/);
             assert.match(instruction, /HAIR_APPEARANCE/);
           }
           assert.match(instruction, /FINISH:/);
+          assert.match(instruction, /PROPS: retained/);
           assert.equal(payload.input[0].content[1].detail, "high");
-          return Response.json({ output: [{ content: [{ text: `WATERMARK: no\nPRODUCT: ${geometry}\nPOSE: ${poseStatus}\nGENDER: same\nTATTOO: no\n` + (appearance || "") + (anchor ? "\nSET_LOOK: " + setLook + "\nBACKGROUND: same" : "") + (sectionKind === "wear" ? "\nSKIN_TONE: " + skinTone : "") + "\nFINISH: " + finish + "\nSCENE: " + scene }] }] });
+          return Response.json({ output: [{ content: [{ text: `WATERMARK: no\nPRODUCT: ${geometry}\nPOSE: ${poseStatus}\nGENDER: same\nTATTOO: no\n` + (appearance || "") + (anchor ? "\nSET_LOOK: " + setLook + "\nBACKGROUND: same" : "") + (sectionKind === "wear" ? "\nSKIN_TONE: " + skinTone : "") + "\nFINISH: " + finish + "\nSCENE: " + scene + "\nPROPS: " + props }] }] });
         }
       }
       throw new Error("Unexpected external request: " + url);
@@ -171,6 +172,14 @@ try {
   assert.equal(badScene.approved, false);
   assert.ok(badScene.warnings.some(w => w.includes("배경 연출")));
   assert.equal((await simulate({ sectionKind: "product", slotRole: "thumbnail", scene: "unchanged" })).approved, true);
+  const unchangedProps = await simulate({ sectionKind: "product", slotRole: "detail", scene: "new", props: "retained" });
+  assert.equal(unchangedProps.approved, false);
+  assert.ok(unchangedProps.warnings.some(w => w.includes("촬영 소품")));
+  assert.equal((await simulate({ sectionKind: "product", slotRole: "thumbnail", props: "retained" })).approved, false);
+  assert.equal((await simulate({ appearance: matcher, props: "retained" })).approved, false);
+  assert.match(productPrompt, /Remove every non-product logo, colored text/);
+  assert.match(productPrompt, /even when white or clear or physically supporting the product/);
+  assert.match(productPrompt, /Do not just change the old object/);
   const rotated = await simulate({ sectionKind: "product", geometry: "changed", poseStatus: "changed" });
   assert.equal(rotated.approved, false);
   const mislabeled = await simulate({ sectionKind: "wear", human: "no", anchor: true });
