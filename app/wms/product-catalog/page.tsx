@@ -8,7 +8,7 @@ import { categoryNames, normalizeProductOptions } from "@/lib/product-options/de
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { resolveDisplayNameAndOption } from "@/lib/wms/display-name";
 import type { ProductCatalogItem } from "@/lib/wms/product-catalog";
-import { MAX_SELECTED_PHOTOS, clearPhotoSearch, connectPhotoFolder, FOLDER_TIER_LABELS, loadPhotoSearch, loadSavedThumbnail, saveThumbnail, openPhotoFolders, openModelFolderDirect, openSavedPhotos, photoFolderName, photoFolderReady, photoSearchStage, setPhotoSearchStage, savePhotoSearch, searchPhotoFolder, savePreparedPhotos, photoScanIssues, noteScanIssue, inspectPhotoFolders, type FolderInspectRow, type FolderTier, type LocalPhoto } from "@/lib/image-search/browser-folder";
+import { MAX_SELECTED_PHOTOS, clearPhotoSearch, connectPhotoFolder, FOLDER_TIER_LABELS, loadPhotoSearch, loadSavedThumbnail, saveThumbnail, openPhotoFolders, openModelFolderDirect, openSavedPhotos, photoFolderName, photoFolderReady, photoSearchStage, setPhotoSearchStage, savePhotoSearch, searchPhotoFolder, savePreparedPhotos, photoScanIssues, noteScanIssue, inspectPhotoFolders, type FolderInspectRow, type FolderTier, type LocalPhoto, withPrepareTimeout, PrepareTimeoutError } from "@/lib/image-search/browser-folder";
 import { finishWaitingFolder, modelsInFolderName } from "@/lib/image-search/browser-folder";
 import { ensureReadWritePermission, loadDirectoryHandle, resolveProductDbRoot } from "@/lib/product-db/idb";
 import { findNewProductFolders, loadWaitingFolders, openNewProductFolder, readProductInfoText, refreshWaitingFolders, type NewProductFolder, type WaitingFolders } from "@/lib/image-search/browser-folder";
@@ -359,6 +359,8 @@ export default function ProductCatalogPage() {
   /** 신상품 모델 → 찾은 사진 폴더 경로. 이 모델 카드의 '사진검색'은 연결표 대신 이 폴더를 연다. */
   const newModelFolders = useRef<Record<string, string>>({});
   const [preparing, setPreparing] = useState("");
+  const [prepareStep, setPrepareStep] = useState("");
+  const preparingRef = useRef("");
   // 2026-11-10 신상등록대기 '등록완료 정리' 진행 중인 폴더 / 카드별 안내
   const [finishing, setFinishing] = useState("");
   const [finishMessages, setFinishMessages] = useState<Record<string, string>>({});
@@ -1406,8 +1408,8 @@ export default function ProductCatalogPage() {
       setFolderMessage(`${modelName}: 사진 검색이 아직 끝나지 않았습니다. 끝날 때까지 기다리거나 '검색 멈춤'을 누른 뒤 등록 준비를 눌러주세요.`);
       return;
     }
-    if (preparing) {
-      setFolderMessage(`${preparing}: 등록 준비가 아직 진행 중입니다. 잠시 기다려주세요.`);
+    if (preparingRef.current) {
+      setFolderMessage(`${preparingRef.current}: 등록 준비가 아직 진행 중입니다. 잠시 기다려주세요.`);
       return;
     }
     // 2026-10-23 사용자 요청: 등록 화면은 이 화면을 바꾸지 않고 새 탭으로 연다.
@@ -1415,13 +1417,27 @@ export default function ProductCatalogPage() {
     let registrationTab: Window | null = null;
     try { registrationTab = window.open("about:blank", "_blank"); } catch { registrationTab = null; }
     const closeRegistrationTab = () => { try { registrationTab?.close(); } catch { /* 이미 닫힘 */ } };
+    // 2026-12-28 준비가 오래 걸리면 눌리지 않은 것처럼 보였다 → 버튼·아래 안내·새 탭에 진행 상황을 보여 준다.
+    preparingRef.current = modelName;
+    setPreparing(modelName);
+    const showStep = (step: string) => {
+      setPrepareStep(step);
+      setFolderMessage(`${modelName}: 등록 준비 중입니다. ${step}`);
+      try {
+        if (registrationTab) {
+          registrationTab.document.title = "등록 준비 중";
+          registrationTab.document.body.textContent = `${modelName} 등록 준비 중입니다. ${step} (이 탭은 닫지 말고 기다려 주세요)`;
+        }
+      } catch { /* 표시만 못 해도 준비는 계속한다 */ }
+    };
+    const finishPreparing = () => { preparingRef.current = ""; setPreparing(""); setPrepareStep(""); };
+    showStep("저장한 사진을 확인하는 중…");
     // 새로고침 뒤에는 화면의 검색 결과가 비어 있으므로, 이 브라우저에 저장해 둔 검색 결과·선택을 먼저 되살린다.
     if (!state) {
-      setPreparing(modelName);
       let restoreError = "";
-      const restored = await restoreSavedSearch(modelName).catch(error => { restoreError = error instanceof Error ? error.message : ""; return null; });
-      setPreparing("");
+      const restored = await withPrepareTimeout(restoreSavedSearch(modelName), "저장해 둔 사진 검색 결과").catch(error => { restoreError = error instanceof Error ? error.message : ""; return null; });
       if (!restored) {
+        finishPreparing();
         closeRegistrationTab();
         setFolderMessage(restoreError
           ? `${modelName}: ${restoreError}`
@@ -1436,15 +1452,14 @@ export default function ProductCatalogPage() {
     const chosenDetail = detailChoices[modelName] === "none" ? undefined : details.find(hit => hit.id === detailChoices[modelName]) || details[0];
     const selectedPhotos = (state?.hits || []).filter(hit => hit.selected && !brokenPhotoIds.has(hit.id) && !state?.hiddenIds?.includes(hit.id));
     const analysisId = selectedPhotos.some(hit => hit.id === state?.analysisId) ? state?.analysisId : selectedPhotos[0]?.id;
-    setPreparing(modelName);
-    setFolderMessage("");
     try {
-      const skippedPhotos = await savePreparedPhotos(modelName, selectedPhotos, analysisId);
+      const skippedPhotos = await savePreparedPhotos(modelName, selectedPhotos, analysisId, (done, total) => showStep(total ? `사진 ${done}/${total}장 읽는 중…` : "등록 화면을 여는 중…"));
+      showStep("등록 화면을 여는 중…");
       let skippedDetail = "";
       // 다시 열 때 기존 상세페이지 후보를 못 찾았으면, 전에 골라 둔 상세페이지를 지우지 않고 그대로 둔다.
       // ("사용하지 않음"을 고른 경우에만 비운다.)
       const keepPrevious = !chosenDetail && detailChoices[modelName] !== "none" && Boolean(await loadPreparedDetail(modelName).catch(() => null));
-      if (!keepPrevious) skippedDetail = await savePreparedDetail(modelName, chosenDetail);
+      if (!keepPrevious) skippedDetail = await withPrepareTimeout(savePreparedDetail(modelName, chosenDetail), "기존 상세페이지 파일");
       const skippedNote = [skippedPhotos.length ? `파일을 못 찾아 건너뛴 사진 ${skippedPhotos.length}장(${skippedPhotos.slice(0, 3).join(", ")}${skippedPhotos.length > 3 ? " 등" : ""})` : "", skippedDetail ? `상세페이지 ${skippedDetail} 건너뜀` : ""].filter(Boolean).join(" · ");
       window.localStorage.setItem(REREGISTRATION_PREP_KEY, JSON.stringify({ modelName, items: groupItems }));
       // 제품DB에 없는 로켓 미등록 모델은 신규 등록으로 연다(제품DB가 아니라 로켓 미등록 목록에서 기본정보를 채운다).
@@ -1489,9 +1504,9 @@ export default function ProductCatalogPage() {
     } catch (error) {
       closeRegistrationTab();
       console.error("등록 준비 실패", error);
-      setFolderMessage(`등록 준비를 저장하지 못했습니다. 브라우저 저장공간과 선택한 사진을 확인해주세요.${error instanceof Error && error.message ? ` (${error.message})` : ""}`);
+      setFolderMessage(error instanceof PrepareTimeoutError ? `${modelName}: ${error.message}` : `등록 준비를 저장하지 못했습니다. 브라우저 저장공간과 선택한 사진을 확인해주세요.${error instanceof Error && error.message ? ` (${error.message})` : ""}`);
       window.scrollTo({ top: 0, behavior: "smooth" });
-    } finally { setPreparing(""); }
+    } finally { finishPreparing(); }
   }
 
   /** 등록·제품DB 반영이 끝난 신상품 폴더의 사진을 상품등록자동저장/카테고리/모델/원본 으로 옮기고 신상등록대기에서 뺀다. */
@@ -1776,7 +1791,7 @@ export default function ProductCatalogPage() {
                       {group.items.some(isRocketPendingItem) && <div style={{ marginTop: 6, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}><RocketModelEditor compact items={group.items.filter(isRocketPendingItem)} onSaved={reloadRocketItems} /><RocketDeleteButton items={group.items.filter(isRocketPendingItem)} onDone={reloadRocketItems} /></div>}
                     </div>
                     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
-                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>{photos && !photos.loading && (() => { const count = photos.hits.filter(hit => hit.selected && !brokenPhotoIds.has(hit.id) && !photos.hiddenIds?.includes(hit.id)).length; return <button type="button" onClick={() => void downloadSelectedPhotos(group.modelName)} disabled={!count || Boolean(downloading)} title={count ? "선택한 사진을 내려받습니다. 여러 장이면 zip 하나로 받습니다." : "다운로드할 사진을 먼저 선택하세요."} style={{ ...neutralPillStyle, cursor: !count ? "not-allowed" : downloading ? "wait" : "pointer", opacity: count ? 1 : 0.55 }}>{downloading === group.modelName ? "내려받는 중…" : `선택 사진 다운로드 (${count}장)`}</button>; })()}{photos && !photos.loading && photos.hits.length > 0 && <button type="button" onClick={() => void openSelectedPhotoFolder(group.modelName)} title="선택한 사진(없으면 첫 사진)이 있는 폴더를 이 PC 탐색기로 엽니다. 다운로드가 필요 없습니다." style={{ ...neutralPillStyle, cursor: "pointer" }}>사진 폴더 열기</button>}<Link href={`/?reregisterModel=${encodeURIComponent(group.modelName)}`} onClick={event => { event.preventDefault(); if (!preparing) void prepareModel(group.modelName, group.items); }} aria-disabled={Boolean(preparing)} style={primaryPillStyle}>등록 준비</Link>{photos?.loading ? <button type="button" onClick={() => stopPhotoSearch(group.modelName)} title="지금까지 찾은 사진은 그대로 두고 검색을 멈춥니다." style={neutralPillStyle}>검색 멈춤</button> : <button type="button" onClick={() => void searchPhotos(first, group.items)} disabled={!group.modelName} style={{ ...pillStyle, cursor: "pointer" }}>사진검색</button>}{(photos || savedHints[group.modelName] !== undefined) && !photos?.loading && <button type="button" onClick={() => void resetPhotoSearch(group.modelName)} title="저장된 검색 결과와 선택을 모두 지웁니다. 사진 파일은 그대로입니다." style={neutralPillStyle}>사진 검색 초기화</button>}</div>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>{photos && !photos.loading && (() => { const count = photos.hits.filter(hit => hit.selected && !brokenPhotoIds.has(hit.id) && !photos.hiddenIds?.includes(hit.id)).length; return <button type="button" onClick={() => void downloadSelectedPhotos(group.modelName)} disabled={!count || Boolean(downloading)} title={count ? "선택한 사진을 내려받습니다. 여러 장이면 zip 하나로 받습니다." : "다운로드할 사진을 먼저 선택하세요."} style={{ ...neutralPillStyle, cursor: !count ? "not-allowed" : downloading ? "wait" : "pointer", opacity: count ? 1 : 0.55 }}>{downloading === group.modelName ? "내려받는 중…" : `선택 사진 다운로드 (${count}장)`}</button>; })()}{photos && !photos.loading && photos.hits.length > 0 && <button type="button" onClick={() => void openSelectedPhotoFolder(group.modelName)} title="선택한 사진(없으면 첫 사진)이 있는 폴더를 이 PC 탐색기로 엽니다. 다운로드가 필요 없습니다." style={{ ...neutralPillStyle, cursor: "pointer" }}>사진 폴더 열기</button>}<Link href={`/?reregisterModel=${encodeURIComponent(group.modelName)}`} onClick={event => { event.preventDefault(); void prepareModel(group.modelName, group.items); }} aria-disabled={Boolean(preparing)} style={primaryPillStyle}>{preparing === group.modelName ? `준비 중… ${prepareStep.match(/\d+\/\d+장/)?.[0] ?? ""}` : "등록 준비"}</Link>{photos?.loading ? <button type="button" onClick={() => stopPhotoSearch(group.modelName)} title="지금까지 찾은 사진은 그대로 두고 검색을 멈춥니다." style={neutralPillStyle}>검색 멈춤</button> : <button type="button" onClick={() => void searchPhotos(first, group.items)} disabled={!group.modelName} style={{ ...pillStyle, cursor: "pointer" }}>사진검색</button>}{(photos || savedHints[group.modelName] !== undefined) && !photos?.loading && <button type="button" onClick={() => void resetPhotoSearch(group.modelName)} title="저장된 검색 결과와 선택을 모두 지웁니다. 사진 파일은 그대로입니다." style={neutralPillStyle}>사진 검색 초기화</button>}</div>
                       {excludedModelKeys.has(group.key) && manualExclusions?.[clean(group.modelName)] ? <div style={{ display: "inline-flex", alignItems: "center", gap: 8, border: "1px solid #dfbdb2", borderRadius: 8, background: "#f6e3de", color: "#7f4032", fontWeight: 800, fontSize: 12, minHeight: 30, padding: "0 4px 0 12px" }}>
                         <span>✓ 재등록 제외됨 · {manualExclusions[clean(group.modelName)].reason}</span>
                         <button type="button" onClick={() => void changeExclusion(group.modelName, null)} disabled={Boolean(savingExclusion)} style={{ ...neutralPillStyle, minHeight: 24 }}>{savingExclusion === group.modelName ? "해제 중…" : "제외 해제"}</button>
