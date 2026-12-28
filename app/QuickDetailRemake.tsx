@@ -1297,6 +1297,20 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     return promise;
   }
 
+  // 2026-12-28 이 상품의 모델 얼굴. 처음 완성된 착용컷(‘확인 필요’가 떠도 포함)을 기억해 다음 사진·다시 편집에도 같은 얼굴을 보낸다.
+  // 예전에는 ‘확인 필요’ 결과가 참고에서 빠지고, 칸에서 다시 편집하면 작업이 초기화돼 사진마다 새 얼굴이 만들어졌다.
+  // 상품·분위기·의상·모델 요청이 바뀌면 새로 정한다(새로고침해도 초기화).
+  const faceAnchorRef = useRef<{ key: string; sectionId: string; dataUrl: string; used: boolean } | null>(null);
+  const facelessIdsRef = useRef(new Set<string>());
+  const faceAnchorKey = () => [modelName.trim(), category, productGender, style, outfit, outfitNote.trim(), modelNote.trim()].join("|");
+  /** 기억한 얼굴. 그 사진 하나만 다시 편집하는 경우(다른 사진에 쓴 적 없음)는 빼서 새 얼굴을 받을 수 있게 한다. */
+  function rememberedFace(sectionId: string): QuickDetailSection | undefined {
+    const saved = faceAnchorRef.current;
+    if (!saved || saved.key !== faceAnchorKey() || (saved.sectionId === sectionId && !saved.used)) return undefined;
+    saved.used = true;
+    return { id: "face-anchor", dataUrl: saved.dataUrl, kind: "wear", reason: "" };
+  }
+
   async function editSection(section: QuickDetailSection, lookAnchor?: QuickDetailSection, signal?: AbortSignal, styleAnchor?: QuickDetailSection): Promise<QuickDetailSection | null> {
     const isWear = section.kind === "wear";
     if (isWear && !wearLookRef.current) wearLookRef.current = makeWearLook(style);
@@ -1331,7 +1345,7 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
     }).catch(error => { if (error instanceof DOMException && error.name === "TimeoutError") throw new Error("AI 편집 답이 5분이 넘도록 오지 않아 멈췄습니다. 서버가 느리거나 사진이 커서일 수 있습니다. 잠시 후 다시 눌러 주세요(이 사진 비용이 나갔는지는 OpenAI 사용량에서 확인하세요)."); throw error; });
     // 서버가 JSON이 아닌 글자(용량 초과·시간 초과 등)를 돌려줘도 알아보기 쉬운 안내가 나오게 한다.
     const raw = await response.text();
-    let data: { imageDataUrl?: string; error?: string; warnings?: string[]; approved?: boolean; costKrw?: number; editCount?: number } = {};
+    let data: { imageDataUrl?: string; error?: string; warnings?: string[]; approved?: boolean; costKrw?: number; editCount?: number; faceVisible?: boolean; faceReusable?: boolean } = {};
     try { data = JSON.parse(raw) as typeof data; } catch { /* JSON이 아닌 응답 */ }
     if (!response.ok || !data.imageDataUrl) {
       if (data.error) throw new Error(data.error);
@@ -1341,6 +1355,10 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
     }
     if (typeof data.costKrw === "number") { editCostRef.current.krw += data.costKrw; editCostRef.current.edits += data.editCount || 1; editCostRef.current.photos += 1; }
     if (data.warnings?.length) editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: ${data.warnings.join(", ")}`);
+    if (isWear) {
+      if (data.faceVisible === false) facelessIdsRef.current.add(section.id);
+      else if (data.faceReusable !== false && faceAnchorRef.current?.key !== faceAnchorKey()) faceAnchorRef.current = { key: faceAnchorKey(), sectionId: section.id, dataUrl: data.imageDataUrl, used: false };
+    }
     if (data.approved === false) {
       rejectedResultsRef.current.push({ dataUrl: data.imageDataUrl, kind: section.kind, slotKey: slotKeyBySection.current[section.id], reason: data.warnings?.length ? data.warnings.join(" · ").slice(0, 120) : "제품·배경 점검 불합격", source: section.dataUrl });
       editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진은 점검에서 확인이 필요하다고 나와 '⚠ 확인 필요'로 표시했습니다(결과는 버리지 않았고 다시 그리지도 않았습니다).`);
@@ -1418,8 +1436,10 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
           setMessage(`체크한 사진 ${total}장 중 ${runIndex + 1}번째를 AI 편집하고 있습니다. 완성된 사진은 그대로 보관됩니다.`);
           // 기준 얼굴로 정한 착용컷이 있으면 그 사진을, 없으면 먼저 끝난 착용컷을 기준으로 삼는다.
           const chosenAnchor = effAnchorId && effAnchorId !== section.id ? (byId.get(effAnchorId) ?? workingSections.find(item => item.id === effAnchorId)) : undefined;
+          // 사용자가 정한 기준 착용컷이 있으면 이후 다시 편집에도 그 얼굴을 기억한다.
+          if (chosenAnchor?.kind === "wear") faceAnchorRef.current = { key: faceAnchorKey(), sectionId: chosenAnchor.id, dataUrl: chosenAnchor.dataUrl, used: true };
           const lookAnchor = section.kind === "wear"
-            ? (chosenAnchor && chosenAnchor.kind === "wear" ? chosenAnchor : workingSections.map(item => byId.get(item.id)).find((item): item is QuickDetailSection => Boolean(item) && item!.kind === "wear"))
+            ? (chosenAnchor && chosenAnchor.kind === "wear" ? chosenAnchor : rememberedFace(section.id) ?? workingSections.map(item => byId.get(item.id)).find((item): item is QuickDetailSection => Boolean(item) && item!.kind === "wear" && !facelessIdsRef.current.has(item!.id)))
             : undefined;
           const chosenStyle = effStyleId && effStyleId !== section.id ? (byId.get(effStyleId) ?? workingSections.find(item => item.id === effStyleId)) : undefined;
           const styleAnchor = section.kind !== "wear" && chosenStyle && chosenStyle.kind !== "wear" ? chosenStyle : undefined;

@@ -249,7 +249,7 @@ async function faceStillSame(originalUrl: string, editedUrl: string, apiKey: str
 }
 
 /** 2026-12-17 얼굴 전용 2차 편집: 1차 결과에서 얼굴 이목구비·옆모습 윤곽만 새로 그린다(귀·귀걸이·머리·옷·배경·구도는 그대로). */
-async function redrawFaceOnly(editedDataUrl: string, faceText: string, apiKey: string, size: string, spend: Spend): Promise<string | null> {
+async function redrawFaceOnly(editedDataUrl: string, faceText: string, apiKey: string, size: string, spend: Spend, modelPhoto = ""): Promise<string | null> {
   try {
     const parsed = parseDataUrl(editedDataUrl);
     const form = new FormData();
@@ -257,12 +257,16 @@ async function redrawFaceOnly(editedDataUrl: string, faceText: string, apiKey: s
     form.append("size", size);
     form.append("quality", "medium");
     form.append("output_format", "jpeg");
-    form.append("prompt", `Redraw ONLY the face of the person in this photo as a clearly DIFFERENT person. New face: ${faceText}. Change the eye shape and size, eyebrows, nose, lips and mouth (the lips must not stick out more than the new face describes), chin, jawline, cheeks and the face outline; when the face is seen from the side, redraw the side profile outline (forehead, nose, lips, chin) as well, so that someone who knew the old face would not recognize it. The face must be a natural, attractive adult with realistic skin and pores. KEEP EXACTLY THE SAME, pixel for pixel where possible: the head position, angle and tilt, the gaze direction, the crop and zoom, the ear, every earring, necklace, hat or other product (shape, size, position, color), the hair color and shape, the neck, hands, clothing, background and lighting. Do not touch anything outside the face. Never add any accessory.`);
+    form.append("prompt", `Redraw ONLY the face of the person in this photo as a clearly DIFFERENT person. New face: ${faceText}. Change the eye shape and size, eyebrows, nose, lips and mouth (the lips must not stick out more than the new face describes), chin, jawline, cheeks and the face outline; when the face is seen from the side, redraw the side profile outline (forehead, nose, lips, chin) as well, so that someone who knew the old face would not recognize it. The face must be a natural, attractive adult with realistic skin and pores. KEEP EXACTLY THE SAME, pixel for pixel where possible: the head position, angle and tilt, the gaze direction, the crop and zoom, the ear, every earring, necklace, hat or other product (shape, size, position, color), the hair color and shape, the neck, hands, clothing, background and lighting. Do not touch anything outside the face. Never add any accessory.` + (modelPhoto ? " MODEL OF THIS SET (overrides the new face text above): the SECOND input image shows the model. The new face in the FIRST image must be exactly that same person (same face shape, eyebrows, eyes, nose, lips and jawline), seen from the angle of the FIRST image. Take ONLY the facial identity from the SECOND image: never its pose, gaze, crop, hair, clothing, background, jewelry or any product." : ""));
     form.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), "reference-1.jpg");
+    if (modelPhoto) {
+      const model = parseDataUrl(modelPhoto);
+      form.append("image[]", new Blob([model.buffer], { type: model.mime }), "model-of-set.jpg");
+    }
     const res = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form, signal: AbortSignal.timeout(130000) });
     if (!res.ok) return null;
     const json = await res.json() as { data?: Array<{ b64_json?: string }>; usage?: ImageUsage };
-    addImageCost(spend, json.usage, size, 1);
+    addImageCost(spend, json.usage, size, modelPhoto ? 2 : 1);
     const b64 = json.data?.[0]?.b64_json;
     return b64 ? `data:image/jpeg;base64,${b64}` : null;
   } catch { return null; }
@@ -604,7 +608,7 @@ export async function POST(request: NextRequest) {
     if (kind !== "model-template" && !references.length) return NextResponse.json({ error: "생성에 사용할 승인 이미지나 제품 사진이 없습니다." }, { status: 400 });
     if (allReferences.some(item => (item.dataUrl?.length || 0) > 8_000_000)) return NextResponse.json({ error: "참고 사진 용량이 너무 큽니다." }, { status: 413 });
     let response: Response;
-    let redoEdit: ((dropRef?: boolean) => Promise<string | null>) | null = null;
+    let redoEdit: ((dropRef?: boolean, dropLook?: boolean) => Promise<string | null>) | null = null;
     // 2026-12-17 절약 모드: 결과를 1024px로 만들어 1장 비용을 약 30% 줄인다(추가 편집도 같은 크기).
     // 2026-12-22 고화질 모드: 한 장을 2880px(이 모델 최대 정사각형)로 만들어 부분 잘라쓰기에 쓴다.
     const editSize = kind === "quick-detail" && body.hiRes === true ? "2880x2880" : kind === "quick-detail" && body.saveMode !== true ? "1536x1536" : "1024x1024";
@@ -664,19 +668,25 @@ export async function POST(request: NextRequest) {
         form.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), `reference-${index + 1}.jpg`);
       });
       response = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form });
-      redoEdit = async (dropRef = false) => {
-        // 2026-12-14 상품 색·모양이 바뀌었을 때 1회 다시 편집. 착용컷은 두 번째 참고 사진(다른 색 옵션일 수 있음)을 빼고 원본만 보낸다.
+      redoEdit = async (dropRef = false, dropLook = false) => {
+        // 2026-12-14 상품 색·모양이 바뀌었을 때 1회 다시 편집.
+        // 2026-12-28 착용컷 모델 참고 사진은 구도·성별·문신 때문에 다시 할 때는 함께 보내 같은 얼굴을 지킨다. 상품이 바뀐 경우만 뺀다(다른 색 옵션을 베끼는 원인).
+        const lookPhoto = !dropLook && body.sectionKind === "wear" && body.hasLookReference === true ? sendRefs[1]?.dataUrl : undefined;
         // 2026-12-20 기준 사진은 재편집에도 항상 보낸다(배경·색 맞춤). 단 모양·각도가 바뀐 경우는 기준 사진의 배치를 베끼는 것이 원인일 수 있어 기준 없이 다시 한다(모양 우선).
         const keepStyle = !dropRef && body.hasStyleReference === true && !!styleRefImg;
-        const retryBody = { ...body, hasLookReference: false, hasStyleReference: keepStyle, matchProductColor: keepStyle && body.matchProductColor === true, hexOnly: !keepStyle && body.matchProductColor === true };
+        const retryBody = { ...body, hasLookReference: Boolean(lookPhoto), hasStyleReference: keepStyle, matchProductColor: keepStyle && body.matchProductColor === true, hexOnly: !keepStyle && body.matchProductColor === true };
         const retry = new FormData();
         retry.append("model", "gpt-image-2");
         retry.append("size", editSize);
         retry.append("quality", "medium");
         retry.append("output_format", "jpeg");
-        retry.append("prompt", promptFor(retryBody) + "\n\nSECOND ATTEMPT: the previous result changed the product, the framing, or failed to match the style reference. Copy the product from the FIRST input photo pixel for pixel: the same number of pearls, the same size of every pearl, the same post length, engraving, metal color and angles. If a SECOND input is present, copy its backdrop material, fabric texture, brightness and lighting only. Never replace it with a generic white studio backdrop and never copy its product. Change only the background, brightness and (if requested) color.");
+        retry.append("prompt", promptFor(retryBody) + (body.sectionKind === "wear" ? "\n\nSECOND ATTEMPT: the previous result changed the product or the framing, or missed a model rule. Keep the product and the composition of the FIRST input photo exactly (same angle, gaze, crop and zoom), and still apply every model change described above (face, hair, clothing, background)." + (lookPhoto ? " The SECOND input image is only the model identity reference: never copy its pose, crop or product." : "") : "\n\nSECOND ATTEMPT: the previous result changed the product, the framing, or failed to match the style reference. Copy the product from the FIRST input photo pixel for pixel: the same number of pearls, the same size of every pearl, the same post length, engraving, metal color and angles. If a SECOND input is present, copy its backdrop material, fabric texture, brightness and lighting only. Never replace it with a generic white studio backdrop and never copy its product. Change only the background, brightness and (if requested) color."));
         const parsed = parseDataUrl(sendRefs[0].dataUrl!);
         retry.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), "reference-1.jpg");
+        if (lookPhoto) {
+          const lookParsed = parseDataUrl(lookPhoto);
+          retry.append("image[]", new Blob([lookParsed.buffer], { type: lookParsed.mime }), "model-of-set.jpg");
+        }
         if (body.hasFaceReference === true && faceRef?.dataUrl) {
           const faceParsed = parseDataUrl(faceRef.dataUrl);
           retry.append("image[]", new Blob([faceParsed.buffer], { type: faceParsed.mime }), "model-face.jpg");
@@ -712,6 +722,7 @@ export async function POST(request: NextRequest) {
     let imageDataUrl = `data:image/jpeg;base64,${encoded}`;
     let warnings: string[] = [];
     let approved = true;
+    let faceReusable = true;
     const isWearEdit = kind === "quick-detail" && body.sectionKind === "wear";
     // 2026-12-14 제품컷도 구도(확대·자름)가 바뀌면 1회 다시 편집한다(점검의 POSE 줄).
     const expectedColor = matchRef ? "the same hue, saturation and brightness as the same product in image 3 (a well-lit photo of the same product; the output should NOT stay dull, dark or muddy if image 3 is bright and clean)" : colorRef ? "the same color as the product in image 3 (the color reference)" : String(body.color || "") === "navy" ? "a muted steel-blue navy (grayish slate blue, not dark midnight navy)" : "";
@@ -734,7 +745,7 @@ export async function POST(request: NextRequest) {
       // 2026-12-17 성별 바뀜·문신 남음도 같은 1회 재편집에 합친다(횟수는 늘리지 않음).
       if ((check.changed || check.pose || check.gender || check.tattoo || check.bg || check.color) && redoEdit && extraLeft > 0 && Date.now() - startedAt < 150000) {
         extraLeft -= 1;
-        const redone = await (redoEdit as (dropRef?: boolean) => Promise<string | null>)(check.changed || check.pose);
+        const redone = await (redoEdit as (dropRef?: boolean, dropLook?: boolean) => Promise<string | null>)(check.changed || check.pose, check.changed);
         if (redone) {
           const droppedRef = !isWearEdit && !!matchRef && (check.changed || check.pose);
           const recheck = await checkEditedResult(references[0].dataUrl, redone, apiKey, isWearEdit, droppedRef ? "" : expectedColor, checkTarget, droppedRef ? "" : (colorRef?.dataUrl || matchRef?.dataUrl || ""), !droppedRef && !isWearEdit ? styleRefImg?.dataUrl || "" : "", outfitAsk);
@@ -760,13 +771,15 @@ export async function POST(request: NextRequest) {
       // 상품(귀걸이)·구도가 바뀌거나 얼굴이 그래도 같으면 1차 결과를 그대로 쓰고 안내 문구를 띄운다. 사진 1장당 점검 2회+편집 1회가 추가될 수 있다.
       const faceExtraWarnings: string[] = [];
       if (isWearEdit && body.faceVisibleRead !== false && !poseAsked && extraLeft > 0 && Date.now() - startedAt < 150000) {
+        // 2026-12-28 기준(모델 참고) 사진이 있으면 얼굴만 다시 그릴 때도 그 얼굴로 그린다. 이미 그 얼굴이면 다시 그리지 않는다.
+        const modelPhoto = body.anchorUsed === true ? references[1]?.dataUrl || "" : "";
         const same = await faceStillSame(references[0].dataUrl, imageDataUrl, apiKey);
-        if (same === true) {
+        if (same === true && !(modelPhoto && (await faceStillSame(modelPhoto, imageDataUrl, apiKey)) === true)) {
           const lookFace = ((body.look || {}) as { face?: string }).face || "";
           const manFace = body.modelGender === "male";
           const faceText = (manFace ? "an adult MAN with a clearly masculine face (never a woman): " : "") + (modelNoteOf(body) || (lookFace ? `the same woman or man as the model of this set: ${lookFace}` : "a soft, youthful, friendly face with large round eyes with clear double eyelids, softly curved eyebrows, a small straight nose, small closed lips that do not protrude, a gentle flat side profile and a rounded small chin"));
           extraLeft -= 1;
-          const faceRedone = await redrawFaceOnly(imageDataUrl, faceText, apiKey, editSize, spend);
+          const faceRedone = await redrawFaceOnly(imageDataUrl, faceText, apiKey, editSize, spend, modelPhoto);
           if (faceRedone) {
             const faceCheck = await checkEditedResult(references[0].dataUrl, faceRedone, apiKey, true, expectedColor, checkTarget, "");
             const nowSame = await faceStillSame(references[0].dataUrl, faceRedone, apiKey);
@@ -787,12 +800,14 @@ export async function POST(request: NextRequest) {
         }
       }
       warnings = [...checkWarnings(check), ...faceExtraWarnings];
+      // 성별이 바뀌었거나 원본 얼굴이 그대로인 결과는 모델 얼굴로 기억하지 않는다.
+      faceReusable = !check.gender && !faceExtraWarnings.length;
       // 배경 기준을 썼다면 제품·구도·배경 중 하나라도 기준에서 벗어난 결과는 완료본으로 올리지 않는다.
       // 사용자가 못 본 채 등록 이미지에 섞이는 것보다 원본을 유지하고 다시 편집하게 하는 편이 안전하다.
       // 점검에 걸린 결과는 버리지 않고 approved=false로 보내 화면에서 해당 칸에 '⚠ 확인 필요'와 이유로 표시한다.
       approved = warnings.length === 0;
     }
-    return NextResponse.json({ imageDataUrl, approved, usage: data.usage || null, warnings, costKrw: Math.round(spend.usd * KRW_PER_USD), editCount: spend.edits });
+    return NextResponse.json({ imageDataUrl, approved, usage: data.usage || null, warnings, costKrw: Math.round(spend.usd * KRW_PER_USD), editCount: spend.edits, faceVisible: body.faceVisibleRead !== false, faceReusable });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "이미지 생성 중 문제가 생겼습니다." }, { status: 500 });
   }
