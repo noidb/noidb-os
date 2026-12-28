@@ -248,7 +248,8 @@ export async function openPhotoFolders(folderPaths: string[], modelKeys: string[
       if (!parent) continue;
       for await (const [name, entry] of (parent as any).entries()) {
         if (entry.kind !== "directory") continue;
-        if (exactNames.has(name.toLowerCase())) {
+        // 2026-12-29: 01 쪽 폴더는 "mb011347 엑스연결"처럼 모델명 뒤에 설명이 붙은 이름도 그 모델 폴더로 본다.
+        if (exactNames.has(name.toLowerCase()) || (segments[0] === "01" && isModelFolderName(name))) {
           label = "1차 · 이동된 모델 폴더";
           await collect(entry, [root.name, ...segments, name].join("/"));
         } else if (segments[0] === "02" && matches(name).length) {
