@@ -33,7 +33,7 @@ import { listenAiResultsFromOtherTabs } from "@/lib/image-generator/ai-results-t
 import { addKeptPhoto, deleteKeptPhotos, getKeptPhoto, getKeptPhotosForModel, listKeptPhotos } from "@/lib/image-generator/kept-photos";
 import ProductPatchModal, { type PatchCandidate } from "./ProductPatchModal";
 import ProductProtectionModal from "@/lib/image-generator/ProductProtectionModal";
-import { runBundleRegistration, readRegisteredModels, clearRegisteredModel } from "@/lib/supplier/bundle-register";
+import { runBundleRegistration, readRegisteredModels, clearRegisteredModel, syncRegisteredModels } from "@/lib/supplier/bundle-register";
 import { backupModelFiles, diffModelFiles, DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, recordedOutsideFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { autoMinComplyPrice } from "@/lib/domeggook/min-price";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
@@ -1520,7 +1520,10 @@ export default function Home() {
   };
   // 2026-12-17 쿠팡에 이미 올린 모델(칩을 회색 '등록됨'으로 표시, 다음 묶음 자동 입력에서 제외)
   const [registeredModels, setRegisteredModels] = useState<Record<string, string>>({});
-  useEffect(() => { setRegisteredModels(readRegisteredModels()); }, []);
+  useEffect(() => {
+    setRegisteredModels(readRegisteredModels());
+    void syncRegisteredModels().then(setRegisteredModels).catch(() => undefined);
+  }, []);
 
   const quoteGroups = useMemo(() => {
     const groups = new Map<string, { key: string; gender: string; category: string; models: number; modelNames: string[]; skuCount: number; records: QuoteQueueRecord[] }>();
@@ -2409,7 +2412,9 @@ export default function Home() {
       const latest: QuoteQueueRecord[] = (Array.isArray(queueData.records) ? queueData.records : []).filter((record: QuoteQueueRecord) => record.gender === group.gender && record.category === group.category);
       if (!latest.length) throw new Error("이 카테고리의 견적서 대기목록이 비어 있습니다.");
       // 2026-12-17 이미 쿠팡에 올린 모델은 빼고 새 모델만 올린다(중복 등록 방지).
-      const alreadyRegistered = readRegisteredModels();
+      // 다른 PC에서 올린 기록까지 확인하지 못하면 중복 등록을 막기 위해 멈춘다.
+      const alreadyRegistered = await syncRegisteredModels().catch(() => { throw new Error("다른 PC의 등록 기록을 확인하지 못해 멈췄습니다. 잠시 뒤 다시 눌러 주세요."); });
+      setRegisteredModels(alreadyRegistered);
       const todo = latest.filter(record => !(record.model.trim().toLowerCase() in alreadyRegistered));
       if (!todo.length) throw new Error("이 묶음은 모두 쿠팡에 올린 모델이에요(회색 '등록됨'). 다시 올리려면 그 모델을 저장 당시 화면에서 다시 저장해 주세요.");
       if (todo.length < latest.length) setExportMessage(`이미 올린 ${latest.length - todo.length}모델은 빼고 새 ${todo.length}모델만 올립니다...`);

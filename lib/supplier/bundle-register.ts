@@ -18,23 +18,45 @@ function markSent(sig: string, models: string[] = []) {
   try { const all = readSent(); all[sig] = new Date().toISOString(); localStorage.setItem(SENT_KEY, JSON.stringify(all)); } catch { /* 기록을 못 남겨도 진행 결과에는 영향 없음 */ }
   try {
     const byModel = readRegisteredModels();
-    for (const model of models) byModel[model.trim().toLowerCase()] = new Date().toISOString();
+    const removed = readMap(REMOVED_KEY);
+    for (const model of models) { byModel[model.trim().toLowerCase()] = new Date().toISOString(); delete removed[model.trim().toLowerCase()]; }
     localStorage.setItem(MODELS_KEY, JSON.stringify(byModel));
+    localStorage.setItem(REMOVED_KEY, JSON.stringify(removed));
   } catch { /* 무시 */ }
+  void syncRegisteredModels().catch(() => undefined);
 }
 
 // 2026-12-17 쿠팡 대량등록에 올린(검증 버튼까지 누른) 모델 기록. 목록 칩을 회색 '등록됨'으로 보이고 다음 묶음에서 자동 제외한다.
 const MODELS_KEY = "noidb-bundle-registered-models";
+// 2026-12-29 지운 기록도 남겨야 다른 PC의 예전 기록이 되살아나지 않는다.
+const REMOVED_KEY = "noidb-bundle-registered-removed";
+function readMap(key: string): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch { return {}; }
+}
 export function readRegisteredModels(): Record<string, string> {
-  try { return JSON.parse(localStorage.getItem(MODELS_KEY) || "{}") || {}; } catch { return {}; }
+  return readMap(MODELS_KEY);
+}
+/** 회사 PC·집 PC의 '등록됨' 기록을 서버에서 합친다. 실패하면 오류를 던진다. */
+export async function syncRegisteredModels(): Promise<Record<string, string>> {
+  const send: Record<string, { at: string; on: boolean }> = {};
+  for (const [model, at] of Object.entries(readMap(MODELS_KEY))) send[model] = { at, on: true };
+  for (const [model, at] of Object.entries(readMap(REMOVED_KEY))) if (!send[model] || send[model].at < at) send[model] = { at, on: false };
+  const response = await fetch("/api/wms/bundle-registered", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ models: send }), cache: "no-store" });
+  const data = await response.json();
+  if (!response.ok || !data.ok) throw new Error(data.error || "등록 기록을 확인하지 못했습니다.");
+  const on: Record<string, string> = {}, off: Record<string, string> = {};
+  for (const [model, entry] of Object.entries(data.models as Record<string, { at: string; on: boolean }>)) (entry.on ? on : off)[model] = entry.at;
+  try { localStorage.setItem(MODELS_KEY, JSON.stringify(on)); localStorage.setItem(REMOVED_KEY, JSON.stringify(off)); } catch { /* 무시 */ }
+  return on;
 }
 /** 같은 모델을 다시 저장(수정)하면 다시 올릴 수 있게 기록을 지운다. */
 export function clearRegisteredModel(model: string) {
   try {
     const byModel = readRegisteredModels();
-    if (!(model.trim().toLowerCase() in byModel)) return;
     delete byModel[model.trim().toLowerCase()];
     localStorage.setItem(MODELS_KEY, JSON.stringify(byModel));
+    localStorage.setItem(REMOVED_KEY, JSON.stringify({ ...readMap(REMOVED_KEY), [model.trim().toLowerCase()]: new Date().toISOString() }));
+    void syncRegisteredModels().catch(() => undefined);
   } catch { /* 무시 */ }
 }
 
