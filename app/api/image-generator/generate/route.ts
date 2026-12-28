@@ -46,7 +46,7 @@ function parseDataUrl(dataUrl: string) {
  * 2026-12-15 사용자가 '기준'으로 고른 착용컷의 옷·머리색·배경을 글로 읽는다.
  * 얼굴이 가려진 사진(거울셀카)이나 상품 색 재편집처럼 기준 사진을 빼고 보내는 경우에도 같은 옷·머리·배경을 유지하기 위해서다.
  */
-async function describeLookReference(dataUrl: string, apiKey: string): Promise<{ clothing: string; garment: string; hair: string; background: string; hairstyle: string; face: string } | null> {
+async function describeLookReference(dataUrl: string, apiKey: string): Promise<{ clothing: string; garment: string; hair: string; background: string; hairstyle: string; face: string; skin: string; faceVisible: boolean | null } | null> {
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
@@ -55,7 +55,7 @@ async function describeLookReference(dataUrl: string, apiKey: string): Promise<{
         model: "gpt-4.1-mini",
         max_output_tokens: 320,
         input: [{ role: "user", content: [
-          { type: "input_text", text: "Describe the model in this photo in English, ignoring any scarf, jewelry, hat or other accessory she or he wears. Answer exactly six lines. CLOTHING_COLOR: the main color of the clothing (for example deep black). GARMENT: the clothing design in at most 12 words (for example a long black wool wrap coat with notched lapels). HAIR: the hair color in at most 5 words. BACKGROUND: the background color, tone and lighting in at most 15 words (for example a plain soft warm gray studio wall, soft daylight). HAIRSTYLE: length, parting, fringe, waves or straightness and volume in at most 15 words. FACE: face shape, eyebrows, eye shape, nose, lips and overall impression in at most 25 words." },
+          { type: "input_text", text: "Describe the model in this photo in English, ignoring any scarf, jewelry, hat or other accessory she or he wears. Answer exactly eight lines. CLOTHING_COLOR: the main color of the clothing (for example deep black). GARMENT: the clothing design in at most 12 words (for example a long black wool wrap coat with notched lapels). HAIR: the hair color in at most 5 words. BACKGROUND: the background color, tone and lighting in at most 15 words (for example a plain soft warm gray studio wall, soft daylight). HAIRSTYLE: length, parting, fringe, waves or straightness and volume in at most 15 words. FACE: visible face shape, eyebrows, eye shape, nose, lips and overall impression in at most 25 words. SKIN: visible skin tone, undertone, brightness and texture in at most 15 words. FACE_VISIBLE: yes if enough facial features are visible to serve as a face reference, otherwise no. Describe only visible features; if hair, clothing or face is not visible, leave that field empty." },
           { type: "input_image", image_url: dataUrl, detail: "low" },
         ] }],
       }),
@@ -64,9 +64,10 @@ async function describeLookReference(dataUrl: string, apiKey: string): Promise<{
     if (!response.ok) return null;
     const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
     const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n") || "";
-    const pick = (key: string) => (text.match(new RegExp(`${key}:\\s*(.+)`, "i"))?.[1] || "").replace(/[`"]+/g, "").trim().slice(0, 200);
-    const result = { clothing: pick("CLOTHING_COLOR"), garment: pick("GARMENT"), hair: pick("HAIR"), background: pick("BACKGROUND"), hairstyle: pick("HAIRSTYLE"), face: pick("FACE") };
-    return result.clothing || result.background ? result : null;
+    const pick = (key: string) => (text.match(new RegExp(`^[ \\t]*${key}:[ \\t]*(.*)$`, "im"))?.[1] || "").replace(/[`"]+/g, "").trim().slice(0, 200);
+    const faceVisible = pick("FACE_VISIBLE").toLowerCase();
+    const result = { clothing: pick("CLOTHING_COLOR"), garment: pick("GARMENT"), hair: pick("HAIR"), background: pick("BACKGROUND"), hairstyle: pick("HAIRSTYLE"), face: pick("FACE"), skin: pick("SKIN"), faceVisible: faceVisible === "yes" ? true : faceVisible === "no" ? false : null };
+    return result.clothing || result.background || result.skin || result.hair ? result : null;
   } catch {
     return null;
   }
@@ -183,20 +184,21 @@ function hexDistance(a: string, b: string) {
  * 2026-12-11 편집 결과 점검(저렴한 모델, 사진 1장당 편집의 약 1%): 워터마크가 남았는지, 상품 모양이 원본과 달라졌는지 본다.
  * 읽기에 실패하면 빈 목록(경고 없음)이라 편집 자체에는 영향이 없다.
  */
-type EditCheck = { watermark: boolean; changed: boolean; pose: boolean; gender?: boolean; tattoo?: boolean; bg?: boolean; color?: boolean; engrave?: boolean; appearance?: WearAppearanceReview };
+type EditCheck = { watermark: boolean; changed: boolean; pose: boolean; gender?: boolean; tattoo?: boolean; bg?: boolean; color?: boolean; engrave?: boolean; appearance?: WearAppearanceReview; setLook?: "same" | "different" | "unknown" };
 
-async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey: string, wear = false, expectedColor = "", target = "product", colorRefUrl = "", backgroundRefUrl = "", outfitAsk = ""): Promise<EditCheck> {
+async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey: string, wear = false, expectedColor = "", target = "product", colorRefUrl = "", backgroundRefUrl = "", outfitAsk = "", lookRefUrl = ""): Promise<EditCheck> {
   // 2026-12-24 배경 기준 사진이 3번째로 먼저 가므로, 색 견본이 다른 사진이면 4번째다(문장의 'image 3'을 맞춘다).
   if (expectedColor && backgroundRefUrl && colorRefUrl && colorRefUrl !== backgroundRefUrl) expectedColor = expectedColor.replace(/image 3/g, "image 4");
+  const lookRefIndex = 3 + (backgroundRefUrl ? 1 : 0) + (colorRefUrl && colorRefUrl !== backgroundRefUrl ? 1 : 0);
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "gpt-4.1-mini",
-        max_output_tokens: wear ? 180 : 130,
+        max_output_tokens: wear ? (lookRefUrl ? 220 : 180) : 130,
         input: [{ role: "user", content: [
-          { type: "input_text", text: `Image 1 is the ORIGINAL product photo and image 2 is its AI-edited version. Answer exactly ${wear ? "seven" : backgroundRefUrl ? "five" : "four"} lines. Line 1: WATERMARK: yes if image 2 still shows any visible trace of an overlaid watermark, including very faint, low-contrast, semi-transparent ghost letters or shapes (for example a large faint 'NOID-B', 'O-B', 'N' or 'D' across the middle of the product or fabric), lighter or darker letter-shaped patches, shop name or logo text overlaid on the photo (text printed on a paper tag, display card or package that is in the scene, including NOID-B and web addresses, is NOT a watermark). Look carefully at the center of the product and at plain fabric areas. Otherwise WATERMARK: no. ${expectedColor ? `Line 2: only the ${target} in image 2 was intentionally recolored to ${expectedColor}. PRODUCT: changed if its shape, edge line, size, texture, pattern or design clearly differs from image 1, or if its main color is NOT ${expectedColor} (for example far too dark or nearly black), or if chain links look thinner or simpler than the reference photo's finish or the dark gaps between links are missing, or if any OTHER worn item that is not the ${target} (such as a hat, scarf or bag) changed color; otherwise PRODUCT: same. ` : `Line 2: PRODUCT: changed if the product itself (hat, jewelry or other item for sale) differs in shape, brim or edge line, size, the number of pearls, stones or pieces, the diameter of any pearl or stone or the size ratio between parts, the length of any post, bar, chain or drop, chain links that became thinner, simpler or flatter, or dark gaps between links that vanished or turned bright, the spacing or angle between parts, a solid black part that turned gray or brown, silver metal that turned copper, rose or brown, engraved or printed letters replaced by clearly different letters, color (for example orange turned beige or brown, or a clearly paler or different hue), pattern or design between image 1 and image 2, otherwise PRODUCT: same. `}${wear ? "" : "Brighter cleaner lighting on the same metal hue is NOT a change. "}Ignore differences in the model\'s face, hair, clothing and background.${wear ? " For PRODUCT, also check the visible item’s size relative to the relevant body part (ear, finger, neck, head or wrist), wearing contact points and coverage: mark changed if they differ, even when a pose change was requested." : ""}${wear ? " Line 3: POSE: changed if the person in image 2 clearly differs from image 1 in head orientation (for example frontal turned to a side, or side turned to frontal), gaze direction (looking at the camera versus looking away), camera distance or zoom, or where the photo crops the head and body (for example the top of the head is cut off in image 1 but fully visible in image 2, or image 1 is a full-body photo showing the body down to the knees, hem or feet but image 2 shows only the upper body cut at the waist or chest), or image 2 shows the eyes, nose or whole face or head of the person while image 1 does not show them (for example image 1 is a close-up of hands, a wrist or the chest cut below the mouth, but image 2 zooms out to show the face), or the hands and product are clearly smaller in the frame of image 2 than in image 1, or image 1 shows worn clothing but the clothing in image 2 is clearly NOT what the user requested (" + (outfitAsk ? "requested outfit: " + JSON.stringify(outfitAsk) : "no outfit requested") + "; only judge this when an outfit was requested and clothing is visible in image 1), or image 2 shows clothing, a sleeve, a torso or a dark fabric area that does not exist in image 1 (for example image 1 shows only bare skin against a plain wall but image 2 has a shirt or sleeve), or the forearm, wrist or hand points in a clearly different direction or angle than in image 1 (for example a wrist bent downward in image 1 but an arm rising diagonally in image 2), otherwise POSE: same. Ignore face identity, hair color, clothing and background. Line 4: GENDER: changed if the person in image 2 is clearly a different gender than in image 1 (a man turned into a woman or a woman into a man), otherwise GENDER: same. Line 5: TATTOO: yes if any tattoo (ink drawing, lettering or pattern on the skin) is visible on the person's skin in image 2, otherwise TATTOO: no." : " Line 3: POSE: changed if image 2 shows the product at a clearly different zoom or crop than image 1: for example image 1 is a close-up or detail shot showing only part of the product (texture, a held edge) and image 2 shows the whole product, or parts of the product that were outside the frame in image 1 are now visible, or the product is rotated or turned differently: the direction each post, pin or bar points in image 2 differs from image 1 by more than about 25 degrees, or the pieces (for example two earrings) sit at very different positions (shifted by more than about a quarter of the frame) or in a different arrangement than in image 1; otherwise POSE: same. Ignore background, props, lighting changes and other items beside the product that were erased and filled with background. Last line: ENGRAVING: faded if image 1 shows engraved, stamped or printed letters on the product and in image 2 they are clearly harder to read (lower contrast against their plate, washed out, plate blown out to white, or letters merged into the surface); otherwise ENGRAVING: ok."}${!wear && backgroundRefUrl ? " Line 4: BACKGROUND: image 3 is the STYLE REFERENCE photo. BACKGROUND: different if the backdrop and surface of image 2 clearly differ from image 3 in material, pattern or tone, or is clearly more gray, dull or muddy than the brightly lit part of image 3 (judge image 3 by its brightest clean backdrop area, not its shaded folds; soft contact shadows are fine) (for example image 2 keeps a lace, patterned, busy or dark backdrop while image 3 is a plain bright one); otherwise BACKGROUND: same. Judge only the backdrop, not the product." : ""}${wear ? WEAR_APPEARANCE_REVIEW : ""}` },
+          { type: "input_text", text: `Image 1 is the ORIGINAL product photo and image 2 is its AI-edited version. Answer exactly ${wear ? (lookRefUrl ? "eight" : "seven") : backgroundRefUrl ? "five" : "four"} lines. Line 1: WATERMARK: yes if image 2 still shows any visible trace of an overlaid watermark, including very faint, low-contrast, semi-transparent ghost letters or shapes (for example a large faint 'NOID-B', 'O-B', 'N' or 'D' across the middle of the product or fabric), lighter or darker letter-shaped patches, shop name or logo text overlaid on the photo (text printed on a paper tag, display card or package that is in the scene, including NOID-B and web addresses, is NOT a watermark). Look carefully at the center of the product and at plain fabric areas. Otherwise WATERMARK: no. ${expectedColor ? `Line 2: only the ${target} in image 2 was intentionally recolored to ${expectedColor}. PRODUCT: changed if its shape, edge line, size, texture, pattern or design clearly differs from image 1, or if its main color is NOT ${expectedColor} (for example far too dark or nearly black), or if chain links look thinner or simpler than the reference photo's finish or the dark gaps between links are missing, or if any OTHER worn item that is not the ${target} (such as a hat, scarf or bag) changed color; otherwise PRODUCT: same. ` : `Line 2: PRODUCT: changed if the product itself (hat, jewelry or other item for sale) differs in shape, brim or edge line, size, the number of pearls, stones or pieces, the diameter of any pearl or stone or the size ratio between parts, the length of any post, bar, chain or drop, chain links that became thinner, simpler or flatter, or dark gaps between links that vanished or turned bright, the spacing or angle between parts, a solid black part that turned gray or brown, silver metal that turned copper, rose or brown, engraved or printed letters replaced by clearly different letters, color (for example orange turned beige or brown, or a clearly paler or different hue), pattern or design between image 1 and image 2, otherwise PRODUCT: same. `}${wear ? "" : "Brighter cleaner lighting on the same metal hue is NOT a change. "}Ignore differences in the model\'s face, hair, clothing and background.${wear ? " For PRODUCT, also check the visible item’s size relative to the relevant body part (ear, finger, neck, head or wrist), wearing contact points and coverage: mark changed if they differ, even when a pose change was requested." : ""}${wear ? " Line 3: POSE: changed if the person in image 2 clearly differs from image 1 in head orientation (for example frontal turned to a side, or side turned to frontal), gaze direction (looking at the camera versus looking away), camera distance or zoom, or where the photo crops the head and body (for example the top of the head is cut off in image 1 but fully visible in image 2, or image 1 is a full-body photo showing the body down to the knees, hem or feet but image 2 shows only the upper body cut at the waist or chest), or image 2 shows the eyes, nose or whole face or head of the person while image 1 does not show them (for example image 1 is a close-up of hands, a wrist or the chest cut below the mouth, but image 2 zooms out to show the face), or the hands and product are clearly smaller in the frame of image 2 than in image 1, or image 1 shows worn clothing but the clothing in image 2 is clearly NOT what the user requested (" + (outfitAsk ? "requested outfit: " + JSON.stringify(outfitAsk) : "no outfit requested") + "; only judge this when an outfit was requested and clothing is visible in image 1), or image 2 shows clothing, a sleeve, a torso or a dark fabric area that does not exist in image 1 (for example image 1 shows only bare skin against a plain wall but image 2 has a shirt or sleeve), or the forearm, wrist or hand points in a clearly different direction or angle than in image 1 (for example a wrist bent downward in image 1 but an arm rising diagonally in image 2), otherwise POSE: same. Ignore face identity, hair color, clothing and background. Line 4: GENDER: changed if the person in image 2 is clearly a different gender than in image 1 (a man turned into a woman or a woman into a man), otherwise GENDER: same. Line 5: TATTOO: yes if any tattoo (ink drawing, lettering or pattern on the skin) is visible on the person's skin in image 2, otherwise TATTOO: no." : " Line 3: POSE: changed if image 2 shows the product at a clearly different zoom or crop than image 1: for example image 1 is a close-up or detail shot showing only part of the product (texture, a held edge) and image 2 shows the whole product, or parts of the product that were outside the frame in image 1 are now visible, or the product is rotated or turned differently: the direction each post, pin or bar points in image 2 differs from image 1 by more than about 25 degrees, or the pieces (for example two earrings) sit at very different positions (shifted by more than about a quarter of the frame) or in a different arrangement than in image 1; otherwise POSE: same. Ignore background, props, lighting changes and other items beside the product that were erased and filled with background. Last line: ENGRAVING: faded if image 1 shows engraved, stamped or printed letters on the product and in image 2 they are clearly harder to read (lower contrast against their plate, washed out, plate blown out to white, or letters merged into the surface); otherwise ENGRAVING: ok."}${!wear && backgroundRefUrl ? " Line 4: BACKGROUND: image 3 is the STYLE REFERENCE photo. BACKGROUND: different if the backdrop and surface of image 2 clearly differ from image 3 in material, pattern or tone, or is clearly more gray, dull or muddy than the brightly lit part of image 3 (judge image 3 by its brightest clean backdrop area, not its shaded folds; soft contact shadows are fine) (for example image 2 keeps a lace, patterned, busy or dark backdrop while image 3 is a plain bright one); otherwise BACKGROUND: same. Judge only the backdrop, not the product." : ""}${wear ? WEAR_APPEARANCE_REVIEW : ""}${wear && lookRefUrl ? ` Line 8: SET_LOOK: same if image 2 matches image ${lookRefIndex}, the approved set reference, in comparable visible facial features, hairstyle and hair color, skin tone, clothing design and color, backdrop tone, studio light and shadows; different if any comparable element is clearly inconsistent, or unknown if uncertain. Ignore pose, crop, product, and elements not visible in both images (do not require a face in a faceless crop).` : ""}` },
           { type: "input_image", image_url: originalUrl, detail: wear ? "high" : "low" },
           // 흐린 반투명 워터마크는 저해상도로 보면 안 보여서 편집본만 자세히(high) 본다.
           { type: "input_image", image_url: editedUrl, detail: "high" },
@@ -204,6 +206,7 @@ async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey:
           // 기준 배경은 상품 색상 맞춤을 끈 경우에도 반드시 세 번째 사진으로 보낸다.
           ...(backgroundRefUrl ? [{ type: "input_image", image_url: backgroundRefUrl, detail: "low" }] : []),
           ...(colorRefUrl && colorRefUrl !== backgroundRefUrl ? [{ type: "input_image", image_url: colorRefUrl, detail: "low" }] : []),
+          ...(wear && lookRefUrl ? [{ type: "input_image", image_url: lookRefUrl, detail: "high" }] : []),
         ] }],
       }),
       signal: AbortSignal.timeout(15000),
@@ -211,7 +214,7 @@ async function checkEditedResult(originalUrl: string, editedUrl: string, apiKey:
     if (!response.ok) return { watermark: false, changed: false, pose: false };
     const data = await response.json() as { output?: Array<{ content?: Array<{ text?: string }> }> };
     const text = data.output?.flatMap(item => item.content || []).map(part => part.text || "").join("\n") || "";
-    return { watermark: /WATERMARK:\s*yes/i.test(text), changed: /PRODUCT:\s*changed/i.test(text), pose: /POSE:\s*changed/i.test(text), gender: wear && /GENDER:\s*changed/i.test(text), tattoo: wear && /TATTOO:\s*yes/i.test(text), bg: !wear && Boolean(backgroundRefUrl) && /BACKGROUND:\s*different/i.test(text), engrave: !wear && /ENGRAVING:\s*faded/i.test(text), appearance: wear ? parseWearAppearanceReview(text) : undefined };
+    return { watermark: /WATERMARK:\s*yes/i.test(text), changed: /PRODUCT:\s*changed/i.test(text), pose: /POSE:\s*changed/i.test(text), gender: wear && /GENDER:\s*changed/i.test(text), tattoo: wear && /TATTOO:\s*yes/i.test(text), bg: !wear && Boolean(backgroundRefUrl) && /BACKGROUND:\s*different/i.test(text), engrave: !wear && /ENGRAVING:\s*faded/i.test(text), appearance: wear ? parseWearAppearanceReview(text) : undefined, setLook: wear && lookRefUrl ? (/SET_LOOK:\s*same/i.test(text) ? "same" : /SET_LOOK:\s*different/i.test(text) ? "different" : "unknown") : undefined };
   } catch {
     return { watermark: false, changed: false, pose: false };
   }
@@ -381,6 +384,7 @@ export async function POST(request: NextRequest) {
     body.matchProductColor = body.matchProductColor === true && body.hasStyleReference === true && body.sectionKind !== "wear" && (!body.color || String(body.color) === "original");
     const matchRef = body.matchProductColor === true ? references[1] : undefined;
     const styleRefImg = body.hasStyleReference === true ? references[1] : undefined;
+    const checkStyleRef = body.slotRole === "thumbnail" ? "" : styleRefImg?.dataUrl || "";
     const anchorColors: ColorRead | null = styleRefImg?.dataUrl && body.matchProductColor === true && kind === "quick-detail" ? await readProductColors(styleRefImg.dataUrl, apiKey) : null;
     if (anchorColors) body.matchHex = anchorColors;
     if (kind !== "model-template" && !references.length) return NextResponse.json({ error: "생성에 사용할 승인 이미지나 제품 사진이 없습니다." }, { status: 400 });
@@ -414,7 +418,8 @@ export async function POST(request: NextRequest) {
         // 기준 사진의 옷·머리색·배경을 글로도 넣어 둔다. 기준 사진을 빼고 보내는 경우(얼굴 가림·재편집)에도 이 글로 같은 모습을 유지한다.
         if (refLook) {
           const base = (body.look || {}) as Record<string, unknown>;
-          body.look = { ...base, ...(refLook.clothing ? { clothing: refLook.clothing } : {}), ...(refLook.garment ? { garment: refLook.garment } : {}), ...(refLook.hair ? { hair: refLook.hair } : {}), ...(refLook.background ? { background: refLook.background } : {}), ...(refLook.hairstyle ? { hairstyle: refLook.hairstyle } : {}), ...(refLook.face ? { face: refLook.face } : {}) };
+          body.look = { ...base, ...(refLook.clothing ? { clothing: refLook.clothing } : {}), ...(refLook.garment ? { garment: refLook.garment } : {}), ...(refLook.hair ? { hair: refLook.hair } : {}), ...(refLook.background ? { background: refLook.background } : {}), ...(refLook.hairstyle ? { hairstyle: refLook.hairstyle } : {}), ...(refLook.face ? { face: refLook.face } : {}), ...(refLook.skin ? { skin: refLook.skin } : {}) };
+          if (refLook.faceVisible !== null) body.lookReferenceFaceVisible = refLook.faceVisible;
           body.lookFromReference = true;
         }
         if (body.hasFaceReference === true && faceRef?.dataUrl) {
@@ -432,8 +437,8 @@ export async function POST(request: NextRequest) {
         // 2026-12-02 얼굴이 없는 사진(목 아래 컷)은 두 번째 참고 사진을 보내지 않는다. 같은 모델 느낌은 글(look)로 이미 통일되고,
         // 참고 사진을 같이 보내면 AI가 그 사진의 옷 모양·어깨 각도·구도를 그대로 베껴서 원본의 정면/측면 차이가 사라졌다.
         // 2026-12-15 전신 사진에 상반신 기준 사진을 같이 보내면 AI가 기준 사진의 자르기를 따라 상반신으로 만들었다.
-        // 전신 사진은 기준 사진을 보내지 않고, 위에서 읽어 둔 기준의 옷·머리·배경 글(look)로만 맞춘다.
-        if (body.hasLookReference === true && (read.faceVisible === false || (read.fullBody && refLook))) {
+        // 얼굴이 있는 전신 사진은 새 모델을 유지하기 위해 기준 사진을 함께 보내고, 원본 구도는 검수한다.
+        if (body.hasLookReference === true && read.faceVisible === false && refLook) {
           body.hasLookReference = false;
           sendRefs = references.slice(0, 1);
         }
@@ -510,7 +515,8 @@ export async function POST(request: NextRequest) {
     if (kind === "quick-detail" && references[0]?.dataUrl) {
       // 2026-12-16 모델 요청에 포즈를 적은 착용컷은 구도(POSE) 점검을 무시한다(요청대로 바뀐 것이므로 재편집·경고 안 함).
       const poseAsked = isWearEdit && (wantsPoseChange(body) || (body.poseVary === true && body.anchorUsed !== true));
-      let check = await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || matchRef?.dataUrl || "", !isWearEdit ? styleRefImg?.dataUrl || "" : "", outfitAsk);
+      const lookRefUrl = isWearEdit && body.anchorUsed === true ? references[1]?.dataUrl || "" : "";
+      let check = await checkEditedResult(references[0].dataUrl, imageDataUrl, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || matchRef?.dataUrl || "", !isWearEdit ? checkStyleRef : "", outfitAsk, lookRefUrl);
       if (poseAsked) check = { ...check, pose: false };
       // 2026-12-20 기준 색을 숫자로 읽었으면 결과 상품 색도 숫자로 읽어 비교한다(거리 30 초과면 색이 다른 것).
       const colorOff = async (url: string) => {
@@ -527,7 +533,7 @@ export async function POST(request: NextRequest) {
         const redone = await (redoEdit as (dropRef?: boolean, dropLook?: boolean) => Promise<string | null>)(check.changed || check.pose, check.changed);
         if (redone) {
           const droppedRef = !isWearEdit && !!matchRef && (check.changed || check.pose);
-          const recheck = await checkEditedResult(references[0].dataUrl, redone, apiKey, isWearEdit, droppedRef ? "" : expectedColor, checkTarget, droppedRef ? "" : (colorRef?.dataUrl || matchRef?.dataUrl || ""), !droppedRef && !isWearEdit ? styleRefImg?.dataUrl || "" : "", outfitAsk);
+          const recheck = await checkEditedResult(references[0].dataUrl, redone, apiKey, isWearEdit, droppedRef ? "" : expectedColor, checkTarget, droppedRef ? "" : (colorRef?.dataUrl || matchRef?.dataUrl || ""), !droppedRef && !isWearEdit ? checkStyleRef : "", outfitAsk, lookRefUrl);
           if (poseAsked) recheck.pose = false;
           if (anchorColors && !isWearEdit) recheck.color = await colorOff(redone);
           if (!recheck.changed && !recheck.bg && !recheck.gender && !(check.pose && recheck.pose) && !(check.tattoo && recheck.tattoo && !check.changed && !check.pose && !check.gender)) { imageDataUrl = redone; check = recheck; }
@@ -572,7 +578,7 @@ export async function POST(request: NextRequest) {
         extraLeft -= 1;
         const cleaned = await cleanupWatermark(imageDataUrl, editSize, apiKey, spend);
         if (cleaned) {
-          const recheck = await checkEditedResult(references[0].dataUrl, cleaned, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || matchRef?.dataUrl || "", !isWearEdit ? styleRefImg?.dataUrl || "" : "", outfitAsk);
+          const recheck = await checkEditedResult(references[0].dataUrl, cleaned, apiKey, isWearEdit, expectedColor, checkTarget, colorRef?.dataUrl || matchRef?.dataUrl || "", !isWearEdit ? checkStyleRef : "", outfitAsk, lookRefUrl);
           // 다시 다듬다가 상품 모양이 바뀌었다고 나오면 첫 결과를 그대로 쓴다.
           if (poseAsked) recheck.pose = false;
           if (!recheck.changed && !recheck.pose && !recheck.gender) { imageDataUrl = cleaned; check = recheck; }
@@ -580,15 +586,16 @@ export async function POST(request: NextRequest) {
       }
       const hairCanBeConstrained = /헤어|머리띠|머리핀|집게|머리끈|모자|버킷|비니|캡|베레|햇|벙거지/.test(String(body.category || ""));
       const appearanceWarnings = isWearEdit ? wearAppearanceWarnings(check.appearance, body.faceVisibleRead === true, hairCanBeConstrained) : [];
-      warnings = [...checkWarnings(check), ...appearanceWarnings, ...faceExtraWarnings];
+      const setWarnings = lookRefUrl && check.setLook !== "same" ? [check.setLook === "different" ? "같은 상품 착용컷의 모델·헤어·의상·피부·배경 분위기가 기준과 다릅니다" : "같은 상품 착용컷의 모델·배경 일치 여부를 확인하지 못했습니다"] : [];
+      warnings = [...checkWarnings(check), ...appearanceWarnings, ...faceExtraWarnings, ...setWarnings];
       // 얼굴이나 헤어스타일 변경 실패·검수 불가 결과를 다음 착용컷 기준 모델로 사용하지 않는다.
-      faceReusable = !check.gender && !appearanceWarnings.length && !faceExtraWarnings.length;
+      faceReusable = !check.gender && !appearanceWarnings.length && !faceExtraWarnings.length && !setWarnings.length;
       // 배경 기준을 썼다면 제품·구도·배경 중 하나라도 기준에서 벗어난 결과는 완료본으로 올리지 않는다.
       // 사용자가 못 본 채 등록 이미지에 섞이는 것보다 원본을 유지하고 다시 편집하게 하는 편이 안전하다.
       // 점검에 걸린 결과는 버리지 않고 approved=false로 보내 화면에서 해당 칸에 '⚠ 확인 필요'와 이유로 표시한다.
       approved = warnings.length === 0;
     }
-    return NextResponse.json({ imageDataUrl, approved, usage: data.usage || null, warnings, costKrw: Math.round(spend.usd * KRW_PER_USD), editCount: spend.edits, faceVisible: body.faceVisibleRead !== false, faceReusable });
+    return NextResponse.json({ imageDataUrl, approved, usage: data.usage || null, warnings, costKrw: Math.round(spend.usd * KRW_PER_USD), editCount: spend.edits, faceVisible: body.faceVisibleRead !== false, faceReusable, lookReferenceFaceVisible: body.lookReferenceFaceVisible });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "이미지 생성 중 문제가 생겼습니다." }, { status: 500 });
   }

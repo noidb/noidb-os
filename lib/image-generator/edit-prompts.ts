@@ -15,16 +15,18 @@ export type EditPromptInput = {
   poseRequested: boolean;
 };
 
+const retouchProduct = (colors: string) => `Actively retouch the product as premium studio photography, not a near-copy of the source: improve local sharpness, edge definition, microcontrast, clarity, dimensional lighting and color richness without changing ${colors} or the true material. Remove dust, fingerprints, smudges, temporary surface debris and photographic haze while retaining actual construction, grain, seams and engraving. Preserve clean dark outlines, black inlays and dark metal reflections. Restore existing natural sparkle; on genuinely polished metal or gemstones add a few tiny, physically plausible optical glints with subtle short light rays at bright reflection points if missing. Keep the original highlight glints and natural shine, never add glitter, floating stars, fake stones, broad glow, clipped whites or an artificial filter. Matte metal and fabric retain their true finish and texture; never make matte surfaces glossy. Keep hues accurate and improve natural tonal separation.`;
+
 const productCommon = (colors: string, trueColors: string) => `Edit the input photograph, not the product design.
 
 PRODUCT FIDELITY — Highest priority:
 Preserve the exact product geometry, size, count, proportions, position, camera angle, ${colors}, materials, textures, patterns, stitching, hardware, engravings and physical logos. Preserve the original crop and all visible product details. Never redesign or reconstruct intact product areas.
 
 SELECTIVE RETOUCH:
-Remove photographic haze, dust and temporary surface blemishes. Restore only clearly identifiable details obscured by glare or blur, following the original geometry. Preserve ${trueColors}, dark outlines, recesses and lettering. Enhance existing natural reflections on glossy metal and gemstones; retain matte finishes and fabric texture. Maintain natural contrast and crisp detail without overexposure, artificial sparkle or color shifts.
+${retouchProduct(trueColors)} Restore only clearly identifiable details obscured by glare or blur, following the original geometry.
 
 BACKGROUND:
-Never remove a paper tag or display card: keep it exactly as in the input, with its holes and printed brand text. Remove unrelated objects and authorized photographic text overlays. Preserve all objects physically supporting the product, including their shape, position and contact points. Keep existing white, transparent and ivory supports unchanged in color; recolor other supports to white while preserving their material and texture. Keep every visible prop rim and outline continuous and natural. Use soft, realistic contact shadows. Never reposition the product to fit the background.
+Never remove a paper tag or display card: keep it exactly as in the input, with its holes and printed brand text. Remove unrelated objects and authorized photographic text overlays. Preserve all objects physically supporting the product, including their shape, position and contact points. Keep existing white, transparent and ivory supports unchanged in color; recolor other supports to white while preserving their material and texture. Keep every visible prop rim and outline continuous and natural. Create soft, directional, realistic contact shadows and subtle natural cast shadows even when absent in the original; avoid floating products, harsh muddy shadows and fake reflections. Never reposition the product to fit the background.
 
 OUTPUT:
 Professional e-commerce photography, sharp and realistic, without haze, added text, decorative effects or borders. Preserve the original framing.`;
@@ -47,10 +49,10 @@ ${slot.model}
 The first photo is a reference for the product, pose, crop and wearing scale, not a template for the original model’s facial features or hair. Redesign the visible non-product face and freely editable hair; preserve the product and its contact area exactly. A face or hairstyle that is merely retouched or recolored is not acceptable.
 
 BACKGROUND:
-Remove unrelated room objects and clutter. Maintain clear separation between clothing and the background through natural lighting and subtle shadows.
+Replace unrelated room surroundings with a new coordinated studio setting, not merely a recolored original background. Maintain clear separation between clothing and the background through natural directional lighting and soft physically plausible shadows, creating them when absent. Keep the model and jewelry unobstructed.
 
 PRODUCT RETOUCH:
-Restore only clearly identifiable details obscured by glare or blur. Preserve ${slot.trueColors}, black details, lettering, chain thickness, material texture and natural contrast. Enhance existing reflections on glossy surfaces without artificial sparkle. Retain matte finishes. Avoid haze, whitening, color casts and overexposure.
+${retouchProduct(slot.trueColors)} Restore only clearly identifiable details obscured by glare or blur. Preserve chain thickness and exact wearing dimensions.
 
 OUTPUT:
 Crisp, realistic premium e-commerce photography. No added text, borders or decorative effects. Product accuracy takes precedence over every aesthetic change.`;
@@ -117,6 +119,8 @@ const WATERMARK_RULE = "These are shop-owned photos: remove watermarks and overl
 function productPrompt({ body, recolorTarget }: EditPromptInput) {
   const color = colorOption(body, recolorTarget, false);
   const hasStyleReference = body.hasStyleReference === true;
+  const thumbnail = body.slotRole === "thumbnail";
+  const detail = body.slotRole === "detail";
   const measured = body.matchHex as ColorTarget | undefined;
   const note = oneLine(body.outfitNote);
   // 착용컷용 의상·모델 글이 칸에 남아 있으면 제품컷에는 보내지 않는다.
@@ -126,13 +130,20 @@ function productPrompt({ body, recolorTarget }: EditPromptInput) {
     body.slotRole === "all" ? "ALL-OPTIONS SHOT: keep every item with its own color option and keep the exact number of items; never unify, swap, add or drop a color." : "",
     body.slotRole === "detail" ? "DETAIL SHOT: keep the same magnification, angle and crop; never zoom out or draw parts that are outside the frame." : "",
     categoryLine(body.category, false),
-    hasStyleReference
-      ? `STYLE REFERENCE: the SECOND input image is a finished photo from this shop. Copy only its backdrop and surface material, color, lighting direction, brightness and white balance${measured?.bg ? ` (clean backdrop color about ${measured.bg})` : ""}. Never copy its product, arrangement, angle or crop.`
-      : backgroundLine(String(body.style || "clean")),
+    thumbnail
+      ? `THUMBNAIL: pure neutral white seamless background (#FFFFFF), no new decorative props, retain only necessary original product supports and tags. Soft realistic contact shadow. ${hasStyleReference ? "Match the reference lighting and white balance only; never copy its background, props, product or color." : ""}`
+      : hasStyleReference
+        ? `STYLE REFERENCE — SAME PRODUCT PHOTO SET: the SECOND input image is a finished photo from this shop. Match its backdrop tone, surface material, restrained prop theme, light direction, brightness, white balance and natural shadow softness${measured?.bg ? ` (clean backdrop color about ${measured.bg})` : ""}. Keep the studio set visually consistent across photos, never copy its product, arrangement, angle, crop or option color.`
+        : backgroundLine(String(body.style || "clean")),
+    thumbnail ? "" : detail
+      ? "RESTYLING: create a fresh coordinated studio surface while keeping the original close-up. If free background is visible, use subtle white or ivory cloth texture or a simple dish edge only; no flowers or props near the product and no new elements if space is tight."
+      : hasStyleReference
+        ? "RESTYLING: keep the reference set’s tasteful minimal styling. If free space allows, use the same subtle white or ivory silk fabric folds or simple ceramic dish theme; avoid introducing a different decoration theme or visually cluttering the scene."
+        : "RESTYLING: give the photo a visibly new premium studio setting instead of merely erasing or recoloring the source background. In free background space, use one restrained white or ivory accent (subtle silk or linen folds, or a simple ceramic dish or tray). A tiny white flower or petal is allowed only at the far edge if it cannot compete with or cover the product. Keep most of the background clean and spacious. Never use bouquets, dense flowers, multiple competing props, busy patterns, colorful decor or foreground obstructions. If space is too tight, use only subtle clean surface texture and natural shadows.",
     color,
     [
       "Keep every paper tag, display card and label in the photo exactly where it is, at the same size and angle, with its printed text unchanged: never erase, blank, crop away or redraw it.",
-      "Also remove loose decorations (such as dried flowers and branches) and other products beside this one; several colors or copies of this product arranged together as one set all stay.",
+      "Remove distracting original loose decorations and unrelated products; replace only non-supporting decor as appropriate to the restrained studio style above. Several colors or copies arranged together as one sale set all stay.",
       "A clear glass, white or ivory dish or tray visible in the photo is part of this shot, not an unrelated object: keep it, even partly visible. Where its rim or edge was hidden behind a removed decoration, continue it along the same curve until it leaves the frame or closes naturally; it must never stop abruptly.",
       WATERMARK_RULE,
       SQUARE_RULE,
@@ -141,7 +152,7 @@ function productPrompt({ body, recolorTarget }: EditPromptInput) {
   ]);
 }
 
-type Look = { clothing?: string; garment?: string; hair?: string; hairstyle?: string; background?: string; face?: string };
+type Look = { clothing?: string; garment?: string; hair?: string; hairstyle?: string; background?: string; face?: string; skin?: string };
 
 function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromptInput) {
   const color = colorOption(body, recolorTarget, true);
@@ -166,7 +177,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
 
   const face = noFace
     ? `The face is not in this photo: keep the same close crop and never add a face, head, shoulders or any body part outside the frame.${isMan ? " The visible hands, neck and chest stay clearly masculine." : ""}`
-    : anchor
+    : anchor && body.lookReferenceFaceVisible !== false
       ? "Give the model the face of the person in the SECOND input image wherever the face is visible. Use its new facial features, not the original model’s. Pose, gaze, crop and product come from the FIRST image."
       : faceRef
         ? "Give the model the face of the person in the SECOND input image, a new model for this set, wherever the face is visible. Use its new facial features, not the original model’s. Pose, gaze, face size and crop come from the FIRST image."
@@ -198,26 +209,28 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   const outfitNote = oneLine(body.outfitNote);
   const season = outfit === "winter" ? "winter clothing such as a knit, turtleneck or coat (no bare shoulders)" : outfit === "summer" ? "light summer clothing" : "";
   const men = isMan ? "men's " : "";
-  const garment = outfitNote
-    ? `clothing exactly as requested: "${outfitNote}"${season ? `, fitting ${season}` : ""}`
-    : anchor
-      ? "the same clothing as worn by the reference model"
-      : anchorText && look.clothing
-        ? `${look.clothing} ${look.garment || "clothing"}`
+  const garment = anchor
+    ? "the exact same non-product clothing design, fabric and color as worn by the reference model"
+    : anchorText && look.clothing
+      ? `${look.clothing} ${look.garment || "clothing"} matching the set reference`
+      : outfitNote
+        ? `clothing exactly as requested: "${outfitNote}"${season ? `, fitting ${season}` : ""}`
         : season ? `elegant plain white ${men}${season}` : `elegant plain white ${men}clothing`;
 
   const model = [
     face,
     noFace ? "" : `The model is always ${person}.`,
     isMan && !noFace ? "The model is a man: keep a clearly masculine face, neck and hair, with no makeup or feminine styling." : "",
-    "Retouch skin to a clean, luminous neutral tone with realistic texture. Remove tattoos and authorized photographic text overlays.",
+    anchor || anchorText
+      ? `Match the set model’s skin tone, undertone, brightness and natural skin texture${look.skin ? ` (${look.skin})` : ""}; do not create a different complexion. Remove temporary skin blemishes and tattoos naturally, preserving realistic skin detail.`
+      : "Retouch skin to a clean, luminous neutral tone with realistic texture, removing temporary skin blemishes without plastic smoothing. Remove tattoos and authorized photographic text overlays.",
     hair,
     "If the person holds an object that is not the product (such as a phone, cup or card), replace it with a clearly different everyday object of similar size, with the same grip, position and angle, never covering the product.",
     `Replace existing non-product clothing with ${garment} within its original visible area. Do not add clothing or accessories where none existed.`,
   ].filter(Boolean).join(" ");
 
   const background = anchor
-    ? "Use the same backdrop color and lighting as in the SECOND input image."
+    ? "Use the same backdrop color, tone, lighting direction, shadow softness and studio atmosphere as in the SECOND input image. Keep the same model’s face, hairstyle, hair color, skin and clothing wherever visible; never copy the reference pose or crop."
     : anchorText && look.background
       ? `Use this studio backdrop, the same as the rest of the set: ${look.background}.`
       : backgroundLine(String(body.style || "clean"));

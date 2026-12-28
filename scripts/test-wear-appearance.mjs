@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { buildEditPrompt } from "../lib/image-generator/edit-prompts.ts";
 import { parseWearAppearanceReview, wearAppearanceWarnings } from "../lib/image-generator/wear-appearance.ts";
+import { orderShotSet, resolveShotRole } from "../lib/image-generator/shot-set.ts";
 
 const prompt = (body = {}, modelNote = "", poseRequested = false) =>
   buildEditPrompt({ body: { sectionKind: "wear", category: "귀걸이", ...body }, recolorTarget: "earrings", modelNote, poseRequested });
@@ -29,6 +30,24 @@ assert.match(prompt({}, "측면", true), /Follow the head direction/);
 assert.doesNotMatch(prompt({ sectionKind: "product" }), /MODEL REPLACEMENT|PRODUCT SCALE AND FIT LOCK/);
 assert.match(prompt({ color: "gold" }), /only the metal parts of the product/);
 
+const productPrompt = prompt({ sectionKind: "product" });
+assert.match(productPrompt, /Restore existing natural sparkle/);
+assert.match(productPrompt, /physically plausible optical glints/);
+assert.match(productPrompt, /Remove dust, fingerprints, smudges/);
+assert.match(productPrompt, /one restrained white or ivory accent/);
+assert.match(productPrompt, /Never use bouquets/);
+assert.match(productPrompt, /contact shadows.*even when absent/);
+assert.match(prompt({ sectionKind: "product", slotRole: "thumbnail", hasStyleReference: true }), /THUMBNAIL: pure neutral white seamless background/);
+assert.doesNotMatch(prompt({ sectionKind: "product", slotRole: "thumbnail" }), /one restrained white or ivory accent/);
+assert.match(prompt({ sectionKind: "product", slotRole: "detail" }), /same magnification/);
+assert.match(prompt({ sectionKind: "product", hasStyleReference: true }), /SAME PRODUCT PHOTO SET/);
+assert.match(prompt({ hasLookReference: true, look: {skin: "fair neutral skin"} }), /fair neutral skin/);
+assert.match(prompt({ hasLookReference: true, lookReferenceFaceVisible: false }), /Replace the visible face/);
+assert.match(prompt({ sectionKind: "wear" }), /physically plausible optical glints/);
+assert.equal(resolveShotRole("opt:BK", ""), "thumbnail");
+assert.equal(resolveShotRole("custom:1", "detail"), "detail");
+const shots = [{id:"crop",kind:"wear"},{id:"thumb",kind:"product"},{id:"main",kind:"wear"},{id:"all",kind:"product"},{id:"detail",kind:"product"}];
+assert.deepEqual(orderShotSet(shots, id => id === "main" ? "mainWear" : id, id => id === "thumb" ? "thumbnail" : id).map(s => s.id), ["all","main","crop","detail","thumb"]);
 const both = parseWearAppearanceReview("FACE_APPEARANCE: changed\nHAIR_APPEARANCE: changed");
 assert.deepEqual(wearAppearanceWarnings(both, true), []);
 assert.equal(wearAppearanceWarnings(parseWearAppearanceReview("FACE_APPEARANCE: unchanged\nHAIR_APPEARANCE: unchanged"), true).length, 2);
@@ -61,12 +80,17 @@ const originalFetch = globalThis.fetch;
 const previousKey = process.env.OPENAI_API_KEY;
 process.env.OPENAI_API_KEY = "local-test-only";
 try {
-  async function simulate({ appearance, failReview = false, noFace = false, poseVary = false, sectionKind = "wear" }) {
+  async function simulate({ appearance, failReview = false, noFace = false, poseVary = false, sectionKind = "wear", anchor = false, anchorFace = true, setLook = "same", slotRole = "" }) {
     const calls = [];
     globalThis.fetch = async (url, options) => {
       calls.push(url);
       if (url.endsWith("/images/edits")) {
         assert.equal(options.body.get("model"), "gpt-image-2");
+        if (anchor && sectionKind === "wear") {
+          assert.match(options.body.get("prompt"), /fair neutral/);
+          if (noFace) { assert.match(options.body.get("prompt"), /never add a face/); assert.match(options.body.get("prompt"), /side-parted bun/); assert.equal(options.body.getAll("image[]").length, 1); }
+          if (!anchorFace && !noFace) assert.match(options.body.get("prompt"), /Replace the visible face/);
+        }
         return Response.json({ data: [{ b64_json: "AQID" }] });
       }
       if (url.endsWith("/responses")) {
@@ -75,22 +99,26 @@ try {
         if (instruction.startsWith("Look at this photo.")) {
           return Response.json({ output: [{ content: [{ text: `FACE: ${noFace ? "no" : "yes"}\nHAIR: ${noFace ? "none" : "dark"}\nBODY: upper\nGENDER: female\nTATTOO: no\nFacing left.\nHAIRSHAPE: pinned` }] }] });
         }
+        if (instruction.startsWith("Describe the model in this photo")) {
+          return Response.json({ output: [{ content: [{ text: `CLOTHING_COLOR: white\nGARMENT: white knit\nHAIR: chestnut\nBACKGROUND: pale white studio\nHAIRSTYLE: side-parted bun\nFACE: ${anchorFace ? "oval face" : ""}\nSKIN: fair neutral\nFACE_VISIBLE: ${anchorFace ? "yes" : "no"}` }] }] });
+        }
         if (instruction.startsWith("Image 1 is the ORIGINAL")) {
           if (failReview) return new Response(null, { status: 502 });
           if (sectionKind === "wear") {
-            assert.match(instruction, /Answer exactly seven lines/);
+            assert.match(instruction, anchor ? /Answer exactly eight lines/ : /Answer exactly seven lines/);
+            if (anchor) assert.match(instruction, /SET_LOOK/);
             assert.match(instruction, /FACE_APPEARANCE/);
             assert.match(instruction, /HAIR_APPEARANCE/);
           }
-          return Response.json({ output: [{ content: [{ text: "WATERMARK: no\nPRODUCT: same\nPOSE: same\nGENDER: same\nTATTOO: no\n" + (appearance || "") }] }] });
+          return Response.json({ output: [{ content: [{ text: "WATERMARK: no\nPRODUCT: same\nPOSE: same\nGENDER: same\nTATTOO: no\n" + (appearance || "") + (anchor ? "\nSET_LOOK: " + setLook + "\nBACKGROUND: same" : "") }] }] });
         }
       }
       throw new Error("Unexpected external request: " + url);
     };
-    const response = await POST({ json: async () => ({ kind: "quick-detail", sectionKind, category: "귀걸이", poseVary, references: [{ dataUrl: "data:image/jpeg;base64,AQID", role: sectionKind }] }) });
+    const response = await POST({ json: async () => ({ kind: "quick-detail", sectionKind, category: "귀걸이", poseVary, slotRole, hasLookReference: anchor && sectionKind === "wear", hasStyleReference: anchor && sectionKind === "product", references: [{ dataUrl: "data:image/jpeg;base64,AQID", role: sectionKind }, ...(anchor ? [{dataUrl:"data:image/jpeg;base64,AQIE",role: sectionKind === "wear" ? "approved-look" : "style-reference"}] : [])] }) });
     assert.equal(response.status, 200, JSON.stringify(response.payload));
     assert.equal(calls.filter(url => url.endsWith("/images/edits")).length, 1);
-    assert.equal(calls.length, sectionKind === "wear" ? 3 : 2);
+    assert.equal(calls.length, sectionKind === "wear" ? (anchor ? 4 : 3) : 2);
     return response.payload;
   }
   const same = await simulate({ appearance: "FACE_APPEARANCE: unchanged\nHAIR_APPEARANCE: unchanged" });
@@ -109,9 +137,19 @@ try {
   assert.equal(pose.approved, false);
   const product = await simulate({ sectionKind: "product" });
   assert.equal(product.approved, true);
+  const matcher = "FACE_APPEARANCE: changed\nHAIR_APPEARANCE: changed";
+  assert.equal((await simulate({ appearance: matcher, anchor: true })).approved, true);
+  const mismatch = await simulate({ appearance: matcher, anchor: true, setLook: "different" });
+  assert.equal(mismatch.approved, false);
+  assert.equal(mismatch.faceReusable, false);
+  const partial = await simulate({ appearance: "FACE_APPEARANCE: not_visible\nHAIR_APPEARANCE: not_visible", anchor: true, noFace: true });
+  assert.equal(partial.approved, true);
+  assert.equal((await simulate({ appearance: matcher, anchor: true, anchorFace: false })).lookReferenceFaceVisible, false);
+  assert.equal((await simulate({ sectionKind: "product", anchor: true })).approved, true);
+  assert.equal((await simulate({ sectionKind: "product", anchor: true, slotRole: "thumbnail" })).approved, true);
 } finally {
   globalThis.fetch = originalFetch;
   if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
   else process.env.OPENAI_API_KEY = previousKey;
 }
-console.log("착용컷 프롬프트·검수 회귀 테스트 및 모의 API 6개 시나리오 통과 (실제 API 호출 없음)");
+console.log("상품 보정·촬영 세트·착용컷 회귀 테스트 및 모의 API 12개 시나리오 통과 (실제 API 호출 없음)");

@@ -5,6 +5,7 @@ import { ChangeEvent, ClipboardEvent, DragEvent, useEffect, useMemo, useRef, use
 import { createPortal } from "react-dom";
 import { extendToSquareCanvas } from "@/lib/thumbnail/fit";
 import { readImageFile, shrinkForUpload, splitDetailPage, type QuickDetailColor, type QuickDetailSection, type QuickDetailStyle } from "@/lib/image-generator/quick-detail";
+import { orderShotSet, resolveShotRole } from "@/lib/image-generator/shot-set";
 import { deleteQuickDraft, getQuickDraft, LATEST_DRAFT_ID, lightQuickDraft, listQuickDrafts, saveQuickDraft, type QuickDetailDraft } from "@/lib/image-generator/quick-drafts";
 import { deleteKeptPhotos, getKeptPhoto, KEPT_CHANGED_EVENT, listKeptPhotos, type KeptPhoto } from "@/lib/image-generator/kept-photos";
 import styles from "./quick-detail.module.css";
@@ -1233,7 +1234,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     return { id: "face-anchor", dataUrl: saved.dataUrl, kind: "wear", reason: "" };
   }
 
-  async function editSection(section: QuickDetailSection, lookAnchor?: QuickDetailSection, signal?: AbortSignal, styleAnchor?: QuickDetailSection): Promise<QuickDetailSection | null> {
+  const roleForSection = (id: string) => resolveShotRole(slotKeyBySection.current[id], slotRoleRef.current[slotKeyBySection.current[id]]);
+  async function editSection(section: QuickDetailSection, lookAnchor?: QuickDetailSection, signal?: AbortSignal, styleAnchor?: QuickDetailSection, explicitStyleAnchor = false): Promise<QuickDetailSection | null> {
     const isWear = section.kind === "wear";
     if (isWear && !wearLookRef.current) wearLookRef.current = makeWearLook(style);
     // 서버가 한 번에 받는 용량(약 4.5MB)을 넘지 않도록 보내기 전에 사진을 줄인다.
@@ -1253,7 +1255,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     if (!isWear && styleAnchor) references.push({ dataUrl: await shrinkForUpload(styleAnchor.dataUrl), role: "style-reference" });
     const colorRefSection = color === "reference" ? originalSections.find(item => item.id === colorRefId) : undefined;
     if (colorRefSection) references.push({ dataUrl: await shrinkForUpload(colorRefSection.dataUrl), role: "color-reference" });
-const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode: saveMode && !hiRes, hiRes, category, productGender, sectionKind: section.kind, slotRole: slotRoleRef.current[slotKeyBySection.current[section.id]] || "", look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && matchProductColor && (!color || color === "original"), references: refs });
+const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode: saveMode && !hiRes, hiRes, category, productGender, sectionKind: section.kind, slotRole: roleForSection(section.id), look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && explicitStyleAnchor && matchProductColor && (!color || color === "original"), references: refs });
     // 2026-12-24 서버는 요청이 약 4.5MB를 넘으면 받지 못한다(원본+기준+색 견본 3장이 함께 가면 넘을 수 있다). 크면 참고 사진을 더 줄여 다시 만든다.
     let bodyText = buildBody(references);
     for (const side of [1152, 896]) {
@@ -1269,7 +1271,7 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
     }).catch(error => { if (error instanceof DOMException && error.name === "TimeoutError") throw new Error("AI 편집 답이 5분이 넘도록 오지 않아 멈췄습니다. 서버가 느리거나 사진이 커서일 수 있습니다. 잠시 후 다시 눌러 주세요(이 사진 비용이 나갔는지는 OpenAI 사용량에서 확인하세요)."); throw error; });
     // 서버가 JSON이 아닌 글자(용량 초과·시간 초과 등)를 돌려줘도 알아보기 쉬운 안내가 나오게 한다.
     const raw = await response.text();
-    let data: { imageDataUrl?: string; error?: string; warnings?: string[]; approved?: boolean; costKrw?: number; editCount?: number; faceVisible?: boolean; faceReusable?: boolean } = {};
+    let data: { imageDataUrl?: string; error?: string; warnings?: string[]; approved?: boolean; costKrw?: number; editCount?: number; faceVisible?: boolean; faceReusable?: boolean; lookReferenceFaceVisible?: boolean } = {};
     try { data = JSON.parse(raw) as typeof data; } catch { /* JSON이 아닌 응답 */ }
     if (!response.ok || !data.imageDataUrl) {
       if (data.error) throw new Error(data.error);
@@ -1280,6 +1282,7 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
     if (typeof data.costKrw === "number") { editCostRef.current.krw += data.costKrw; editCostRef.current.edits += data.editCount || 1; editCostRef.current.photos += 1; }
     if (data.warnings?.length) editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: ${data.warnings.join(", ")}`);
     if (isWear) {
+      if (lookAnchor && data.lookReferenceFaceVisible === false) facelessIdsRef.current.add(lookAnchor.id);
       if (data.faceVisible === false) facelessIdsRef.current.add(section.id);
       else if (data.faceReusable !== false && faceAnchorRef.current?.key !== faceAnchorKey()) faceAnchorRef.current = { key: faceAnchorKey(), sectionId: section.id, dataUrl: data.imageDataUrl, used: false };
     }
@@ -1348,7 +1351,9 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
           setUnsortedAnchorId("");
         }
       }
-      for (const section of workingSections) {
+      // 메인 착용컷을 먼저 만들고, 배경 연출이 있는 제품컷을 썸네일·디테일컷보다 먼저 만들어 같은 세트의 기준으로 삼는다.
+      const orderedSections = orderShotSet(workingSections, id => slotKeyBySection.current[id], roleForSection);
+      for (const section of orderedSections) {
         if ((sectionActions[section.id] || "edit") === "original") {
           completed.push(section);
           continue;
@@ -1360,15 +1365,16 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
           setMessage(`체크한 사진 ${total}장 중 ${runIndex + 1}번째를 AI 편집하고 있습니다. 완성된 사진은 그대로 보관됩니다.`);
           // 기준 얼굴로 정한 착용컷이 있으면 그 사진을, 없으면 먼저 끝난 착용컷을 기준으로 삼는다.
           const chosenAnchor = effAnchorId && effAnchorId !== section.id ? (byId.get(effAnchorId) ?? workingSections.find(item => item.id === effAnchorId)) : undefined;
-          // 사용자가 정한 기준 착용컷이 있으면 이후 다시 편집에도 그 얼굴을 기억한다.
-          if (chosenAnchor?.kind === "wear") faceAnchorRef.current = { key: faceAnchorKey(), sectionId: chosenAnchor.id, dataUrl: chosenAnchor.dataUrl, used: true };
+          // 얼굴이 보이지 않는 기준컷은 배경·헤어 기준용으로만 쓰고, 첫 얼굴이 있는 편집 결과를 다음 사진의 모델 기준으로 기억한다.
           const lookAnchor = section.kind === "wear"
-            ? (chosenAnchor && chosenAnchor.kind === "wear" ? chosenAnchor : rememberedFace(section.id) ?? workingSections.map(item => byId.get(item.id)).find((item): item is QuickDetailSection => Boolean(item) && item!.kind === "wear" && !facelessIdsRef.current.has(item!.id)))
+            ? (chosenAnchor && chosenAnchor.kind === "wear" && !facelessIdsRef.current.has(chosenAnchor.id) ? chosenAnchor : rememberedFace(section.id) ?? orderedSections.map(item => byId.get(item.id)).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind === "wear" && !facelessIdsRef.current.has(item!.id)) ?? orderedSections.map(item => byId.get(item.id)).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind === "wear") ?? (chosenAnchor?.kind === "wear" ? chosenAnchor : undefined))
             : undefined;
           const chosenStyle = effStyleId && effStyleId !== section.id ? (byId.get(effStyleId) ?? workingSections.find(item => item.id === effStyleId)) : undefined;
-          const styleAnchor = section.kind !== "wear" && chosenStyle && chosenStyle.kind !== "wear" ? chosenStyle : undefined;
+          const explicitStyle = section.kind !== "wear" && chosenStyle && chosenStyle.kind !== "wear" ? chosenStyle : undefined;
+          const automaticStyle = orderedSections.map(item => byId.get(item.id)).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind !== "wear" && (color !== "reference" || item!.id !== colorRefId));
+          const styleAnchor = section.kind === "wear" ? undefined : explicitStyle ?? automaticStyle;
           setWorkingId(section.id);
-          const generated = await editSection(section, lookAnchor, controller.signal, styleAnchor);
+          const generated = await editSection(section, lookAnchor, controller.signal, styleAnchor, Boolean(explicitStyle));
           if (!generated) {
             runIndex += 1;
             continue;
@@ -1381,6 +1387,8 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
         }
         completed.push(edited);
       }
+      const originalOrder = new Map(workingSections.map((item, index) => [item.id, index]));
+      completed.sort((a, b) => (originalOrder.get(a.id) ?? 0) - (originalOrder.get(b.id) ?? 0));
       setProgress(total);
       // 상세페이지는 만들지 않는다(아래 상세페이지 칸을 덮어쓰지 않음). AI로 새로 만든 사진만 1000×1000으로
       // 5번 쿠팡 등록이미지 목록에 넣고, 썸네일·추가이미지 칸에 쓴 뒤 그 사진들로 상세페이지를 만든다.
