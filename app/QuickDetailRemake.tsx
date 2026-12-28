@@ -1246,6 +1246,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     // 2026-12-24 착용컷에는 칸에 있는 깨끗한 제품 사진 1장을 '상품 모양 참고'로 자동으로 함께 보낸다(어두운 옷에 묻힌 검정 테두리 등 부위를 알려 줌).
     if (isWear && shapeRefRef.current) references.push({ dataUrl: await shrinkForUpload(shapeRefRef.current, 896, 0.8), role: "shape-reference" });
     // 제품컷 기준: 두 번째 참고 사진으로 보낸다(배경·소품·조명·톤만 따르고 상품은 첫 번째 사진 그대로).
+    // 2026-12-28 색 견본(기준컬러)으로 고른 사진은 색만 본다. 칸의 '기준'은 배경 기준까지 겸해서, 견본의 배경·밝기가 따라와 바탕이 어두워졌다.
+    if (color === "reference" && styleAnchor?.id === colorRefId) styleAnchor = undefined;
     if (!isWear && styleAnchor) references.push({ dataUrl: await shrinkForUpload(styleAnchor.dataUrl), role: "style-reference" });
     const colorRefSection = color === "reference" ? originalSections.find(item => item.id === colorRefId) : undefined;
     if (colorRefSection) references.push({ dataUrl: await shrinkForUpload(colorRefSection.dataUrl), role: "color-reference" });
