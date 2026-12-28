@@ -234,6 +234,11 @@ try {
   assert.match(auto, /Even if only a sleeve or cuff is visible/);
   assert.doesNotMatch(auto, /elegant plain white/);
   assert.match(prompt({ outfitNote: "검정 코트" }), /exactly as requested: "검정 코트"/);
+  // 나시·탑은 '여름'(또는 직접 요청)일 때만.
+  for (const extra of [{}, { outfit: "auto" }, { outfit: "winter" }, { hasLookReference: true }]) assert.match(prompt(extra), /SLEEVES REQUIRED/);
+  assert.doesNotMatch(prompt({ outfit: "summer" }), /SLEEVES REQUIRED/);
+  assert.doesNotMatch(prompt({ outfitNote: "흰 나시" }), /SLEEVES REQUIRED/);
+  assert.doesNotMatch(prompt({ look: { garment: "plain sleeveless top" } }), /plain sleeveless top/);
   // 포즈를 바꿀 때는 '상품 좌표 고정' 문장이 함께 가지 않는다(끄면 그대로 고정).
   assert.doesNotMatch(prompt({ poseVary: true }), /Never move, resize|coordinates stay fixed/);
   assert.match(prompt(), /Never move, resize/);
