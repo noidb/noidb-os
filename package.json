@@ -13,6 +13,7 @@
     "coupang:auto": "node automation/coupang-po/collector.mjs --once",
     "coupang:hanjin": "node automation/coupang-po/hanjin-generator.mjs --force",
     "test:dimension-ocr": "node scripts/test-dimension-ocr.mjs",
+    "test:review-nonblocking": "node scripts/test-review-nonblocking.mjs",
     "test:image-generator": "node scripts/test-image-generator.mjs && node scripts/test-quick-draft-cloud.mjs"
   },
   "dependencies": {

@@ -7,6 +7,7 @@ import { extendToSquareCanvas } from "@/lib/thumbnail/fit";
 import { readImageFile, shrinkForUpload, splitDetailPage, type QuickDetailColor, type QuickDetailSection, type QuickDetailStyle } from "@/lib/image-generator/quick-detail";
 import ProductProtectionModal from "@/lib/image-generator/ProductProtectionModal";
 import { orderShotSet, resolveShotRole } from "@/lib/image-generator/shot-set";
+import { unreviewed, withReviewNote } from "@/lib/image-generator/review-note";
 import { deleteQuickDraft, getQuickDraft, LATEST_DRAFT_ID, lightQuickDraft, listQuickDrafts, saveQuickDraft, type QuickDetailDraft } from "@/lib/image-generator/quick-drafts";
 import { addAiResult, migrateOldAiResults } from "@/lib/image-generator/ai-results";
 import { deleteKeptPhotos, getKeptPhoto, KEPT_CHANGED_EVENT, listKeptPhotos, type KeptPhoto } from "@/lib/image-generator/kept-photos";
@@ -783,8 +784,6 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const [runTotal, setRunTotal] = useState(0);
   // 2026-12-24 고정 패널 아래 줄에 편집 진행·결과·실패 이유를 한 줄로 보여 준다(패널 높이는 늘지 않는다).
   const [slotStatusOn, setSlotStatusOn] = useState(false);
-  /** 2026-12-24 검수를 통과하지 못한 AI 결과(돈이 이미 나간 사진): 버리지 않고 사진 목록에 '검수확인필요'로 넣는다. */
-  const rejectedResultsRef = useRef<Array<{ dataUrl: string; kind?: "product" | "wear"; slotKey?: string; reason?: string; source?: string }>>([]);
   const [scanSummary, setScanSummary] = useState<{ found: number; kept: number; excluded: number } | null>(null);
   const [message, setMessage] = useState("상세페이지를 올리거나, 등록이미지에서 사진을 골라주세요.");
   const expectedEdits = originalSections.filter(section => (sectionActions[section.id] || "edit") === "edit").length;
@@ -1309,12 +1308,10 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
       editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. 이 사진을 목록용으로 저장하지 못했습니다. 보이는 동안 '보관'을 눌러 주세요(${error instanceof Error ? error.message : "저장 실패"}).`);
     }
     if (data.approved === false) {
-      rejectedResultsRef.current.push({ dataUrl: data.imageDataUrl, kind: section.kind, slotKey: slotKeyBySection.current[section.id], reason: data.warnings?.length ? data.warnings.join(" · ").slice(0, 120) : "제품·배경 점검 불합격", source: section.dataUrl });
-      editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진은 점검에서 확인이 필요하다고 나와 '⚠ 확인 필요'로 표시했습니다(결과는 버리지 않았고 다시 그리지도 않았습니다).`);
-      return null;
+      editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. ${section.kind === "wear" ? "착용컷" : "제품컷"} 사진: 점검에서 '확인 필요'로 표시했습니다(안내일 뿐이며 그대로 저장·진행할 수 있습니다).`);
     }
     // 2026-12-28 결과 사진 전체를 밝게 하던 후보정은 없앰(금속 색·광택이 빠지고 뿌예짐). 흰 배경은 AI 지시문이 담당한다.
-    return { ...section, dataUrl: data.imageDataUrl };
+    return withReviewNote(section, data.imageDataUrl, data.approved, data.warnings);
   }
 
   async function create() {
@@ -1326,7 +1323,6 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
     stopRef.current = false;
     setStopping(false);
     editWarningsRef.current = [];
-    rejectedResultsRef.current = [];
     editCostRef.current = { krw: 0, edits: 0, photos: 0 };
     const controller = new AbortController();
     abortRef.current = controller;
@@ -1386,14 +1382,14 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
           setProgress(runIndex);
           setMessage(`체크한 사진 ${total}장 중 ${runIndex + 1}번째를 AI 편집하고 있습니다. 완성된 사진은 그대로 보관됩니다.`);
           // 기준 얼굴로 정한 착용컷이 있으면 그 사진을, 없으면 먼저 끝난 착용컷을 기준으로 삼는다.
-          const chosenAnchor = effAnchorId && effAnchorId !== section.id ? (byId.get(effAnchorId) ?? workingSections.find(item => item.id === effAnchorId)) : undefined;
+          const chosenAnchor = effAnchorId && effAnchorId !== section.id ? (unreviewed(byId.get(effAnchorId)) ?? workingSections.find(item => item.id === effAnchorId)) : undefined;
           // 얼굴이 보이지 않는 기준컷은 배경·헤어 기준용으로만 쓰고, 첫 얼굴이 있는 편집 결과를 다음 사진의 모델 기준으로 기억한다.
           const lookAnchor = section.kind === "wear"
-            ? (chosenAnchor && chosenAnchor.kind === "wear" && !facelessIdsRef.current.has(chosenAnchor.id) ? chosenAnchor : rememberedFace(section.id) ?? orderedSections.map(item => byId.get(item.id)).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind === "wear" && !facelessIdsRef.current.has(item!.id)) ?? orderedSections.map(item => byId.get(item.id)).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind === "wear") ?? (chosenAnchor?.kind === "wear" ? chosenAnchor : undefined))
+            ? (chosenAnchor && chosenAnchor.kind === "wear" && !facelessIdsRef.current.has(chosenAnchor.id) ? chosenAnchor : rememberedFace(section.id) ?? orderedSections.map(item => unreviewed(byId.get(item.id))).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind === "wear" && !facelessIdsRef.current.has(item!.id)) ?? orderedSections.map(item => unreviewed(byId.get(item.id))).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind === "wear") ?? (chosenAnchor?.kind === "wear" ? chosenAnchor : undefined))
             : undefined;
-          const chosenStyle = effStyleId && effStyleId !== section.id ? (byId.get(effStyleId) ?? workingSections.find(item => item.id === effStyleId)) : undefined;
+          const chosenStyle = effStyleId && effStyleId !== section.id ? (unreviewed(byId.get(effStyleId)) ?? workingSections.find(item => item.id === effStyleId)) : undefined;
           const explicitStyle = section.kind !== "wear" && chosenStyle && chosenStyle.kind !== "wear" ? chosenStyle : undefined;
-          const automaticStyle = orderedSections.map(item => byId.get(item.id)).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind !== "wear" && (color !== "reference" || item!.id !== colorRefId));
+          const automaticStyle = orderedSections.map(item => unreviewed(byId.get(item.id))).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind !== "wear" && (color !== "reference" || item!.id !== colorRefId));
           const styleAnchor = section.kind === "wear" ? undefined : explicitStyle ?? automaticStyle;
           setWorkingId(section.id);
           const generated = await editSection(section, lookAnchor, controller.signal, styleAnchor, Boolean(explicitStyle));
@@ -1418,30 +1414,19 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
       if (newlyEdited.length) {
         const stamp = Date.now().toString(36).slice(-4);
         const base = modelName.trim() || "NOID-B";
-        const items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean; preEnhance?: string }> = [];
+        const items: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; ai?: boolean; preEnhance?: string; review?: string }> = [];
         for (let index = 0; index < newlyEdited.length; index += 1) {
           const rawResult = newlyEdited[index].dataUrl;
-          items.push({ fileName: `${base}-ai-${stamp}-${String(index + 1).padStart(2, "0")}.jpg`, dataUrl: await extendToSquareCanvas(rawResult, await listSquareSize(rawResult)), source: rawResult, kind: newlyEdited[index].kind, slotKey: slotKeyBySection.current[newlyEdited[index].id], ai: true });
+          const { review } = newlyEdited[index];
+          items.push({ ...(review ? { review } : {}), fileName: `${base}-${review ? "검수확인필요" : "ai"}-${stamp}-${String(index + 1).padStart(2, "0")}.jpg`, dataUrl: await extendToSquareCanvas(rawResult, await listSquareSize(rawResult)), source: rawResult, kind: newlyEdited[index].kind, slotKey: slotKeyBySection.current[newlyEdited[index].id], ai: true });
           alreadyAdded.current.add(newlyEdited[index].dataUrl);
         }
         onAddToList(items);
         setAddedVersion(value => value + 1);
       }
-      const rejectedCount = rejectedResultsRef.current.length;
-      if (rejectedCount) {
-        const stampR = Date.now().toString(36).slice(-4);
-        const baseR = modelName.trim() || "NOID-B";
-        const rejectedItems: Array<{ fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slotKey?: string; review?: string }> = [];
-        for (let index = 0; index < rejectedResultsRef.current.length; index += 1) {
-          const item = rejectedResultsRef.current[index];
-          rejectedItems.push({ fileName: `${baseR}-검수확인필요-${stampR}-${String(index + 1).padStart(2, "0")}.jpg`, dataUrl: await extendToSquareCanvas(item.dataUrl, await listSquareSize(item.dataUrl)), source: item.dataUrl, kind: item.kind, ...(item.slotKey ? { slotKey: item.slotKey, review: item.reason || "점검 불합격", ai: true } : {}) });
-        }
-        onAddToList(rejectedItems);
-        rejectedResultsRef.current = [];
-      }
       setFinalSections(completed);
       // 2026-12-24 돈을 낸 AI 결과가 새로고침·다음 편집의 '방금 작업' 덮어쓰기로 사라지지 않도록, 편집이 끝날 때마다 그 결과만 따로 보관한다(최근 8번까지, 목록의 '자동 보관').
-      if (newlyEdited.length || rejectedResultsRef.current.length) {
+      if (newlyEdited.length) {
         try {
           const savedAt = new Date().toISOString();
           const archive: QuickDetailDraft = {
@@ -1462,10 +1447,10 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
         ? newlyEdited.some(section => slotKeyBySection.current[section.id])
           ? `AI 편집이 끝났습니다. 편집한 사진을 해당 칸에 넣었습니다(원래 사진은 사진 목록으로 되돌렸습니다). 제품 모양을 꼭 확인해주세요.`
           : `AI 편집 사진 ${newlyEdited.length}장을 4번 쿠팡 등록이미지 목록에 넣었습니다. 제품 모양을 꼭 확인한 뒤 썸네일·추가이미지 칸으로 끌어 넣어주세요.`
-        : rejectedCount ? `제품 검수를 통과한 사진이 없었습니다. 만들어진 ${rejectedCount}장은 해당 칸에 '확인 필요' 빨간 표시로 넣었습니다. 직접 보고 쓸지 정해 주세요(표시를 누르면 지워집니다).` : "새로 넣을 AI 편집 사진이 없습니다. 이미 4번 목록에 넣었습니다.");
+        : "새로 넣을 AI 편집 사진이 없습니다. 이미 4번 목록에 넣었습니다.");
       const cost = editCostRef.current;
       if (cost.photos) setMessage(current => `${current} (이번 편집 비용 약 ${cost.krw.toLocaleString("ko-KR")}원 · 사진 ${cost.photos}장, AI 그리기 ${cost.edits}번${hiRes ? " · 고화질 모드" : saveMode ? " · 절약 모드" : ""})`);
-      if (editWarningsRef.current.length) setMessage(current => `${current} ⚠ 확인 필요: ${editWarningsRef.current.join(" / ")}. 위 비교 보기로 꼭 확인하고, 이상하면 그 사진만 다시 만들어 주세요.`);
+      if (editWarningsRef.current.length) setMessage(current => `${current} ⚠ 확인 필요: ${editWarningsRef.current.join(" / ")}. 괜찮으면 아무것도 누르지 않고 그대로 진행하면 됩니다. 필요 없는 사진은 ↩로 원본으로 되돌리거나 지우세요.`);
     } catch (error) {
       if (stopRef.current) {
         const done = byId.size;
@@ -1654,7 +1639,7 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
                 ? <img loading="lazy" decoding="async" src={shown} alt={`사진 ${index + 1}`} title="누르면 크게 봅니다" style={{ cursor: "zoom-in" }} onClick={() => setZoomIndex(index)} />
                 : <ZoomableThumb src={pristineRef.current[section.id] || section.dataUrl} alt={`사진 ${index + 1}`} view={thumbViews[section.id] || DEFAULT_THUMB_VIEW} disabled={false} onView={view => void changeThumbView(section.id, view)} onOpen={() => setZoomIndex(index)} />}
               <button type="button" className={styles.kindToggle} disabled={editing} onClick={() => toggleSectionKind(section.id)}>{unsorted ? "직접 착용컷으로 지정" : section.kind === "wear" ? "착용컷 → 제품컷으로 변경" : "제품컷 → 착용컷으로 변경"}</button>
-              <strong>{index + 1}. {unsorted ? "구분 전 · 자동 판정 예정" : section.kind === "wear" ? "착용컷" : "제품컷"}{done ? " · AI 완료" : ""}</strong>
+              <strong>{index + 1}. {unsorted ? "구분 전 · 자동 판정 예정" : section.kind === "wear" ? "착용컷" : "제품컷"}{done ? " · AI 완료" : ""}{done && edited?.review ? <span title={edited.review} style={{ color: "#b3261e" }}> · 확인 필요(안내)</span> : null}</strong>
               {unsorted && !done && <small style={{ minHeight: 0 }}>AI 편집을 시작할 때 자동으로 구분합니다.</small>}
               <div className={styles.reviewActions}><button type="button" className={sectionProtection[section.id]?.source === section.dataUrl ? styles.reviewSelected : styles.reviewAnchor} disabled={editing} onClick={() => setProtectSection(section)} title="원본 상품만 대략 칠해 자동 윤곽을 찾고 보호합니다. 윤곽 선택은 무료입니다.">{sectionProtection[section.id]?.source === section.dataUrl ? "✓ 상품 보호" : "상품 보호"}</button></div>
               {color === "reference" && <div className={styles.reviewActions}>

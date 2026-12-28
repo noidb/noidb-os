@@ -9,6 +9,8 @@ export type QuickDetailSection = {
   dataUrl: string;
   kind?: "product" | "wear";
   reason?: string;
+  /** 점검에서 '확인 필요'가 나온 이유. 안내용이며 저장·진행을 막지 않는다. */
+  review?: string;
 };
 
 export type QuickDetailResult = {

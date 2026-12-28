@@ -6936,7 +6936,7 @@ function ImageSlot({
       {value && aiEdit?.working && <div className="slotWorkingOverlay" aria-live="polite"><span>AI 편집 중…</span></div>}
       <div className="slotActions">
         {value && aiEdit && aiEdit.showCheck !== false && <label className="slotAiCheck" title="체크한 칸을 위쪽 '선택한 N장 AI 편집' 또는 '도매꾹썸네일' 버튼으로 처리합니다."><input type="checkbox" aria-label="AI 선택" checked={aiEdit.checked} disabled={aiEdit.working} onChange={aiEdit.onToggle} /></label>}
-        {value?.review && <button type="button" className="slotReviewBadge" onClick={() => onChange({ ...value, review: undefined })} title="점검에 불합격한 AI 결과입니다. 직접 확인한 뒤 누르면 표시가 지워집니다.">⚠ 확인 필요 · {value.review} (누르면 표시 지움)</button>}
+        {value?.review && <button type="button" className="slotReviewBadge" onClick={() => onChange({ ...value, review: undefined })} title="안내 표시입니다. 그대로 저장·진행해도 됩니다. 누르면 표시만 지워집니다.">⚠ 확인 필요 · {value.review} (안내 · 누르면 지움)</button>}
         {value && domeThumb?.selected && <button type="button" className="softSageButton slotDomeThumb slotDomeBadge" onClick={domeThumb.onToggle} title="도매꾹 썸네일로 지정된 사진입니다. 누르면 해제됩니다.">✓ 도매꾹썸네일</button>}
         {value && protect && <button type="button" className={protect.selected ? "softSageButton" : "softBeigeButton"} disabled={aiEdit?.working} onClick={protect.open} title="원본 상품만 대략 칠해서 자동 윤곽을 찾고 고정합니다. 윤곽 선택은 무료입니다.">{protect.selected ? "✓ 상품 보호" : "상품 보호"}</button>}
         {value && aiEdit && aiAnchor && <button type="button" className={(aiAnchor.selected ? "softSageButton" : "softBeigeButton") + " slotAiAnchor"} onClick={aiAnchor.onToggle} title="이 사진을 기준으로 정합니다. 다른 칸을 AI 편집할 때 이 사진의 배경·조명·톤(착용컷이면 얼굴·옷)을 따라가고, 이 사진은 편집하지 않습니다. 다시 누르면 해제됩니다.">{aiAnchor.selected ? "✓ 기준" : "기준"}</button>}
