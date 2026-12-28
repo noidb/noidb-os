@@ -222,21 +222,10 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     window.setTimeout(() => autoOutputRef.current?.(), 0);
   }, [groups]);
 
-  // 2026-12-19: 작업센터 '오늘 발주서 다 나왔어요' 버튼이 '?autoStart=1'로 이 화면을 열면, 발주확정 기록 + 송장파일 생성을 자동으로 한 번 하고
-  // 이어서 한진 송장 자동 출력(hanjinauto:run)을 연다. 쉽먼트파일 생성은 한진 세부내역이 필요해 여기서 멈춘다(사용자가 3번 버튼).
-  const autoStartRef = useRef<(() => Promise<void>) | null>(null);
-  const autoStartStarted = useRef(false);
+  // 2026-12-19: '오늘 발주서 다 나왔어요' — 발주확정 기록 + 송장파일 생성 + 한진 송장 자동 출력(hanjinauto:run) 후 결과를 기다려 쉽먼트파일까지 이어간다.
+  // 2026-12-28: 작업센터 카드에서 이 화면 안으로 옮기고, 송장이 실제 출력되기 전에 한 번 확인한다.
   const [autoStartMessage, setAutoStartMessage] = useState<string | null>(null);
   const autoHanjinWaitingRef = useRef(false);
-  useEffect(() => {
-    if (autoStartStarted.current || !groups?.length || previewLoading || !preview) return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("autoStart") !== "1") return;
-    autoStartStarted.current = true;
-    params.delete("autoStart");
-    window.history.replaceState(null, "", `${window.location.pathname}${params.size ? `?${params}` : ""}`);
-    window.setTimeout(() => void autoStartRef.current?.(), 0);
-  }, [groups, preview, previewLoading]);
 
   // 2026-11-05: 같은 입고예정일인데 아직 어떤 발주묶음에도 담기지 않은 발주서(나중에 추가로 나온 발주)를 찾아 경고한다.
   // 출력세트(송장·바코드·동봉내역서)는 이미 담긴 묶음만 쓰므로, 이런 발주는 말없이 빠진다(11/3 15:18 발주 2건이 11/6 출력세트에서 빠진 사례).
@@ -816,7 +805,11 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     if (shipmentGeneratedForAll && !hasUnsavedShipmentNumbers) void handleGenerateOutputSet(true);
     else setOutputSetError("쉽먼트파일을 먼저 생성해야 출력세트를 자동으로 만들 수 있습니다.");
   };
-  autoStartRef.current = async () => {
+  const handleAutoStart = async () => {
+    const warning = invoiceGeneratedForAll
+      ? "이 날짜는 송장파일을 이미 만들었어요.\n계속하면 한진 송장이 또 출력될 수 있어요. 계속할까요?"
+      : "오늘 발주서가 다 나왔나요?\n계속하면 한진 송장이 실제로 출력돼요. 계속할까요?";
+    if (!window.confirm(warning)) return;
     if (invoiceGeneratedForAll) {
       setAutoStartMessage("송장파일이 이미 있어 한진 출력부터 다시 이어갑니다.");
       window.location.href = "hanjinauto:run";
@@ -863,6 +856,9 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
         {previewLoading || loadingGroups ? "확인 중..." : "새로고침"}
       </button>
 
+      {!shipmentGeneratedForAll && <button type="button" className="softSageButton" disabled={previewLoading || loadingGroups || invoiceChainRunning || confirming || generatingInvoice || generatingShipment || (!invoiceGeneratedForAll && !preview?.canGenerate)} onClick={() => void handleAutoStart()} style={{ width: "100%", marginBottom: "16px" }}>
+        오늘 발주서 다 나왔어요 (자동 진행)
+      </button>}
       {autoStartMessage && <p style={{ margin: "0 0 12px", padding: "10px", borderRadius: "8px", background: "#f0f7f3", fontSize: "13px", fontWeight: 700 }}>{autoStartMessage}</p>}
       <ShipmentWorkflowStepCard step={1} title="발주확정 기록" subtitle="Supplier Hub에서 이 날짜 전체를 검색·재업로드한 뒤, 여기서는 사실만 기록합니다." status={confirmedCount === purchaseOrderNumbers.length ? "done" : "current"}>
         <p style={{ fontSize: "12px", margin: "0 0 8px" }}>발주확정 {confirmedCount}/{purchaseOrderNumbers.length}건</p>

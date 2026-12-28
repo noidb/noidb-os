@@ -329,7 +329,6 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
                     출력세트 화면
                   </Link>
                 </div>
-                <a href="/noidb-folder-install.reg" download="출력폴더열기_설치.reg" className={`${styles.btnSecondary} ${styles.btnSmall} ${styles.btnWide}`} >처음 한 번: 폴더 열기 설정 파일 받기</a>
                   <button type="button" className={`${styles.btnSecondary} ${styles.btnWide}`} disabled={hidingDate === expectedDate} onClick={() => void hideDispatched(expectedDate)} style={{ marginTop: "8px" }}>
                     {hidingDate === expectedDate ? "삭제 중…" : "출고완료 자료 삭제"}
                   </button>
@@ -355,7 +354,6 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
                     출력세트 화면
                   </Link>
                 </div>
-                <a href="/noidb-folder-install.reg" download="출력폴더열기_설치.reg" className={`${styles.btnSecondary} ${styles.btnSmall} ${styles.btnWide}`} >처음 한 번: 폴더 열기 설정 파일 받기</a>
                 </>
               ) : (
                 <>
@@ -363,17 +361,13 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
                   <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}`} className={`${styles.btnPink} ${styles.btnWide}`}>
                     발주확정 및 쉽먼트생성 →
                   </Link>
-                  {/* 2026-12-19: 발주서가 다 나온 날짜에 누르면 발주확정 기록 + 송장파일 생성 + 한진 송장 자동 출력까지 자동으로 진행한다. */}
-                  <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}?autoStart=1`} className={`${styles.btnSecondary} ${styles.btnWide}`}>
-                    오늘 발주서 다 나왔어요 (자동 진행)
-                  </Link>
                   {/* 2026-10-02: 쉽먼트 생성 전이라 쉽먼트별 목록 대신 발주 SKU별 총수량을 본다. */}
                   <Link href={`/wms/logistics/dates/${encodeURIComponent(expectedDate)}/sku-summary`} className={`${styles.btnSecondary} ${styles.btnWide}`}>
                     발주제품보기
                   </Link>
-                  {/* 2026-12-22: 거래처에 못 보내 발주를 취소한 경우 — 카드만 숨긴다(되돌리기 가능). */}
-                  <button type="button" className={`${styles.btnSecondary} ${styles.btnWide}`} disabled={cancellingDate === expectedDate} onClick={() => void setCancelled(expectedDate, true)}>
-                    {cancellingDate === expectedDate ? "처리 중…" : "발주 취소 — 이 카드 없애기"}
+                  {/* 2026-12-22: 거래처에 못 보내 발주를 취소한 경우 — 카드만 숨긴다(되돌리기 가능). 2026-12-28: 자주 안 써서 작은 글씨 + 확인창. */}
+                  <button type="button" className={styles.panelLink} style={{ justifySelf: "center" }} disabled={cancellingDate === expectedDate} onClick={() => { if (window.confirm(`${formatInboundDateTitle(expectedDate)} 발주를 취소하고 이 카드를 없앨까요?\n아래 '되돌리기'로 다시 살릴 수 있어요.`)) void setCancelled(expectedDate, true); }}>
+                    {cancellingDate === expectedDate ? "처리 중…" : "발주 취소"}
                   </button>
                   </div>
                 </>
@@ -383,6 +377,10 @@ function InProgressOrdersSection({ live }: { live: InvoiceGroupsLive }) {
           );
         })}
       </div>
+      <p style={{ margin: "12px 0 0", fontSize: "12px", textAlign: "right" }}>
+        {/* 2026-12-28: 컴퓨터마다 한 번만 필요해 카드 밖 한 곳에만 둔다. */}
+        <a href="/noidb-folder-install.reg" download="출력폴더열기_설치.reg" className={styles.panelLink}>'출력 폴더 열기'가 안 되면: 처음 한 번 설정 파일 받기</a>
+      </p>
       {cancelledDates.length > 0 && (
         <div className={styles.cancelledBar}>
           <span>취소 처리한 발주</span>
