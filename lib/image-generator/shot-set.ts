@@ -4,7 +4,7 @@ export function resolveShotRole(slotKey: string | undefined, role: string | unde
   return role || "";
 }
 
-export function orderShotSet<T extends { id: string; kind: string }>(sections: readonly T[], keyFor: (id: string) => string | undefined, roleFor: (id: string) => string): T[] {
+export function orderShotSet<T extends { id: string; kind?: string }>(sections: readonly T[], keyFor: (id: string) => string | undefined, roleFor: (id: string) => string): T[] {
   function priority(section: T) {
     if (section.kind === "wear") return keyFor(section.id) === "mainWear" ? 1 : 2;
     const role = roleFor(section.id);
