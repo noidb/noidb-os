@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addAiResult } from "@/lib/image-generator/ai-results";
 import { announceAiResults } from "@/lib/image-generator/ai-results-tabs";
+import { loadPreparedPhotos } from "@/lib/image-search/browser-folder";
+import { askShoot3dSource, type Shoot3dSource } from "@/lib/shoot3d-handoff";
+import { categoryLetter, categoryNames } from "@/lib/product-options/defaults";
+import { useProductOptions } from "@/app/ProductOptionsPanel";
 import { extendToSquareCanvas } from "@/lib/thumbnail/fit";
 import { wmsColors } from "@/lib/wms/ui-tokens";
 import type { Shoot3dRequest } from "@/lib/wms/shoot3d-store";
@@ -19,6 +23,7 @@ const SLOTS: Array<{ key: SlotKey; label: string; hint: string }> = [
   { key: "ruler", label: "① 자 사진", hint: "자와 함께 전체가 보이게" },
   { key: "close", label: "② 가까이 찍은 사진", hint: "모양·색이 잘 보이게" },
 ];
+const DRAG_TYPE = "application/x-noidb-photo";
 const fileUrl = (id: string, file: string) => `${API}?id=${encodeURIComponent(id)}&file=${file}`;
 
 function readImage(src: string) {
@@ -94,6 +99,32 @@ export default function Shoot3dPage() {
   const [zoom, setZoom] = useState("");
   const [confirmDelete, setConfirmDelete] = useState("");
   const importing = useRef(new Set<string>());
+  const [picks, setPicks] = useState<Shoot3dSource["photos"]>([]);
+  const [active, setActive] = useState<SlotKey | null>(null);
+  const [warned, setWarned] = useState("");
+  const options = useProductOptions();
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+
+  // 모델명 글자(w/m/u 다음 글자)가 팔찌와 다르면 접수 전에 알려 준다.
+  const letter = modelName.trim().match(/^[wmu]([a-z])\d/i)?.[1]?.toLowerCase() || "";
+  const letterName = categoryNames(options.config).find(name => categoryLetter(options.config, name) === letter) || "";
+  const mismatch = letter && letter !== categoryLetter(options.config, "팔찌")
+    ? `모델명 ${modelName.trim()}의 글자 '${letter}'는 ${letterName || "팔찌가 아닌 종류"}예요. 지금은 팔찌만 맡길 수 있어요.`
+    : "";
+
+  const loadPicks = useCallback(async () => {
+    const query = new URLSearchParams(window.location.search);
+    const wanted = query.get("model") || "";
+    const source = await askShoot3dSource(wanted);
+    let list = source?.photos || [];
+    const name = source?.model || wanted;
+    if (!list.length && name) list = (await loadPreparedPhotos(name).catch(() => [])).map(photo => ({ fileName: photo.name, dataUrl: photo.dataUrl }));
+    setPicks(list);
+    setModelName(prev => prev || name);
+  }, []);
 
   const put = useCallback(async (r: Shoot3dRequest) => {
     const key = importKey(r);
@@ -127,9 +158,10 @@ export default function Shoot3dPage() {
   useEffect(() => {
     setModelName(new URLSearchParams(window.location.search).get("model") || "");
     setImported(readImported());
+    void loadPicks();
     try { const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || "[]"); if (Array.isArray(cached)) setRequests(cached); } catch { /* 없음 */ }
     void load();
-  }, [load]);
+  }, [load, loadPicks]);
 
   const pick = async (key: SlotKey, file?: File | null) => {
     if (!file) return;
@@ -142,9 +174,54 @@ export default function Shoot3dPage() {
     }
   };
 
+  /** 고른 칸부터, 안 골랐으면 빈 칸부터 차례로 넣는다. */
+  const place = async (files: File[], first?: SlotKey | null) => {
+    const empty = SLOTS.map(slot => slot.key).filter(key => !photosRef.current[key]);
+    const order = first ? [first, ...empty.filter(key => key !== first)] : empty;
+    if (!order.length) { setMessage("두 칸이 다 찼어요. 바꿀 칸을 누른 뒤 다시 넣어 주세요."); return; }
+    setActive(null);
+    for (let index = 0; index < Math.min(files.length, order.length); index += 1) await pick(order[index], files[index]);
+  };
+  const placeRef = useRef(place);
+  placeRef.current = place;
+
+  const useListed = async (index: number, slot?: SlotKey) => {
+    const item = picks[index];
+    if (!item) return;
+    try {
+      const blob = await (await fetch(item.dataUrl)).blob();
+      await place([new File([blob], item.fileName, { type: blob.type })], slot || activeRef.current);
+    } catch {
+      setMessage("사진을 읽지 못했습니다.");
+    }
+  };
+
+  const drop = (event: React.DragEvent, slot: SlotKey) => {
+    event.preventDefault();
+    const listed = event.dataTransfer.getData(DRAG_TYPE);
+    if (listed) { void useListed(Number(listed), slot); return; }
+    const files = Array.from(event.dataTransfer.files).filter(file => file.type.startsWith("image/"));
+    if (files.length) void place(files, slot);
+  };
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const data = event.clipboardData;
+      if (!data) return;
+      let files = Array.from(data.files).filter(file => file.type.startsWith("image/"));
+      if (!files.length) files = Array.from(data.items).filter(item => item.type.startsWith("image/")).map(item => item.getAsFile()).filter((file): file is File => Boolean(file));
+      if (!files.length) return;
+      event.preventDefault();
+      void placeRef.current(files, activeRef.current);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, []);
+
   const submit = async () => {
     if (!modelName.trim()) { setMessage("모델명을 입력해 주세요."); return; }
     if (!photos.ruler || !photos.close) { setMessage("사진 2장을 모두 골라 주세요."); return; }
+    if (mismatch && warned !== mismatch) { setWarned(mismatch); setMessage("모델명과 종류를 확인해 주세요. 팔찌가 맞으면 '맡기기'를 한 번 더 눌러 주세요."); return; }
     setBusy(true);
     setMessage("사진을 올리는 중이에요…");
     try {
@@ -179,20 +256,38 @@ export default function Shoot3dPage() {
     <p style={{ margin: 0, color: wmsColors.muted, fontSize: 13 }}>사진 2장을 맡기면 Claude가 3D로 제품컷·착용컷 6장을 만들어요. 바로 나오지는 않아요.</p>
 
     <section style={card}>
-      <input value={modelName} onChange={e => setModelName(e.target.value)} placeholder="모델명" aria-label="모델명" style={{ padding: 11, border: `1px solid ${wmsColors.borderStrong}`, borderRadius: 8, font: "inherit", width: "100%", boxSizing: "border-box" }} />
+      <input value={modelName} onChange={e => setModelName(e.target.value)} placeholder="모델명 (예: wb00287)" aria-label="모델명" style={{ padding: 11, border: `1px solid ${wmsColors.borderStrong}`, borderRadius: 8, font: "inherit", width: "100%", boxSizing: "border-box" }} />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 6 }}>
         <button type="button" className="softSageButton" aria-pressed="true">팔찌</button>
         {["목걸이", "귀걸이"].map(name => <button key={name} type="button" className="softApricotButton" disabled style={{ opacity: 0.55, cursor: "default", flexDirection: "column", lineHeight: 1.3, fontSize: 13 }}>{name}<br />준비 중</button>)}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-        {SLOTS.map(slot => <label key={slot.key} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void pick(slot.key, e.dataTransfer.files[0]); }}
-          style={{ border: `2px dashed ${wmsColors.borderStrong}`, borderRadius: 10, height: "min(42vw, 220px)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", gap: 4, cursor: "pointer", overflow: "hidden", background: wmsColors.surface }}>
-          <input type="file" accept="image/*" hidden onChange={e => { void pick(slot.key, e.target.files?.[0]); e.target.value = ""; }} />
-          {photos[slot.key]
-            ? <img src={photos[slot.key]!.preview} alt={slot.label} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-            : <><strong style={{ fontSize: 14 }}>{slot.label}</strong><span style={{ fontSize: 12, color: wmsColors.muted, padding: "0 6px" }}>{slot.hint}</span></>}
-        </label>)}
+        {SLOTS.map(slot => <div key={slot.key} style={{ display: "grid", gap: 6 }}>
+          <div role="button" tabIndex={0} aria-pressed={active === slot.key} onClick={() => setActive(slot.key)} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, slot.key)}
+            style={{ border: active === slot.key ? "2px solid #60766a" : `2px dashed ${wmsColors.borderStrong}`, borderRadius: 10, height: "min(42vw, 220px)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", gap: 4, cursor: "pointer", overflow: "hidden", background: active === slot.key ? wmsColors.greenSoft : wmsColors.surface }}>
+            {photos[slot.key]
+              ? <img src={photos[slot.key]!.preview} alt={slot.label} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+              : <><strong style={{ fontSize: 14 }}>{slot.label}</strong><span style={{ fontSize: 12, color: wmsColors.muted, padding: "0 6px" }}>{slot.hint}</span><span style={{ fontSize: 12, fontWeight: 800, color: wmsColors.greenDark, padding: "0 6px" }}>{active === slot.key ? "Ctrl+V로 붙여넣기" : "누르고 Ctrl+V · 끌어놓기"}</span></>}
+          </div>
+          <label className="softApricotButton" style={{ minHeight: 34, padding: "6px 8px", fontSize: 13 }}>
+            {slot.label.slice(0, 1)} 파일에서 고르기
+            <input type="file" accept="image/*" hidden onChange={e => { void pick(slot.key, e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+        </div>)}
       </div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 13 }}>
+        <strong>고른 사진 {picks.length}장</strong>
+        <button type="button" className="softBeigeButton" style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }} onClick={() => void loadPicks()}>다시 가져오기</button>
+      </div>
+      {picks.length
+        ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(76px,1fr))", gap: 6, maxHeight: 260, overflowY: "auto" }}>
+          {picks.map((item, index) => <button key={`${item.fileName}-${index}`} type="button" title={item.fileName} draggable onDragStart={e => e.dataTransfer.setData(DRAG_TYPE, String(index))} onClick={() => void useListed(index)}
+            style={{ padding: 0, border: `1px solid ${wmsColors.border}`, borderRadius: 8, background: "#f7f3ee", aspectRatio: "1", overflow: "hidden", cursor: "grab" }}>
+            <img src={item.dataUrl} alt={item.fileName} draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "contain" }} />
+          </button>)}
+        </div>
+        : <span style={{ fontSize: 12, color: wmsColors.muted }}>상품등록 화면에 사진이 있으면 여기에 떠요. 끌어다 놓거나 눌러서 넣어요.</span>}
+      {mismatch && <p role="alert" style={{ margin: 0, padding: "8px 10px", borderRadius: 8, background: wmsColors.warnSoft, color: wmsColors.warnText, fontSize: 13, fontWeight: 700 }}>{mismatch}</p>}
       <button type="button" className="softPinkButton" disabled={busy} onClick={() => void submit()} style={{ width: "100%" }}>{busy ? "올리는 중…" : "맡기기"}</button>
     </section>
 

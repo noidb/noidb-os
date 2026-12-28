@@ -30,6 +30,7 @@ import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileEx
 import { dataUrlToBlob } from "@/lib/product-db/files";
 import { AI_RESULTS_CHANGED_EVENT, aiModelKey, deleteAiResults, listAiResults, type AiResult } from "@/lib/image-generator/ai-results";
 import { listenAiResultsFromOtherTabs } from "@/lib/image-generator/ai-results-tabs";
+import { answerShoot3dAsk } from "@/lib/shoot3d-handoff";
 import { addKeptPhoto, deleteKeptPhotos, getKeptPhoto, getKeptPhotosForModel, listKeptPhotos } from "@/lib/image-generator/kept-photos";
 import ProductPatchModal, { type PatchCandidate } from "./ProductPatchModal";
 import ProductProtectionModal from "@/lib/image-generator/ProductProtectionModal";
@@ -213,6 +214,8 @@ const DRAFT_STORAGE_KEY = "noidb-product-draft";
 // 2026-11-04 '등록 준비'가 새 탭으로 열리므로 탭끼리 공유되는 localStorage에 {model, at}로 남긴다(6시간 안에서만 이어 열기).
 const PHOTO_SELECT_RETURN_KEY = "noidb-photo-select-return";
 const PHOTO_SELECT_RETURN_MAX_MS = 6 * 60 * 60 * 1000;
+/** 모델명을 정하기 전에 제품사진선택으로 갔을 때 작업을 보관하는 표시. */
+const PHOTO_RETURN_NO_MODEL = "(모델명 없음)";
 function readPhotoSelectReturn(): string {
   try {
     const raw = localStorage.getItem(PHOTO_SELECT_RETURN_KEY);
@@ -315,7 +318,8 @@ const DEFAULT_PRODUCT: Product = {
   // 2026-12-14 사용자 요청: 처음·초기화 때 색상은 비워 둔다(옵션 썸네일 칸 15개 대신 '썸네일' 한 칸만). 색상을 입력하면 옵션 칸이 생긴다.
   colors: "",
   sizes: "9호,11호,14호,17호,20호",
-  modelNo: "1",
+  // 2026-12-29 사용자 요청: 번호를 정하기 전에는 모델명을 비워 둔다(예전에는 "1"이라 wr0001이 저절로 들어갔음). 번호를 넣으면 자동으로 만들어진다.
+  modelNo: "",
   warehouse: "",
   replacementSku: "",
   keyword: "체인패턴 볼드",
@@ -3400,8 +3404,9 @@ export default function Home() {
     const sameModel = [record.model, data?.product?.modelName, data?.reregisterModelName]
       .some(value => String(value || "").trim().toLowerCase() === expected);
     if (expected && !sameModel) return false;
-    loadDraft(record);
-    setDraftStatus(`${record.model} 작업하던 내용을 그대로 다시 열었습니다.`);
+    const noModel = record.model === PHOTO_RETURN_NO_MODEL;
+    loadDraft(noModel ? { ...record, model: "" } : record);
+    setDraftStatus(`${noModel ? "" : `${record.model} `}작업하던 내용을 그대로 다시 열었습니다.`);
     return true;
   };
 
@@ -3533,15 +3538,24 @@ export default function Home() {
     setUploadPool(prev => prev.filter(other => other !== item && !(rows.length && rows.some(row => other.dataUrl === row.dataUrl || other.source === row.source))));
   };
 
+  // 2026-12-29 '3D 촬영 맡기기' 탭이 물어보면 지금 사진 목록·모델명·카테고리를 알려 준다(읽기만).
+  const shoot3dSourceRef = useRef({ model: "", category: "", pool: [] as SlotImage[] });
+  shoot3dSourceRef.current = { model: model.trim(), category: product.category, pool: uploadPool };
+  useEffect(() => answerShoot3dAsk(() => {
+    const { model: name, category, pool } = shoot3dSourceRef.current;
+    return { model: name, category, photos: pool.map(item => ({ fileName: item.fileName, dataUrl: item.dataUrl })) };
+  }), []);
+
   const openPhotoSelect = async (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
     const hasWork = Boolean(product.modelNo?.trim() || product.modelName?.trim() || photos.length || uploadPool.length);
-    if (!model || !hasWork) return;
+    if (!hasWork) return;
     event.preventDefault();
     if (leavingForPhotosRef.current) return;
     leavingForPhotosRef.current = true;
     try {
-      await savePhotoReturnDraft(buildDraftRecord("제품사진선택으로 이동"));
-      localStorage.setItem(PHOTO_SELECT_RETURN_KEY, JSON.stringify({ model, at: Date.now() }));
+      const returnModel = model || PHOTO_RETURN_NO_MODEL;
+      await savePhotoReturnDraft({ ...buildDraftRecord("제품사진선택으로 이동"), model: returnModel });
+      localStorage.setItem(PHOTO_SELECT_RETURN_KEY, JSON.stringify({ model: returnModel, at: Date.now() }));
     } catch (error) {
       if (!window.confirm(`작업 내용을 보관하지 못했습니다(${error instanceof Error ? error.message : "저장 공간 확인"}).\n그래도 제품사진선택으로 이동할까요? 이동하면 입력한 내용이 사라집니다.`)) {
         leavingForPhotosRef.current = false;
@@ -4760,7 +4774,7 @@ export default function Home() {
               if (!showDrafts) { void refreshDrafts(); refreshReviewItems(); }
             }}>임시저장 불러오기</button>
             <button className="resetAllButton" type="button" onClick={resetAll}>전체 초기화</button>
-            <a className="imageGeneratorLink" style={{ gridColumn: "1 / -1" }} href={`/shoot-3d?model=${encodeURIComponent(model.trim())}`} target="_blank" rel="noreferrer">3D 촬영 맡기기</a>
+            <a className="imageGeneratorLink" style={{ gridColumn: "1 / -1" }} href={`/shoot-3d?model=${encodeURIComponent(model.trim())}&category=${encodeURIComponent(product.category)}`} target="_blank" rel="noreferrer">3D 촬영 맡기기</a>
           </div>
         </div>
       </header>
@@ -4950,7 +4964,7 @@ export default function Home() {
           
           <div className="formGroupLine" aria-hidden="true" />
           <Field className="shortField" label="모델번호 숫자">
-            <input value={product.modelNo} readOnly={modelLocked} onChange={e => update("modelNo", e.target.value)} />
+            <input value={product.modelNo} placeholder="예: 193" readOnly={modelLocked} onChange={e => update("modelNo", e.target.value)} />
             {modelLocked && (
               <button type="button" className="registrationActionButton registrationNewProductButton"
                 onClick={() => {
@@ -4964,7 +4978,7 @@ export default function Home() {
             )}
           </Field>
           <Field className="shortField" label="모델명">
-            <input value={model} readOnly={modelLocked} onChange={e => updateModel(e.target.value)} />
+            <input value={model} placeholder="번호를 넣으면 자동" readOnly={modelLocked} onChange={e => updateModel(e.target.value)} />
             {modelCheckMessage && <small className={modelDuplicate && !modelReregisterable ? "duplicateModel" : "modelAvailable"}>{modelCheckMessage}</small>}
             {modelLetterMismatch && (modelLocked
               ? <small className="duplicateModel">모델명 글자({modelLetter})가 카테고리({product.category}={currentCategoryLetter})와 달라요. 기존 상품이라 옛 모델명을 그대로 씁니다.</small>
@@ -5688,7 +5702,7 @@ export default function Home() {
           <strong>라벨 정보</strong>
           <p>현재 상품 정보를 기본값으로 사용합니다. 바꿔야 하는 항목만 수정하세요.</p>
           <div className="labelQuickFields">
-            <Field label="모델명"><input value={model} readOnly={modelLocked} onChange={e => updateModel(e.target.value)} /></Field>
+            <Field label="모델명"><input value={model} placeholder="번호를 넣으면 자동" readOnly={modelLocked} onChange={e => updateModel(e.target.value)} /></Field>
             <Field label="제조연월"><input value={labelManufactureYearMonth} onChange={e => setLabelManufactureYearMonth(e.target.value)} placeholder="2026.09" /></Field>
             <Field label="제조자명"><input value={labelManufacturerName} onChange={e => setLabelManufacturerName(e.target.value)} /></Field>
             <Field label="수입자명"><input value={labelImporterName} onChange={e => setLabelImporterName(e.target.value)} /></Field>
