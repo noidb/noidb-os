@@ -234,13 +234,13 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
         : shape === "pinned" ? "a noticeably different tied or swept-back arrangement, parting and fringe"
           : "a noticeably different natural hairstyle, parting, fringe and texture";
   const hairStyle = anchor
-    ? "match the reference model’s hair color and distinctive hairstyle in the SECOND input image instead of the original first image"
+    ? "match the reference model’s hair color and hairstyle (tied up or worn down exactly as there) in the SECOND input image instead of the original first image" + (body.lookFromReference === true && look.hairstyle ? ` (${[look.hair, look.hairstyle].filter(Boolean).join("; ")})` : "")
     : anchorText && (look.hair || look.hairstyle)
       ? `match the set model’s hair color and hairstyle: ${[look.hair, look.hairstyle].filter(Boolean).join("; ")}`
       : `change the hair color to ${hairColor} (only natural black or natural brown) and restyle the hair to ${look.hairstyle && !isMan && shape !== "short" && shape !== "pinned" && !modelNote ? look.hairstyle : freeHairStyle}; the new hairstyle outline, parting and fringe must differ at a glance, not only the color`;
   const hair = protectedHair
     ? `Where hair is visible and freely editable, ${hairStyle}. Keep only the hair shape and strands necessary to hold the product and preserve its exact contact points, coverage and fit; never move, uncover or obscure the product. Do not add unseen hair outside the original frame.`
-    : `Where hair is visible, ${hairStyle}. Make a visible styling change, not just a color adjustment. Preserve the original product visibility, contact points and coverage, and do not add unseen hair outside the original frame.`;
+    : `Where hair is visible, ${hairStyle}.${anchor || anchorText ? " The set reference decides the hair: hair that is tied back there is not left hanging here." : " Make a visible styling change, not just a color adjustment."} Preserve the original product visibility, contact points and coverage, and do not add unseen hair outside the original frame.`;
 
   const outfit = String(body.outfit || "auto");
   const outfitNote = oneLine(body.outfitNote);
@@ -258,17 +258,18 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   // 2026-12-29 사용자: 옷은 화이트·연베이지·연크림·아이보리·연그레이의 심플한 것만. 블랙·레드 등은 추가 요청에 적을 때만.
   const tone = ["white", "light beige", "light cream", "ivory", "light gray"].includes(look.clothing || "") ? look.clothing : "ivory";
   // 2026-12-29 같은 상품의 착용컷은 같은 옷: 견본(앞 착용컷)이 있으면 그 옷 그대로, 없으면 상품마다 정해진 목선 하나로 고정.
-  const neck = look.neck || "a plain round crew neckline";
+  const neck = look.neck || "a clean V neckline";
   const setSleeve = "same neckline or collar, fabric texture, color and details, so every photo of this product looks like one shoot (only if this photo's original sleeve length is visibly different, keep this photo's sleeve length)";
   const refGarment = look.garment ? ` (${[look.clothing, look.garment].filter(Boolean).join(" ")})` : "";
+  const replaceRef = "REPLACE the FIRST photo’s garment completely: do not keep its neckline, knit ribbing, texture or color unless the reference has them";
   const garment = anchor
-    ? `the exact same non-product garment as worn by the reference model${body.lookFromReference === true ? refGarment : ""}: ${setSleeve}`
+    ? `the exact same non-product garment as worn by the reference model${body.lookFromReference === true ? refGarment : ""}: ${setSleeve}. ${replaceRef}`
     : anchorText && look.clothing
-      ? `the exact same garment as the set reference: ${look.clothing} ${look.garment || "clothing"}, ${setSleeve}`
+      ? `the exact same garment as the set reference: ${look.clothing} ${look.garment || "clothing"}, ${setSleeve}. ${replaceRef}`
       : outfitNote
         ? `clothing exactly as requested: "${outfitNote}"${season ? `, fitting ${season}` : ""}`
         // 2026-12-28 '자동'이 늘 '흰 옷'이라 흰 니트 원본은 옷이 그대로였다. 연하고 차분한 색으로 바꾼다.
-        : `${auto ? `${sameType}, restyled as one fixed outfit for this product: a knit or T-shirt has ${neck} in fine smooth matte fabric with no ribbed pattern, buttons or front slit; a shirt has a simple pointed collar with a hidden placket; a jacket has slim notch lapels; all in plain ${tone}` : `plain ${tone} matte ${isMan ? `men's ${season}` : season} with ${neck}, a DIFFERENT TYPE of garment from the original`} (only white, light beige, light cream, ivory or light gray, never a stronger color; very simple with no decoration so the jewelry stands out; sleeves never cover the product). Even if only a sleeve or cuff is visible, that sleeve and cuff must visibly be this garment. An unchanged garment is a failed result`;
+        : `${auto ? `${sameType}, restyled as one fixed outfit for this product: a knit or T-shirt has ${neck} in fine smooth matte fabric with no ribbed pattern, buttons or front slit; a shirt has a simple pointed collar with a hidden placket; a jacket has slim notch lapels; all in plain ${tone}; the neckline, knit texture and ribbing must look clearly different from the FIRST photo` : `plain ${tone} matte ${isMan ? `men's ${season}` : season} with ${neck}, a DIFFERENT TYPE of garment from the original`} (only white, light beige, light cream, ivory or light gray, never a stronger color; very simple with no decoration so the jewelry stands out; sleeves never cover the product). Even if only a sleeve or cuff is visible, that sleeve and cuff must visibly be this garment. An unchanged garment is a failed result`;
 
   const faceText = poseVary ? face.replace("Pose, gaze, crop and product come from the FIRST image.", "Crop and product come from the FIRST image.").replace("Pose, gaze, face size and crop come from the FIRST image.", "Face size and crop come from the FIRST image.") : face;
 
@@ -289,7 +290,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   ].filter(Boolean).join(" ");
 
   const background = anchor
-    ? "Use the same backdrop color, tone, lighting direction, shadow softness and studio atmosphere as in the SECOND input image. Keep the same model’s face, hairstyle, hair color, naturally neutralized complexion and clothing wherever visible; never copy the reference pose or crop."
+    ? (noFace ? "The SECOND input image is ONLY a clothing, hair and backdrop reference: copy its neckline, knit texture, color and hairstyle, but never its pose, crop, framing, hands, face or product. " : "") + "Use the same backdrop color, tone, lighting direction, shadow softness and studio atmosphere as in the SECOND input image. Keep the same model’s face, hairstyle, hair color, naturally neutralized complexion and clothing wherever visible; never copy the reference pose or crop."
     : anchorText && look.background
       ? `Use this studio backdrop, the same as the rest of the set: ${look.background}.`
       : backgroundLine(String(body.style || "clean"));

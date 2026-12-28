@@ -530,7 +530,8 @@ export async function POST(request: NextRequest) {
         // 참고 사진을 같이 보내면 AI가 그 사진의 옷 모양·어깨 각도·구도를 그대로 베껴서 원본의 정면/측면 차이가 사라졌다.
         // 2026-12-15 전신 사진에 상반신 기준 사진을 같이 보내면 AI가 기준 사진의 자르기를 따라 상반신으로 만들었다.
         // 얼굴이 있는 전신 사진은 새 모델을 유지하기 위해 기준 사진을 함께 보내고, 원본 구도는 검수한다.
-        if (body.hasLookReference === true && read.faceVisible === false && refLook) {
+        // 2026-12-29 글로만 보내면 옷이 원본 그대로 남았다. 전신이 아니면 얼굴 없는 컷에도 기준 사진을 '옷·머리 견본'으로 보낸다.
+        if (body.hasLookReference === true && read.faceVisible === false && read.fullBody && refLook) {
           body.hasLookReference = false;
           sendRefs = references.slice(0, 1);
         }

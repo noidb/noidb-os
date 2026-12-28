@@ -307,7 +307,7 @@ function pickOne<T>(items: T[]): T {
 }
 
 // 2026-12-29 옷 색·목선은 상품(모델명·설정)마다 하나로 정해, 따로 돌리거나 새로고침해도 같은 옷이 나오게 한다.
-const WEAR_NECKS = ["a plain round crew neckline", "a shallow V neckline", "a soft wide boat neckline"];
+const WEAR_NECKS = ["a clean V neckline", "a wide boat neckline", "a simple square neckline"];
 
 function makeWearLook(style: QuickDetailStyle = "clean", key = ""): WearLook {
   const seed = Array.from(key).reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7);

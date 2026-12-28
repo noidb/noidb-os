@@ -34,7 +34,7 @@ assert.match(prompt({ modelGender: "male", originalHairShape: "short" }), /diffe
 assert.match(prompt({ faceVisibleRead: false }), /never add a face/);
 assert.match(prompt({ category: "헤어핀" }), /Keep only the hair shape and strands necessary to hold the product/);
 assert.match(prompt({ category: "모자" }), /preserve its exact contact points/);
-assert.match(prompt({ hasLookReference: true }), /match the reference model’s hair color and distinctive hairstyle/);
+assert.match(prompt({ hasLookReference: true }), /match the reference model’s hair color and hairstyle/);
 assert.match(prompt({ lookFromReference: true, look: { hair: "black", hairstyle: "side-parted bun", face: "defined lips" } }), /black; side-parted bun/);
 assert.match(prompt({ hasFaceReference: true }), /SECOND input image, a new model/);
 assert.match(prompt({ poseVary: true }), /POSE VARIATION — REQUIRED: do not copy the original pose\. Change the finger shapes, arm angle, gaze/);
@@ -115,7 +115,7 @@ try {
         if (human === "no") { assert.match(options.body.get("prompt"), /PRODUCT FIDELITY/); assert.doesNotMatch(options.body.get("prompt"), /MODEL REPLACEMENT/); assert.equal(options.body.getAll("image[]").length, 1); }
         if (anchor && sectionKind === "wear" && human !== "no") {
           assert.match(options.body.get("prompt"), /fair neutral/);
-          if (noFace) { assert.match(options.body.get("prompt"), /never add a face/); assert.match(options.body.get("prompt"), /side-parted bun/); assert.equal(options.body.getAll("image[]").length, 1); }
+          if (noFace) { assert.match(options.body.get("prompt"), /never add a face/); assert.match(options.body.get("prompt"), /side-parted bun/); assert.equal(options.body.getAll("image[]").length, 2); assert.match(options.body.get("prompt"), /ONLY a clothing, hair and backdrop reference/); }
           if (!anchorFace && !noFace) assert.match(options.body.get("prompt"), /Replace the visible face/);
         }
         if (shouldProtect) { assert.ok(options.body.get("mask")); assert.match(options.body.get("prompt"), /PRODUCT PROTECTION MASK/); assert.doesNotMatch(options.body.get("prompt"), /is an enlarged crop/); assert.equal(options.body.getAll("image[]")[0].type,"image/png"); }
@@ -234,7 +234,10 @@ try {
   assert.match(auto, /SAME TYPE of garment/);
   assert.match(auto, /SAME SLEEVE LENGTH/);
   assert.match(auto, /in plain ivory/);
-  assert.match(auto, /plain round crew neckline/);
+  assert.match(auto, /clean V neckline/);
+  assert.match(prompt({ hasLookReference: true }), /REPLACE the FIRST photo/);
+  assert.match(prompt({ hasLookReference: true, faceVisibleRead: false }), /ONLY a clothing, hair and backdrop reference/);
+  assert.doesNotMatch(prompt({ hasLookReference: true }), /Make a visible styling change/);
   // 견본이 있으면 얼굴 없는 컷(글로만 전달)도 같은 옷 디자인.
   const faceless = prompt({ lookFromReference: true, look: { clothing: "light gray", garment: "fine knit sweater with a V neckline" } });
   assert.match(faceless, /exact same garment as the set reference: light gray fine knit sweater with a V neckline/);
