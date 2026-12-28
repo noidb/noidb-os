@@ -71,13 +71,14 @@ const route = fs.readFileSync(new URL("../app/api/image-generator/generate/route
 assert.match(route, /MAX_EXTRA_EDITS = 0/);
 assert.match(route, /wearAppearanceWarnings\(check\.appearance/);
 assert.match(route, /warnings = \[\.\.\.checkWarnings\(check\), \.\.\.appearanceWarnings/);
-assert.match(route, /faceReusable = !check\.gender && !appearanceWarnings\.length/);
+assert.match(route, /faceReusable = !productOnlyInWearSlot && !check\.gender && !appearanceWarnings\.length/);
 assert.match(route, /approved = warnings\.length === 0/);
 
 // API route integration: substitute server-only imports and intercept every request locally.
 const promptUrl = new URL("../lib/image-generator/edit-prompts.ts", import.meta.url).href;
 const reviewUrl = new URL("../lib/image-generator/wear-appearance.ts", import.meta.url).href;
 const testRoute = route
+  .replace('import sharp from "sharp";', "const sharp = () => ({ rotate() { return this; }, extract() { return this; }, resize() { return this; }, jpeg() { return this; }, async toBuffer() { return Buffer.from([1,2,3]); }, async metadata() { return { width: 1000, height: 1000 }; } });")
   .replace('import { NextRequest, NextResponse } from "next/server";', "const NextResponse = { json: (payload, options) => ({ payload, status: options?.status || 200 }) };")
   .replace('import { categoryProfile } from "@/lib/image-generator/category-profiles";', "const categoryProfile = () => { throw new Error('unexpected categoryProfile call'); };")
   .replace('import { recolorPearls, type NormCircle } from "@/lib/image-generator/pearl-recolor";', "const recolorPearls = () => { throw new Error('unexpected recolorPearls call'); };")
@@ -88,16 +89,21 @@ const originalFetch = globalThis.fetch;
 const previousKey = process.env.OPENAI_API_KEY;
 process.env.OPENAI_API_KEY = "local-test-only";
 try {
-  async function simulate({ appearance, failReview = false, noFace = false, poseVary = false, sectionKind = "wear", anchor = false, anchorFace = true, setLook = "same", slotRole = "", skinTone = "natural" }) {
+  async function simulate({ appearance, failReview = false, noFace = false, poseVary = false, sectionKind = "wear", anchor = false, anchorFace = true, setLook = "same", slotRole = "", skinTone = "natural", finish = "ok", scene = "new", geometry = "same", poseStatus = "same", human = "yes", saveMode = false, productBox = "none" }) {
     const calls = [];
     globalThis.fetch = async (url, options) => {
       calls.push(url);
       if (url.endsWith("/images/edits")) {
         assert.equal(options.body.get("model"), "gpt-image-2");
-        if (anchor && sectionKind === "wear") {
+        if (human === "no") { assert.match(options.body.get("prompt"), /PRODUCT FIDELITY/); assert.doesNotMatch(options.body.get("prompt"), /MODEL REPLACEMENT/); assert.equal(options.body.getAll("image[]").length, 1); }
+        if (anchor && sectionKind === "wear" && human !== "no") {
           assert.match(options.body.get("prompt"), /fair neutral/);
           if (noFace) { assert.match(options.body.get("prompt"), /never add a face/); assert.match(options.body.get("prompt"), /side-parted bun/); assert.equal(options.body.getAll("image[]").length, 1); }
           if (!anchorFace && !noFace) assert.match(options.body.get("prompt"), /Replace the visible face/);
+        }
+        if (productBox !== "none" && human !== "no") {
+          if (saveMode || productBox === "0,0,900,900") assert.doesNotMatch(options.body.get("prompt"), /is an enlarged crop/);
+          else { assert.match(options.body.get("prompt"), /INPUT IMAGE 2 is an enlarged crop/); assert.equal(options.body.getAll("image[]").length, 2); }
         }
         return Response.json({ data: [{ b64_json: "AQID" }] });
       }
@@ -105,26 +111,28 @@ try {
         const payload = JSON.parse(options.body);
         const instruction = payload.input[0].content[0].text;
         if (instruction.startsWith("Look at this photo.")) {
-          return Response.json({ output: [{ content: [{ text: `FACE: ${noFace ? "no" : "yes"}\nHAIR: ${noFace ? "none" : "dark"}\nBODY: upper\nGENDER: female\nTATTOO: no\nFacing left.\nHAIRSHAPE: pinned` }] }] });
+          return Response.json({ output: [{ content: [{ text: `FACE: ${noFace ? "no" : "yes"}\nHAIR: ${noFace ? "none" : "dark"}\nBODY: upper\nGENDER: female\nTATTOO: no\nFacing left.\nHAIRSHAPE: pinned\nHUMAN_VISIBLE: ${human}\nPRODUCT_BOX: ${productBox}` }] }] });
         }
         if (instruction.startsWith("Describe the model in this photo")) {
           return Response.json({ output: [{ content: [{ text: `CLOTHING_COLOR: white\nGARMENT: white knit\nHAIR: chestnut\nBACKGROUND: pale white studio\nHAIRSTYLE: side-parted bun\nFACE: ${anchorFace ? "oval face" : ""}\nSKIN: fair neutral\nFACE_VISIBLE: ${anchorFace ? "yes" : "no"}` }] }] });
         }
         if (instruction.startsWith("Image 1 is the ORIGINAL")) {
           if (failReview) return new Response(null, { status: 502 });
-          if (sectionKind === "wear") {
-            assert.match(instruction, anchor ? /Answer exactly nine lines/ : /Answer exactly eight lines/);
+          if (sectionKind === "wear" && human !== "no") {
+            assert.match(instruction, anchor ? /Answer exactly 10 lines/ : /Answer exactly 9 lines/);
             assert.match(instruction, /SKIN_TONE/);
             if (anchor) assert.match(instruction, /SET_LOOK/);
             assert.match(instruction, /FACE_APPEARANCE/);
             assert.match(instruction, /HAIR_APPEARANCE/);
           }
-          return Response.json({ output: [{ content: [{ text: "WATERMARK: no\nPRODUCT: same\nPOSE: same\nGENDER: same\nTATTOO: no\n" + (appearance || "") + (anchor ? "\nSET_LOOK: " + setLook + "\nBACKGROUND: same" : "") + (sectionKind === "wear" ? "\nSKIN_TONE: " + skinTone : "") }] }] });
+          assert.match(instruction, /FINISH:/);
+          assert.equal(payload.input[0].content[1].detail, "high");
+          return Response.json({ output: [{ content: [{ text: `WATERMARK: no\nPRODUCT: ${geometry}\nPOSE: ${poseStatus}\nGENDER: same\nTATTOO: no\n` + (appearance || "") + (anchor ? "\nSET_LOOK: " + setLook + "\nBACKGROUND: same" : "") + (sectionKind === "wear" ? "\nSKIN_TONE: " + skinTone : "") + "\nFINISH: " + finish + "\nSCENE: " + scene }] }] });
         }
       }
       throw new Error("Unexpected external request: " + url);
     };
-    const response = await POST({ json: async () => ({ kind: "quick-detail", sectionKind, category: "귀걸이", poseVary, slotRole, hasLookReference: anchor && sectionKind === "wear", hasStyleReference: anchor && sectionKind === "product", references: [{ dataUrl: "data:image/jpeg;base64,AQID", role: sectionKind }, ...(anchor ? [{dataUrl:"data:image/jpeg;base64,AQIE",role: sectionKind === "wear" ? "approved-look" : "style-reference"}] : [])] }) });
+    const response = await POST({ json: async () => ({ kind: "quick-detail", sectionKind, category: "귀걸이", poseVary, slotRole, saveMode, hasLookReference: anchor && sectionKind === "wear", hasStyleReference: anchor && sectionKind === "product", references: [{ dataUrl: "data:image/jpeg;base64,AQID", role: sectionKind }, ...(anchor ? [{dataUrl:"data:image/jpeg;base64,AQIE",role: sectionKind === "wear" ? "approved-look" : "style-reference"}] : [])] }) });
     assert.equal(response.status, 200, JSON.stringify(response.payload));
     assert.equal(calls.filter(url => url.endsWith("/images/edits")).length, 1);
     assert.equal(calls.length, sectionKind === "wear" ? (anchor ? 4 : 3) : 2);
@@ -156,6 +164,26 @@ try {
   assert.equal((await simulate({ appearance: matcher, anchor: true, anchorFace: false })).lookReferenceFaceVisible, false);
   assert.equal((await simulate({ sectionKind: "product", anchor: true })).approved, true);
   assert.equal((await simulate({ sectionKind: "product", anchor: true, slotRole: "thumbnail" })).approved, true);
+  const badFinish = await simulate({ sectionKind: "product", finish: "insufficient" });
+  assert.equal(badFinish.approved, false);
+  assert.ok(badFinish.warnings.some(w => w.includes("광택")));
+  const badScene = await simulate({ sectionKind: "product", slotRole: "detail", scene: "unchanged" });
+  assert.equal(badScene.approved, false);
+  assert.ok(badScene.warnings.some(w => w.includes("배경 연출")));
+  assert.equal((await simulate({ sectionKind: "product", slotRole: "thumbnail", scene: "unchanged" })).approved, true);
+  const rotated = await simulate({ sectionKind: "product", geometry: "changed", poseStatus: "changed" });
+  assert.equal(rotated.approved, false);
+  const mislabeled = await simulate({ sectionKind: "wear", human: "no", anchor: true });
+  assert.equal(mislabeled.approved, true);
+  assert.equal(mislabeled.faceReusable, false);
+  assert.equal(mislabeled.faceVisible, false);
+  assert.equal((await simulate({ sectionKind: "product", failReview: true })).approved, false);
+  assert.match(productPrompt, /Never straighten, line up, rotate/);
+  assert.match(prompt({ sectionKind: "product", slotRole: "detail" }), /RESTYLING REQUIRED/);
+  assert.match(prompt({ detailCropIndex: 3 }), /INPUT IMAGE 3 is an enlarged crop/);
+  assert.equal((await simulate({ appearance: matcher, productBox: "600,400,650,470" })).approved, true);
+  assert.equal((await simulate({ appearance: matcher, productBox: "600,400,650,470", saveMode: true })).approved, true);
+  assert.equal((await simulate({ appearance: matcher, productBox: "0,0,900,900" })).approved, true);
   const yellow = await simulate({ appearance: matcher, skinTone: "yellow" });
   assert.equal(yellow.approved, false);
   assert.equal(yellow.faceReusable, false);
@@ -169,4 +197,4 @@ try {
   if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
   else process.env.OPENAI_API_KEY = previousKey;
 }
-console.log("상품 보정·촬영 세트·착용컷 회귀 테스트 및 모의 API 14개 시나리오 통과 (실제 API 호출 없음)");
+console.log("상품 보정·촬영 세트·착용컷 회귀 테스트 및 모의 API 20개 이상 시나리오 통과 (실제 API 호출 없음)");
