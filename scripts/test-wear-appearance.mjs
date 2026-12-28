@@ -236,6 +236,8 @@ try {
   assert.match(auto, /in plain ivory/);
   assert.match(auto, /clean V neckline/);
   assert.match(prompt({ hasLookReference: true }), /REPLACE the FIRST photo/);
+  assert.match(prompt(), /V or deeper neckline may show more/);
+  assert.match(prompt({ hasLookReference: true, outfitNote: "깊은 브이넥" }), /overrides the reference garment wherever they differ: "깊은 브이넥"/);
   assert.match(prompt({ hasLookReference: true, faceVisibleRead: false }), /ONLY a clothing, hair and backdrop reference/);
   assert.doesNotMatch(prompt({ hasLookReference: true }), /Make a visible styling change/);
   // 견본이 있으면 얼굴 없는 컷(글로만 전달)도 같은 옷 디자인.
