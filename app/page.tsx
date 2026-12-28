@@ -35,6 +35,7 @@ import { addKeptPhoto, deleteKeptPhotos, getKeptPhoto, getKeptPhotosForModel, li
 import ProductPatchModal, { type PatchCandidate } from "./ProductPatchModal";
 import ProductProtectionModal from "@/lib/image-generator/ProductProtectionModal";
 import { runBundleRegistration, readRegisteredModels, clearRegisteredModel, syncRegisteredModels } from "@/lib/supplier/bundle-register";
+import { clearGatherPending, gatherPendingOriginals, markGatherPending } from "@/lib/product-db/gather-pending";
 import { backupModelFiles, diffModelFiles, DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, recordedOutsideFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { autoMinComplyPrice } from "@/lib/domeggook/min-price";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
@@ -4173,6 +4174,51 @@ export default function Home() {
     return `사진 모으기: 이동 ${report.moved.length} · 중복정리 ${report.duplicates.length} · 실패 ${report.failed.length}${report.failed.length ? "(실패한 파일은 원래 자리에 그대로)" : ""} · 확인 필요 ${report.review.length} · 빈 폴더 ${report.removedFolders.length}개 정리 → ${report.target}`;
   };
 
+  // 2026-12-29 사진 모으기를 건너뛴 모델(값이 있으면 '폴더 연결하고 지금 모으기' 버튼을 보인다).
+  const [gatherSkipped, setGatherSkipped] = useState<{ category: string; model: string } | null>(null);
+
+  /** 적어 둔 밀린 모델을 모아 결과 문구에 덧붙일 글을 돌려준다. 실패해도 저장 결과에는 영향이 없다. */
+  const gatherPendingNote = async (photoRoot: FileSystemDirectoryHandle, skip: string) => {
+    if (!dbHandle) return "";
+    try {
+      const result = await gatherPendingOriginals(photoRoot, await resolveProductDbRoot(dbHandle), { skip, confirm: message => window.confirm(message), progress: setBatchStatus });
+      if (result.log.length) setDomeMoveLog(prev => [...prev, ...result.log]);
+      return result.note;
+    } catch (e) {
+      return `밀린 사진 모으기 실패: ${e instanceof Error ? e.message : "알 수 없는 오류"}`;
+    }
+  };
+
+  const connectAndGather = async () => {
+    if (!gatherSkipped || !dbHandle || batchSaveRunning.current) return;
+    batchSaveRunning.current = true;
+    setBatchBusy(true);
+    try {
+      const connected = await prepareDomeggookRoot();
+      if (!("root" in connected)) {
+        setBatchStatus("error" in connected ? connected.error : "폴더 고르기를 취소했습니다. 밀린 목록에는 남아 있습니다.");
+        return;
+      }
+      if (!(await ensureReadWritePermission(dbHandle))) { setBatchStatus("상품등록자동저장 폴더 쓰기 권한을 허용해 주세요."); return; }
+      setGatherSkipped(null);
+      setDomeMoveLog([]);
+      const dbRoot = await resolveProductDbRoot(dbHandle);
+      let note = "";
+      // 지금 화면의 모델이면 비슷한 폴더 고르기까지 되는 원래 방식으로 모은다.
+      if (gatherSkipped.model === model.trim()) {
+        note = await gatherOriginalsToDb(connected.root, { dir: await ensureProductFolderTree(dbRoot, gatherSkipped.category, gatherSkipped.model), rel: `${gatherSkipped.category}\\${gatherSkipped.model}` });
+        if (!/ 실패 [1-9]/.test(note)) await clearGatherPending(dbRoot, gatherSkipped.model);
+      }
+      const pendingNote = await gatherPendingNote(connected.root, "");
+      setBatchStatus([note, pendingNote].filter(Boolean).join(" · ") || "모을 사진이 없습니다.");
+    } catch (e) {
+      setBatchStatus(`오류(사진 모으기): ${e instanceof Error ? e.message : "알 수 없는 오류"}`);
+    } finally {
+      setBatchBusy(false);
+      batchSaveRunning.current = false;
+    }
+  };
+
   const goToBasicInfo = () => document.getElementById("basic-info-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   // 2026-12-18 저장 버튼이 두 번 눌려(아래 버튼+떠있는 버튼) 저장·원본 이동이 동시에 돌면 늦은 쪽이 '파일 없음'으로 실패 표시되던 문제: 클릭 즉시 잠근다.
@@ -4203,10 +4249,11 @@ export default function Home() {
     // 폴더 선택·권한 창은 버튼을 누른 직후에만 열리므로 다른 확인보다 먼저 전체제품사진 연결을 확인한다(처음 한 번만 고르면 기억). 취소하면 사진 모으기만 건너뛴다.
     let photoRoot: FileSystemDirectoryHandle | null = null;
     let photoRootNote = "";
+    setGatherSkipped(null);
     if (isActual && dbHandle) {
       const connectedPhoto = await prepareDomeggookRoot();
       if ("root" in connectedPhoto) photoRoot = connectedPhoto.root;
-      else photoRootNote = "전체제품사진 폴더를 연결하지 않아 사진 모으기는 건너뛰었습니다.";
+      else photoRootNote = `전체제품사진 폴더를 연결하지 않아 사진 모으기는 건너뛰었습니다${"error" in connectedPhoto ? `(${connectedPhoto.error.replace(" · 아무것도 저장하지 않았습니다.", "")})` : ""}.`;
     }
 
     let check = { duplicate: modelDuplicate, reregisterable: modelReregisterable, message: modelCheckMessage, existingSkus: modelExistingSkus };
@@ -4380,6 +4427,20 @@ export default function Home() {
           } catch (e) {
             gatherNote = `사진 모으기 실패: ${e instanceof Error ? e.message : "알 수 없는 오류"}(저장한 파일은 그대로입니다)`;
           }
+        }
+        if (isActual) {
+          try {
+            const dbRoot = await resolveProductDbRoot(dbHandle);
+            if (photoRoot && !/^사진 모으기 실패| 실패 [1-9]/.test(gatherNote)) {
+              await clearGatherPending(dbRoot, model);
+              const pendingNote = await gatherPendingNote(photoRoot, model);
+              if (pendingNote) gatherNote = [gatherNote, pendingNote].filter(Boolean).join(" · ");
+            } else {
+              await markGatherPending(dbRoot, product.category, model);
+              setGatherSkipped({ category: product.category, model: model.trim() });
+              gatherNote = `${gatherNote} 나중에 모으도록 적어 두었습니다.`;
+            }
+          } catch { /* 밀린 목록을 못 써도 저장 결과는 그대로 */ }
         }
         // 2026-12-24 보관한 AI 사진을 모델명 폴더\AI편집본에 저장한다. 파일이 실제로 써진 것을 확인한 사진만 보관 목록에서 지우고, 실패한 사진은 남긴다.
         let keptNote = "";
@@ -5657,6 +5718,13 @@ export default function Home() {
         )}
         {!dbSupported && <p className="saveExplain">모바일에서는 상품DB ZIP이 다운로드됩니다. 다운로드 완료 후 공유 또는 파일 앱에서 Google Drive에 저장하세요.</p>}
         {batchStatus && <p id="batch-status" className={batchStatus.startsWith("오류") ? "error" : "detailMessage"}>{batchStatus}</p>}
+        {gatherSkipped && (
+          <div className="finalSaveActions">
+            <button className="finalSaveAll" type="button" disabled={batchBusy} onClick={() => void connectAndGather()}>
+              {batchBusy ? "모으는 중..." : "폴더 연결하고 지금 모으기"}
+            </button>
+          </div>
+        )}
         {pendingDomeMove && (
           <div className="finalSaveActions">
             <button className="finalSaveAll" type="button" disabled={batchBusy} onClick={movePendingDomeOriginals}>
