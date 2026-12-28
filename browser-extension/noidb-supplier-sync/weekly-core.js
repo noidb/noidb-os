@@ -78,7 +78,7 @@
     if (pageSize < 1) throw new Error("검색 결과가 있지만 입고 행을 읽지 못했습니다.");
     const pageCount = Math.max(1, Math.ceil(totalCount / pageSize));
     const expectedRows = Math.min(pageSize, Math.max(0, totalCount - (expectedPage - 1) * pageSize));
-    if (page.rows.length !== expectedRows) throw new Error(`${expectedPage}페이지가 예상 ${expectedRows}행과 다릅니다.`);
+    if (page.rows.length !== expectedRows) throw new Error(`${expectedPage}페이지가 예상 ${expectedRows}행과 다릅니다(화면 ${page.rows.length}행).`);
     if (page.paginationPageCount != null && page.paginationPageCount !== pageCount) throw new Error("전체 건수와 화면의 마지막 페이지 번호가 일치하지 않습니다.");
     if (page.paginationHighestPage > pageCount || (expectedPage === pageCount && page.nextPageNumber != null)) throw new Error("검색 전체 건수보다 더 많은 페이지가 표시됩니다.");
     if (expectedPage < pageCount && page.nextPageNumber !== expectedPage + 1) throw new Error("다음 페이지를 확인하지 못해 부분 수집을 중단했습니다.");

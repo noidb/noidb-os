@@ -14,7 +14,7 @@ type Fill = { cost: number; dimension: number; cells: Array<{ tab: string; row: 
 type Preview = { token: string; pending: number; keptRejected?: number; moves: Move[]; unknown: Array<{ rowNumber: number; skuId: string; productName: string; result: string }>; problems: string[]; fill?: Fill };
 
 /** 창고재확인 탭 정리: 미리보기로 옮길 행을 확인한 뒤 실행해야 시트가 바뀐다. */
-export default function WarehouseRecheckCleanup({ onDone, embedded = false, autoLoad = false, onClose }: {
+export default function WarehouseRecheckCleanup({ onDone, embedded = false, autoLoad = false, onClose, onLoaded }: {
   onDone: (message: string, isError?: boolean) => void;
   /** 작업센터 '최신정보 업데이트'(2026-10-21): 제목·설명·미리보기 버튼 없이 정리할 행 목록만 */
   embedded?: boolean;
@@ -22,6 +22,8 @@ export default function WarehouseRecheckCleanup({ onDone, embedded = false, auto
   autoLoad?: boolean;
   /** '닫기'를 눌렀을 때(바깥에서 칸을 접기) */
   onClose?: () => void;
+  /** 목록을 읽은 뒤 옮길 행·채울 칸 수를 알려 준다 */
+  onLoaded?: (moves: number, fills: number, blocked: boolean) => void;
 }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState("");
@@ -40,6 +42,7 @@ export default function WarehouseRecheckCleanup({ onDone, embedded = false, auto
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || "구글시트를 읽지 못했습니다.");
       setPreview(data);
+      onLoaded?.(data.moves.length, data.fill?.cells.length || 0, data.problems.length > 0);
     } catch (cause) { onDone(cause instanceof Error ? cause.message : "구글시트를 읽지 못했습니다.", true); }
     finally { setBusy(""); }
   }

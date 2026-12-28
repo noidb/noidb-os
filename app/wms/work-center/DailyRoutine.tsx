@@ -99,7 +99,7 @@ export default function DailyRoutine() {
     }
     setNowTick(nowMs);
   }, [auto]);
-  const anyActive = Object.values(auto).some(value => value && value.status !== "done" && value.status !== "error");
+  const anyActive = Object.values(auto).some(value => value && value.status !== "done" && value.status !== "error" && value.status !== "confirm");
   useEffect(() => {
     if (!anyActive) return;
     const timer = window.setInterval(() => setNowTick(Date.now()), 1000);
@@ -112,10 +112,12 @@ export default function DailyRoutine() {
     setAuto(current => ({ ...current, "supply-status": { status: result.ok ? "done" : "error", text: result.text } }));
     if (!result.ok) return;
     mark("supply-status");
-    setAuto(current => ({ ...current, "sheet-cleanup": { status: "working", text: "옮길 행 목록을 펼쳤습니다. 확인 후 정리해 주세요." } }));
+    setAuto(current => ({ ...current, "sheet-cleanup": { status: "confirm", text: "옮길 행 목록을 읽는 중입니다." } }));
     setRunKey(value => value + 1);
     setOpen("sheet-cleanup");
   }, [mark]);
+  // 4번 안내는 자동 업데이트가 펼친 경우에만 바꾼다(직접 누른 정리는 원래대로 위쪽 알림만).
+  const setSheetAuto = (status: string, text: string) => setAuto(current => current["sheet-cleanup"] ? { ...current, "sheet-cleanup": { status, text } } : current);
   // 2번: 확인 단계 없이 확장이 발주수량 그대로 자동 확정한다. 수량 이상인 발주서만 멈추고(ordersWaiting), 확정한 목록은 남겨 둔다(ordersConfirmed).
   const [ordersWaiting, setOrdersWaiting] = useState<Array<{ seq: string; line: string }>>([]);
   const [ordersConfirmed, setOrdersConfirmed] = useState<{ at: string; items: Array<{ seq: string; line: string }> } | null>(() => {
@@ -309,7 +311,12 @@ export default function DailyRoutine() {
       summary: "제품DB·비관리SKU 탭 사이에 옮길 행(단종 → 비관리SKU, 재고있음 → 제품DB)을 정리합니다.",
       // 2026-10-21: 누르면 바로 정리할 행 목록을 보여 준다.
       label: "정리행 미리보기", rerun: true,
-      body: <WarehouseRecheckCleanup key={runKey} embedded autoLoad onClose={() => setOpen(null)} onDone={(text, isError) => { setNote({ text, error: isError }); if (!isError) { mark("sheet-cleanup"); setOpen(null); } }} />,
+      body: <WarehouseRecheckCleanup key={runKey} embedded autoLoad onClose={() => setOpen(null)} onDone={(text, isError) => { setNote({ text, error: isError }); setSheetAuto(isError ? "error" : "done", isError ? text : "시트 정리를 마쳤습니다."); if (!isError) { mark("sheet-cleanup"); setOpen(null); } }}
+        onLoaded={(moves, fills, blocked) => {
+          if (blocked) setSheetAuto("error", "목록 위의 빨간 안내를 확인해 주세요. 지금은 정리할 수 없습니다.");
+          else if (!moves && !fills) setSheetAuto("done", "옮길 행이 없습니다. 누를 것이 없어요.");
+          else setSheetAuto("confirm", `아래 분홍색 '정리 실행' 버튼을 눌러 주세요(옮길 행 ${moves}건${fills ? ` · 채울 칸 ${fills}칸` : ""}). 목록이 안 보이면 '정리행 미리보기'를 누르세요.`);
+        }} />,
     },
     {
       id: "wims", title: "WIMS 상품등록상태 확인",
@@ -374,7 +381,7 @@ export default function DailyRoutine() {
                   </span>
                   {item.extra && <span className={styles.rtMeta}>{item.extra}</span>}
                   {auto[item.id] && <span role={auto[item.id]?.status === "error" ? "alert" : "status"} style={{ display: "block", fontSize: 12, marginTop: 2, fontWeight: 700, color: auto[item.id]?.status === "error" || auto[item.id]?.status === "login" ? "#a33" : "#3f574b" }}>자동: {auto[item.id]?.status === "done" ? "완료 · " : auto[item.id]?.status === "error" ? "실패 · " : ""}{auto[item.id]?.text}</span>}
-                  {auto[item.id] && auto[item.id]?.status !== "done" && auto[item.id]?.status !== "error" && (() => {
+                  {auto[item.id] && auto[item.id]?.status !== "done" && auto[item.id]?.status !== "error" && auto[item.id]?.status !== "confirm" && (() => {
                     const info = progressRef.current[item.id];
                     if (!info) return null;
                     const sec = (ms: number) => { const total = Math.max(0, Math.floor(ms / 1000)); return total >= 60 ? `${Math.floor(total / 60)}분 ${total % 60}초` : `${total}초`; };
