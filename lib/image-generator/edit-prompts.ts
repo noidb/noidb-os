@@ -252,14 +252,17 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   if (/gather|ruffle|frill|puff|chunky|blouse/i.test(look.garment || "")) look.garment = "";
   const neat = outfitNote ? "" : "CLOTHING STYLE: a neat, modern, minimal outfit as in a Korean jewelry shop photo: smooth, well-fitted, clean lines. No gathers, pleats, ruffles, puffed or balloon sleeves, baggy, pajama-like or peasant styles. Exactly one clean neckline: no leftover edge of the original clothing and no odd second layer.";
   const sleeves = bareWanted || isMan ? "" : "SLEEVES REQUIRED (not a summer set): the top has sleeves and covers both shoulders. Never a tank top, camisole, sleeveless, strappy, tube or off-shoulder top, even if the original or a reference photo shows one; in that case use a sleeved top in the same color. Sleeves never cover the product.";
+  // 2026-12-29 사용자: '자동'은 원본 옷 종류·소매 길이를 그대로 두고 디자인·색·소재만 바꾼다.
+  const auto = !season && !outfitNote;
+  const sameType = `the SAME TYPE of garment as in the FIRST input photo (shirt stays a shirt, knit stays a knit, T-shirt stays a T-shirt, jacket stays a jacket) with the SAME SLEEVE LENGTH (long sleeves stay long, short sleeves stay short${bareWanted ? "" : "; a sleeveless original gets short sleeves"})`;
   const garment = anchor
-    ? "the exact same non-product clothing design, fabric and color as worn by the reference model"
+    ? auto ? `${sameType}; match the reference model's clothing color, and copy its design and fabric only if it is that same type` : "the exact same non-product clothing design, fabric and color as worn by the reference model"
     : anchorText && look.clothing
-      ? `${look.clothing} ${look.garment || "clothing"} matching the set reference`
+      ? auto ? `${sameType}, in ${look.clothing} matching the set reference` : `${look.clothing} ${look.garment || "clothing"} matching the set reference`
       : outfitNote
         ? `clothing exactly as requested: "${outfitNote}"${season ? `, fitting ${season}` : ""}`
-        // 2026-12-28 '자동'이 늘 '흰 옷'이라 흰 니트 원본은 옷이 그대로였다. 연하고 차분한 다른 색·다른 디자인으로 바꾼다.
-        : `${look.clothing || "soft warm beige"} matte ${isMan ? `men's ${season || "shirt"}` : season ? season : look.garment || "cotton button-up shirt with a collar"}, a DIFFERENT TYPE of garment from the original with a different neckline, fabric texture and color (never the same pale knit again; soft and calm so the jewelry stands out; sleeves never cover the product). Even if only a sleeve or cuff is visible, that sleeve and cuff must visibly be this new garment. An unchanged garment is a failed result`;
+        // 2026-12-28 '자동'이 늘 '흰 옷'이라 흰 니트 원본은 옷이 그대로였다. 연하고 차분한 다른 색으로 바꾼다.
+        : `${auto ? `${sameType}, but clearly changed: a different design (neckline or collar, buttons, seams), a different fabric texture and a different color, matte ${look.clothing || "soft warm beige"}` : `${look.clothing || "soft warm beige"} matte ${isMan ? `men's ${season}` : season}, a DIFFERENT TYPE of garment from the original with a different neckline, fabric texture and color`} (never the same pale knit color again; soft and calm so the jewelry stands out; sleeves never cover the product). Even if only a sleeve or cuff is visible, that sleeve and cuff must visibly be this new garment. An unchanged garment is a failed result`;
 
   const faceText = poseVary ? face.replace("Pose, gaze, crop and product come from the FIRST image.", "Crop and product come from the FIRST image.").replace("Pose, gaze, face size and crop come from the FIRST image.", "Face size and crop come from the FIRST image.") : face;
 

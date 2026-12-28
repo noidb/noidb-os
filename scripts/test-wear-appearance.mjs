@@ -230,7 +230,13 @@ try {
   assert.doesNotMatch(prompt({ sectionKind: "product", poseVary: true }), /POSE VARIATION/);
   // '자동' 의상은 흰 옷이 아니라 다른 종류·색의 옷으로 바꾸고, 소매만 보여도 바뀌어야 한다.
   const auto = prompt({ look: { clothing: "pale sage green", garment: "button-up shirt" } });
-  assert.match(auto, /pale sage green matte button-up shirt, a DIFFERENT TYPE of garment/);
+  // '자동'은 원본 옷 종류·소매 길이 유지, 디자인·색·소재만 변경.
+  assert.match(auto, /SAME TYPE of garment/);
+  assert.match(auto, /SAME SLEEVE LENGTH/);
+  assert.match(auto, /matte pale sage green/);
+  assert.doesNotMatch(auto, /DIFFERENT TYPE|matte button-up shirt/);
+  assert.match(prompt({ hasLookReference: true }), /SAME TYPE of garment/);
+  assert.match(prompt({ outfit: "winter" }), /DIFFERENT TYPE of garment/);
   assert.match(auto, /Even if only a sleeve or cuff is visible/);
   assert.doesNotMatch(auto, /elegant plain white/);
   assert.match(prompt({ outfitNote: "검정 코트" }), /exactly as requested: "검정 코트"/);
