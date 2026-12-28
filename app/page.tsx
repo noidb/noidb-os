@@ -27,8 +27,10 @@ import { buildSkuRows, costWithVat, missingColorCodeMessage, missingColorCodes, 
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
+import { AI_RESULTS_CHANGED_EVENT, aiModelKey, deleteAiResults, listAiResults, type AiResult } from "@/lib/image-generator/ai-results";
 import { addKeptPhoto, deleteKeptPhotos, getKeptPhoto, getKeptPhotosForModel, listKeptPhotos } from "@/lib/image-generator/kept-photos";
 import ProductPatchModal, { type PatchCandidate } from "./ProductPatchModal";
+import ProductProtectionModal from "@/lib/image-generator/ProductProtectionModal";
 import { runBundleRegistration, readRegisteredModels, clearRegisteredModel } from "@/lib/supplier/bundle-register";
 import { backupModelFiles, diffModelFiles, DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, recordedOutsideFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { autoMinComplyPrice } from "@/lib/domeggook/min-price";
@@ -146,7 +148,7 @@ async function analysisPhotoDataUrl(photo: ProductPhoto): Promise<string> {
 }
 // originDataUrl: 위 이미지 목록에서 칸으로 끌어올 때의 "목록 모양" 그대로의 사진. 삭제하면 편집본이 아니라 이걸로 목록에 돌아간다.
 // kind: AI 사진편집에서 확인한 제품컷·착용컷 구분(빈 칸 자동 채우기에 쓴다).
-type SlotImage = { prePatch?: string; aiResult?: { dataUrl: string; source?: string; crop?: SquareCrop; preEnhance?: string; originDataUrl?: string; ai?: boolean }; beforeAi?: string; beforeAiCrop?: SquareCrop; preEnhance?: string; review?: string; ai?: boolean; keepDup?: boolean; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
+type SlotImage = { prePatch?: string; aiResult?: { dataUrl: string; source?: string; crop?: SquareCrop; preEnhance?: string; originDataUrl?: string; ai?: boolean }; beforeAi?: string; beforeAiCrop?: SquareCrop; preEnhance?: string; review?: string; ai?: boolean; keepDup?: boolean; aiAuto?: string; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
 // preEraseSource: 잡티 지우기를 처음 하기 직전의 원본 사진. 크게 보기(전/후)의 '보정 전'에 쓴다. 다른 사진으로 바꾸면 사라진다(임시저장에는 함께 저장).
 
 // 2026-11-10 칸 → 칸 복사. 칸 위에서 Ctrl+C 하면 그 칸 사진을(원본·확대 위치까지) 이 앱 안에 담아 두고,
@@ -797,7 +799,7 @@ export default function Home() {
   // 2026-11-17 칸마다 [AI 편집] / 체크한 칸 한꺼번에 AI 편집. 결과는 같은 칸으로 돌아온다.
   const [aiCheckedSlots, setAiCheckedSlots] = useState<string[]>([]);
   const [aiWorkingSlots, setAiWorkingSlots] = useState<string[]>([]);
-  const [aiRequest, setAiRequest] = useState<{ token: number; append?: boolean; shapeRef?: string; images: Array<{ dataUrl: string; name: string; slotKey: string; anchor?: boolean }> } | null>(null);
+  const [aiRequest, setAiRequest] = useState<{ token: number; append?: boolean; shapeRef?: string; images: Array<{ dataUrl: string; name: string; slotKey: string; anchor?: boolean; role?: string; productProtectionMask?: string }> } | null>(null);
   const [aiSectionCount, setAiSectionCount] = useState(0);
   const [aiEditorHost, setAiEditorHost] = useState<HTMLElement | null>(null);
   /** 2026-12-24 칸의 '기준' 버튼으로 정한 사진 칸: AI 편집할 때 편집하지 않고 배경·톤(착용컷이면 얼굴·옷) 기준으로만 함께 보낸다. */
@@ -2640,17 +2642,43 @@ export default function Home() {
 
   // 칸의 사진을 AI 사진편집으로 보내 바로 편집을 시작한다. 결과는 같은 칸으로 들어온다.
   // 2026-11-17 칸에서 맞춘 확대·위치·각도·밝기·선명도가 그대로 AI에 가도록, 원본이 아니라 맞춘 모습을 다시 그려 보낸다(예전에는 원본을 보내 조정이 모두 사라졌다).
+  // 보호 마스크는 그릴 때 사용한 정확한 원본/확대 좌표에만 적용한다. 사진이나 확대가 바뀌면 다시 선택한다.
+  const [slotProtection, setSlotProtection] = useState<Record<string, { source: string; cropKey: string; dataUrl: string; mask: string }>>({});
+  const [protectSlot, setProtectSlot] = useState<{ key: string; source: string; cropKey: string; dataUrl: string; initialMask?: string } | null>(null);
+  const protectionSource = (slot: SlotImage) => {
+    const source = slot.beforeAi || slot.source || slot.dataUrl;
+    const crop = slot.beforeAi && slot.source !== slot.beforeAi ? slot.beforeAiCrop : slot.crop;
+    return { source, crop, cropKey: JSON.stringify(crop || null) };
+  };
+  const currentProtection = (key: string, slot: SlotImage | null) => {
+    const saved = slotProtection[key]; if (!slot || !saved) return undefined;
+    const { source, cropKey } = protectionSource(slot);
+    return saved.source === source && saved.cropKey === cropKey ? saved : undefined;
+  };
+  const openProductProtection = async (key: string) => {
+    const slot = getSlotValue(key); if (!slot?.dataUrl) return;
+    const { source, crop, cropKey } = protectionSource(slot);
+    try {
+      const saved = currentProtection(key, slot);
+      const dataUrl = saved?.dataUrl || (crop ? await renderSquareCrop(source, crop, 1600) : source);
+      setProtectSlot({ key, source, cropKey, dataUrl, initialMask: saved?.mask });
+    } catch { setPhotoMessage("원본 보호 사진을 열지 못했습니다."); }
+  };
   const requestAiEdit = async (keys: string[], append = false) => {
-    const images: Array<{ dataUrl: string; name: string; slotKey: string; anchor?: boolean; role?: string }> = [];
+    const images: Array<{ dataUrl: string; name: string; slotKey: string; anchor?: boolean; role?: string; productProtectionMask?: string }> = [];
     // 2026-12-28 전체옵션·디테일컷 칸은 AI 지시문이 달라지므로 어떤 칸인지 함께 보낸다.
     const slotRole = (key: string) => key === "all" || key === "detail" ? key : customSlots.find(item => `custom:${item.id}` === key)?.type;
     for (const key of keys) {
       if (key === aiAnchorKey) continue;
       const slot = getSlotValue(key);
       if (!slot?.dataUrl) continue;
-      let dataUrl = slot.dataUrl;
-      if (slot.source && slot.crop) {
-        try { dataUrl = await renderSquareCrop(slot.source, slot.crop, 1600); } catch { /* 다시 그리지 못하면 칸에 보이는 사진을 그대로 보낸다 */ }
+      const locked = currentProtection(key, slot);
+      if (locked) { images.push({ dataUrl: locked.dataUrl, name: slot.fileName, slotKey: key, role: slotRole(key), productProtectionMask: locked.mask }); continue; }
+      // Re-edit from the original photograph rather than progressively redrawing an AI result.
+      const original = protectionSource(slot);
+      let dataUrl = slot.beforeAi ? original.source : slot.dataUrl;
+      if (original.crop) {
+        try { dataUrl = await renderSquareCrop(original.source, original.crop, 1600); } catch { /* keep the source, do not use the previous AI result */ }
       }
       images.push({ dataUrl, name: slot.fileName, slotKey: key, role: slotRole(key) });
     }
@@ -2723,6 +2751,7 @@ export default function Home() {
     domeThumb: { selected: domeThumbKey === key, onToggle: () => setDomeThumbKey(prev => prev === key ? null : key) },
     aiAnchor: { selected: aiAnchorKey === key, onToggle: () => setAiAnchorKey(prev => prev === key ? null : key) },
     patch: { open: () => void openPatch(key) },
+    protect: { selected: Boolean(currentProtection(key, getSlotValue(key))), open: () => void openProductProtection(key) },
   });
 
   const swapSlots = (sourceKey: string, targetKey: string) => {
@@ -3423,6 +3452,46 @@ export default function Home() {
     all.forEach(image => { [image?.dataUrl, image?.source, image?.originDataUrl].forEach(value => { if (value) set.add(value); }); });
     return set;
   }, [uploadPool, mainWear, allOptions, detailCut, wear01, wear02, extra01, extra02, extra03, customSlots, variantThumbs, optionThumbs]);
+
+  // 2026-12-28 이 모델에서 AI 편집한 사진은 칸에 들어가 있지 않는 한 4번 사진 목록에 항상 떠 있게 한다.
+  const [aiResults, setAiResults] = useState<AiResult[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => { void listAiResults(model).then(rows => { if (alive) setAiResults(rows); }).catch(() => undefined); };
+    load();
+    window.addEventListener(AI_RESULTS_CHANGED_EVENT, load);
+    return () => { alive = false; window.removeEventListener(AI_RESULTS_CHANGED_EVENT, load); };
+  }, [model]);
+  useEffect(() => {
+    const key = aiModelKey(model);
+    const inSlots = new Set<string>();
+    [mainWear, allOptions, detailCut, wear01, wear02, extra01, extra02, extra03, ...customSlots.map(item => item.slot), ...Object.values(variantThumbs), ...Object.values(optionThumbs)]
+      .forEach(image => { [image?.dataUrl, image?.source, image?.originDataUrl].forEach(value => { if (value) inSlots.add(value); }); });
+    // 다른 모델에서 자동으로 띄운 사진, 칸에 다시 들어간 사진은 목록에서 뺀다.
+    const stays = uploadPool.filter(item => !item.aiAuto || (item.aiAuto === key && !inSlots.has(item.dataUrl) && !(item.source && inSlots.has(item.source))));
+    const inPool = new Set<string>();
+    stays.forEach(item => { [item.dataUrl, item.source, item.originDataUrl].forEach(value => { if (value) inPool.add(value); }); });
+    const missing: SlotImage[] = aiResults
+      .filter(row => row.modelKey === key && ![row.dataUrl, row.source].some(value => inSlots.has(value) || inPool.has(value)))
+      .map(row => ({ fileName: row.fileName, dataUrl: row.dataUrl, source: row.source, kind: row.kind, ai: true, aiAuto: key }));
+    if (missing.length || stays.length !== uploadPool.length) setUploadPool([...missing, ...stays]);
+  }, [model, aiResults, uploadPool, mainWear, allOptions, detailCut, wear01, wear02, extra01, extra02, extra03, customSlots, variantThumbs, optionThumbs]);
+  const findAiResults = (image: { dataUrl: string; source?: string }) => aiResults.filter(row => [image.dataUrl, image.source].some(value => value && (value === row.dataUrl || value === row.source)));
+  const forgetAiResults = async (ids: string[]) => {
+    await deleteAiResults(ids);
+    setAiResults(prev => prev.filter(row => !ids.includes(row.id)));
+  };
+  const removePoolItem = async (index: number) => {
+    const item = uploadPool[index];
+    if (!item) return;
+    const rows = findAiResults(item);
+    if (rows.length) {
+      if (!window.confirm("AI 편집 사진입니다. 지우면 다시 불러올 수 없습니다. 지울까요?")) return;
+      try { await forgetAiResults(rows.map(row => row.id)); }
+      catch (e) { setPhotoMessage(`지우지 못했습니다: ${e instanceof Error ? e.message : "알 수 없는 오류"}`); return; }
+    }
+    setUploadPool(prev => prev.filter(other => other !== item && !(rows.length && rows.some(row => other.dataUrl === row.dataUrl || other.source === row.source))));
+  };
 
   const openPhotoSelect = async (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
     const hasWork = Boolean(product.modelNo?.trim() || product.modelName?.trim() || photos.length || uploadPool.length);
@@ -4238,6 +4307,11 @@ export default function Home() {
               }
             }
             await deleteKeptPhotos(okIds);
+            // 2026-12-28 AI편집본에 저장한 사진은 자동 목록에서도 뺀다.
+            const savedImages = new Set(keptList.filter(item => okIds.includes(item.id)).flatMap(item => [item.dataUrl, item.source]).filter(Boolean));
+            const doneRows = (await listAiResults(model)).filter(row => savedImages.has(row.dataUrl) || savedImages.has(row.source));
+            await forgetAiResults(doneRows.map(row => row.id));
+            setUploadPool(prev => prev.filter(item => !savedImages.has(item.dataUrl) && !(item.source && savedImages.has(item.source))));
             keptNote = `AI편집본 ${okIds.length}장 저장 → ${product.category}/${model}/AI편집본/` + (failed.length ? ` · 저장 못한 ${failed.length}장은 보관 목록에 남겼습니다: ${failed.join(", ")}` : " · 보관 목록에서는 지웠습니다");
           }
         } catch (e) {
@@ -5008,7 +5082,7 @@ export default function Home() {
               <div className="uploadPoolItem" key={`${item.fileName}-${index}`} draggable style={flashPool.has(item.dataUrl) ? { outline: "3px solid #60766a", outlineOffset: 1, borderRadius: 8 } : undefined}
                 onDragStart={e => { e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("application/x-laura-pool-index", String(index)); }}
                 onDragEnd={e => { if (e.dataTransfer.dropEffect === "none") setPhotoMessage("사진이 칸에 놓이지 않았습니다. 사진 칸(큰 사진 그림 위)에서 마우스를 놓아 주세요."); }}>
-                <button type="button" className="poolRemoveButton" aria-label={`${item.fileName} 목록에서 삭제`} title="이 사진만 목록에서 삭제" onClick={event => { event.stopPropagation(); setUploadPool(prev => prev.filter((_, itemIndex) => itemIndex !== index)); }}>×</button>
+                <button type="button" className="poolRemoveButton" aria-label={`${item.fileName} 목록에서 삭제`} title="이 사진만 목록에서 삭제" onClick={event => { event.stopPropagation(); void removePoolItem(index); }}>×</button>
                 <PoolThumb src={item.dataUrl} alt={item.fileName} onOpen={() => { setLightboxList(uploadPool.map(pool => pool.dataUrl)); setLightboxInfo(""); setLightbox(item.dataUrl); }} />
                 {item.ai && <em className="poolAiBadge">AI</em>}
                 <span>{item.fileName}</span>
@@ -5177,6 +5251,12 @@ export default function Home() {
           ))}
         </div>
         <div id="ai-drafts-host" />
+        {protectSlot && createPortal(<ProductProtectionModal key={protectSlot.key} src={protectSlot.dataUrl} initialMask={protectSlot.initialMask} onClose={() => setProtectSlot(null)} onClear={() => { const key = protectSlot.key; setSlotProtection(prev => { const next = { ...prev }; delete next[key]; return next; }); setProtectSlot(null); }} onSave={mask => {
+          const { key, source, cropKey, dataUrl } = protectSlot;
+          setSlotProtection(prev => ({ ...prev, [key]: { source, cropKey, dataUrl, mask } }));
+          setAiCheckedSlots(prev => prev.includes(key) ? prev : [...prev, key]);
+          setProtectSlot(null); setPhotoMessage("상품 보호 영역을 저장했습니다. 원본 유지로 AI 편집하면 상품만 고정하고 나머지를 바꿉니다.");
+        }} />, document.body)}
         {patchState && getSlotValue(patchState.key)?.dataUrl && <ProductPatchModal targetUrl={getSlotValue(patchState.key)!.source || getSlotValue(patchState.key)!.dataUrl} candidates={patchState.candidates} onSave={url => void savePatch(url)} onClose={() => setPatchState(null)} />}
         {dupPrompt && <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, zIndex: 2000, background: "rgba(0,0,0,.35)", display: "grid", placeItems: "center" }}>
           <div style={{ background: "#fff", borderRadius: 12, padding: "22px 24px", width: "min(420px, 92vw)", display: "grid", gap: 14, boxShadow: "0 8px 30px rgba(0,0,0,.25)" }}>
@@ -5207,6 +5287,7 @@ export default function Home() {
               setDetailMessage(logoApplied ? "자른 상세페이지에 상단 로고를 붙여 5번 상세페이지 칸에 넣었습니다." : "새 상세페이지를 5번 상세페이지 칸에 넣었습니다.");
             }}
             request={aiRequest}
+            onProtectionNeeded={key => { if (key) void openProductProtection(key); }}
             slotAnchorSelected={Boolean(aiAnchorKey)}
             onEditingChange={editing => { if (!editing) setAiWorkingSlots([]); }}
             onSectionCount={setAiSectionCount}
@@ -5218,10 +5299,14 @@ export default function Home() {
               const items: typeof incoming = [];
               const dupKeys = new Set<string>();
               const dupItems: typeof incoming = [];
+              // 2026-12-28 편집 중에 자동으로 먼저 뜬 같은 사진은 '이미 있음'으로 치지 않고, 이번에 들어오는 것으로 바꿔 넣는다.
+              const incomingImages = new Set(incoming.flatMap(item => [item.source, item.dataUrl]).filter(Boolean));
+              const isAutoCopy = (pool: SlotImage) => Boolean(pool.aiAuto) && (incomingImages.has(pool.dataUrl) || Boolean(pool.source && incomingImages.has(pool.source)));
+              const autoImages = new Set(uploadPool.filter(isAutoCopy).flatMap(pool => [pool.dataUrl, pool.source]).filter(Boolean));
               for (const item of incoming) {
                 if (item.slotKey || item.allowDup) { items.push(item); continue; }
                 const keys = [item.source, item.dataUrl].filter(Boolean) as string[];
-                if (keys.some(key => presentImages.has(key) || seenNew.has(key))) { keys.forEach(key => dupKeys.add(key)); dupItems.push(item); continue; }
+                if (keys.some(key => (presentImages.has(key) && !autoImages.has(key)) || seenNew.has(key))) { keys.forEach(key => dupKeys.add(key)); dupItems.push(item); continue; }
                 keys.forEach(key => seenNew.add(key));
                 items.push(item);
               }
@@ -5248,7 +5333,7 @@ export default function Home() {
               }
               // 2026-11-17 새로 넣은 사진을 바로 확인할 수 있게 목록 맨 앞에 넣는다.
               setUploadPool(prev => {
-                let next = [...toPool, ...prev];
+                let next = [...toPool, ...prev.filter(pool => !isAutoCopy(pool))];
                 for (const image of returned) next = insertIntoPool(next, image);
                 return next;
               });
@@ -6665,6 +6750,7 @@ function ImageSlot({
   domeThumb,
   aiAnchor,
   patch,
+  protect,
 }: {
   slotKey: string;
   title: string;
@@ -6687,6 +6773,7 @@ function ImageSlot({
   /** 2026-11-17 AI 선택 체크와 [AI 편집] 버튼. 편집 결과는 이 칸으로 돌아온다. */
   aiAnchor?: { selected: boolean; onToggle: () => void };
   patch?: { open: () => void };
+  protect?: { selected: boolean; open: () => void };
   aiEdit?: { checked: boolean; showCheck?: boolean; working?: boolean; onToggle: () => void; onEdit: () => void };
   coverSquare?: boolean;
   /** false면 빈 칸을 눌러도 파일 선택 창(탐색기)을 열지 않는다. 붙여넣기 전용 칸에서 칸을 눌러 붙여넣기를 준비할 때 창이 뜨지 않게 한다. */
@@ -6834,6 +6921,7 @@ function ImageSlot({
         {value && aiEdit && aiEdit.showCheck !== false && <label className="slotAiCheck" title="체크한 칸을 위쪽 '선택한 N장 AI 편집' 또는 '도매꾹썸네일' 버튼으로 처리합니다."><input type="checkbox" aria-label="AI 선택" checked={aiEdit.checked} disabled={aiEdit.working} onChange={aiEdit.onToggle} /></label>}
         {value?.review && <button type="button" className="slotReviewBadge" onClick={() => onChange({ ...value, review: undefined })} title="점검에 불합격한 AI 결과입니다. 직접 확인한 뒤 누르면 표시가 지워집니다.">⚠ 확인 필요 · {value.review} (누르면 표시 지움)</button>}
         {value && domeThumb?.selected && <button type="button" className="softSageButton slotDomeThumb slotDomeBadge" onClick={domeThumb.onToggle} title="도매꾹 썸네일로 지정된 사진입니다. 누르면 해제됩니다.">✓ 도매꾹썸네일</button>}
+        {value && protect && <button type="button" className={protect.selected ? "softSageButton" : "softBeigeButton"} disabled={aiEdit?.working} onClick={protect.open} title="원본 상품만 대략 칠해서 자동 윤곽을 찾고 고정합니다. 윤곽 선택은 무료입니다.">{protect.selected ? "✓ 상품 보호" : "상품 보호"}</button>}
         {value && aiEdit && aiAnchor && <button type="button" className={(aiAnchor.selected ? "softSageButton" : "softBeigeButton") + " slotAiAnchor"} onClick={aiAnchor.onToggle} title="이 사진을 기준으로 정합니다. 다른 칸을 AI 편집할 때 이 사진의 배경·조명·톤(착용컷이면 얼굴·옷)을 따라가고, 이 사진은 편집하지 않습니다. 다시 누르면 해제됩니다.">{aiAnchor.selected ? "✓ 기준" : "기준"}</button>}
         {value && <button type="button" className={value.locked ? "secondaryButton" : "green"} onClick={() => onChange({ ...value, locked: !value.locked })}>{value.locked ? "수정" : "저장"}</button>}
         {value && onCopy && <button type="button" onClick={onCopy} title="같은 사진을 다음 빈 칸에 복사합니다. 복사본은 확대·위치를 따로 조절할 수 있습니다. (칸 위에서 Ctrl+C → 다른 칸 위에서 Ctrl+V도 됩니다)">복사</button>}

@@ -5,8 +5,10 @@ import { ChangeEvent, ClipboardEvent, DragEvent, useEffect, useMemo, useRef, use
 import { createPortal } from "react-dom";
 import { extendToSquareCanvas } from "@/lib/thumbnail/fit";
 import { readImageFile, shrinkForUpload, splitDetailPage, type QuickDetailColor, type QuickDetailSection, type QuickDetailStyle } from "@/lib/image-generator/quick-detail";
+import ProductProtectionModal from "@/lib/image-generator/ProductProtectionModal";
 import { orderShotSet, resolveShotRole } from "@/lib/image-generator/shot-set";
 import { deleteQuickDraft, getQuickDraft, LATEST_DRAFT_ID, lightQuickDraft, listQuickDrafts, saveQuickDraft, type QuickDetailDraft } from "@/lib/image-generator/quick-drafts";
+import { addAiResult, migrateOldAiResults } from "@/lib/image-generator/ai-results";
 import { deleteKeptPhotos, getKeptPhoto, KEPT_CHANGED_EVENT, listKeptPhotos, type KeptPhoto } from "@/lib/image-generator/kept-photos";
 import styles from "./quick-detail.module.css";
 
@@ -92,7 +94,8 @@ type Props = {
   slotAnchorSelected?: boolean;
   /** AI 편집이 시작·끝날 때 알려 준다(칸의 '편집 중' 표시를 끄기 위해). */
   onEditingChange?: (editing: boolean) => void;
-  request?: { token: number; append?: boolean; shapeRef?: string; images: Array<{ dataUrl: string; name: string; slotKey?: string; anchor?: boolean; role?: string }> } | null;
+  request?: { token: number; append?: boolean; shapeRef?: string; images: Array<{ dataUrl: string; name: string; slotKey?: string; anchor?: boolean; role?: string; productProtectionMask?: string }> } | null;
+  onProtectionNeeded?: (slotKey?: string) => void;
   /** 2026-12-22 아래 '사진별 확인'에 사진이 몇 장 있는지(위 칸의 버튼이 '추가'로 바뀌는 데 쓴다). */
   onSectionCount?: (count: number) => void;
   /** 2026-11-17 "사진별 확인"을 그릴 자리(요소 id). 칸 아래에 두려고 쓴다. 없으면 이 자리에 그대로 그린다. */
@@ -624,7 +627,7 @@ function PhotoLightbox({ items, start, onClose }: { items: LightboxItem[]; start
   );
 }
 
-export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, slotAnchorSelected = false, onEditingChange, request = null, onSectionCount, reviewHostId, slotMode = false, sourceOnly = false, slotButtons, poolImages = [], presentImages }: Props) {
+export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, category = "", productGender = "", incomingFile, incomingToken, preparedDetail = null, onDomeSplitOnly, onComplete, onAddToList, slotAnchorSelected = false, onEditingChange, request = null, onProtectionNeeded, onSectionCount, reviewHostId, slotMode = false, sourceOnly = false, slotButtons, poolImages = [], presentImages }: Props) {
   const [domeSplitBusy, setDomeSplitBusy] = useState(false);
   const [domeSplitMessage, setDomeSplitMessage] = useState("");
   const [pickingPool, setPickingPool] = useState(false);
@@ -689,6 +692,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const [hiRes, setHiRes] = useState(false);
   const [cropIndex, setCropIndex] = useState<number | null>(null);
   const [maskIndex, setMaskIndex] = useState<number | null>(null);
+  const [protectSection, setProtectSection] = useState<QuickDetailSection | null>(null);
+  const [sectionProtection, setSectionProtection] = useState<Record<string, { source: string; mask: string }>>({});
   const [originalSections, setOriginalSections] = useState<QuickDetailSection[]>([]);
   const [editedSections, setEditedSections] = useState<QuickDetailSection[]>([]);
   /** 2026-12-14 '다시 편집'으로 지운 이전 AI 결과(사진 id별). 실수로 눌러도 '이전 결과'로 되돌릴 수 있다. */
@@ -802,6 +807,11 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     void listQuickDrafts().then(items => { setDrafts(items); setDraftsReady(true); }).catch(() => setDraftsReady(true));
   }, []);
 
+  // 2026-12-28 예전에 만들어 아직 남아 있는 AI 편집본도 모델명별 저장소로 한 번 옮긴다.
+  useEffect(() => {
+    if (slotMode) void migrateOldAiResults(async source => extendToSquareCanvas(source, await listSquareSize(source))).catch(() => undefined);
+  }, [slotMode]);
+
   // 2026-12-24 AI 편집은 비용이 들기 때문에 '방금 작업' 1개만 이 PC에 임시 보관한다(계속 덮어씀, 목록이 쌓이지 않음). 필요한 사진은 사진 카드의 '보관' 버튼으로 따로 보관한다.
   useEffect(() => {
     if (!draftsReady || !originalSections.length) return;
@@ -910,7 +920,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
    * 상세페이지 없이 사진 몇 장으로 바로 시작한다(모델컷·제품컷만 골라 AI 편집).
    * 고른 사진이 그대로 "사진별 확인" 목록이 되고, 2·3단계는 상세페이지를 나눴을 때와 똑같다.
    */
-  async function startFromPhotos(images: Array<{ dataUrl: string; name: string; slotKey?: string; anchor?: boolean }>, label: string, autoStart = false, fromSlot = false) {
+  async function startFromPhotos(images: Array<{ dataUrl: string; name: string; slotKey?: string; anchor?: boolean; productProtectionMask?: string }>, label: string, autoStart = false, fromSlot = false) {
     if (!images.length) return;
     if (busy) { setMessage("지금 다른 AI 편집이 진행 중입니다. 끝난 뒤 다시 눌러주세요."); return; }
     // 2026-11-18 가져올 때는 제품컷·착용컷을 AI로 구분하지 않는다(예전에는 여기서 1분쯤 기다렸고, 3번 버튼이 "작업 중"으로 바뀌었다).
@@ -924,6 +934,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       setSourceName(label);
       resetWork();
       setOriginalSections(sections);
+      setSectionProtection(Object.fromEntries(sections.flatMap((section, index) => images[index].productProtectionMask ? [[section.id, { source: section.dataUrl, mask: images[index].productProtectionMask! }]] : [])));
       slotKeyBySection.current = Object.fromEntries(found.flatMap((item, index) => images[index].slotKey ? [[item.id, images[index].slotKey as string]] : []));
       // 2026-12-24 칸의 '기준' 버튼으로 정한 사진은 편집하지 않고(원본 그대로) 구분 전 기준으로 쓴다.
       const anchorIndex = images.findIndex(image => image.anchor);
@@ -955,7 +966,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
       const have = new Set(Object.values(slotKeyBySection.current));
       const fresh = request.images.filter(image => !image.slotKey || !have.has(image.slotKey));
       if (!fresh.length) { setMessage("고른 사진은 이미 아래 편집 목록에 있습니다."); return; }
-      appendSections(fresh.map(image => image.dataUrl), "위 칸에서 고른", fresh.map(image => image.slotKey), fresh.map(image => Boolean(image.anchor)));
+      appendSections(fresh.map(image => image.dataUrl), "위 칸에서 고른", fresh.map(image => image.slotKey), fresh.map(image => Boolean(image.anchor)), fresh.map(image => image.productProtectionMask));
       return;
     }
     void startFromPhotos(request.images, `칸에서 고른 사진 ${request.images.length}장`, slotMode, true);
@@ -970,12 +981,13 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   }, [autoRun, busy, originalSections]);
 
   /** 2026-12-22 지금 보이는 사진은 그대로 두고 사진만 더 붙인다(기준·색 기준·체크 상태 유지). */
-  function appendSections(dataUrls: string[], from: string, slotKeys: Array<string | undefined> = [], anchors: boolean[] = []) {
+  function appendSections(dataUrls: string[], from: string, slotKeys: Array<string | undefined> = [], anchors: boolean[] = [], masks: Array<string | undefined> = []) {
     if (!dataUrls.length) return;
     const stamp = Date.now().toString(36);
     const added = dataUrls.map((dataUrl, index) => ({ id: `${stamp}-a${index + 1}`, dataUrl, kind: "product" as const, reason: UNSORTED_REASON }));
     added.forEach((section, index) => { const key = slotKeys[index]; if (key) slotKeyBySection.current[section.id] = key; });
     setOriginalSections(current => [...current, ...added]);
+    setSectionProtection(prev => ({ ...prev, ...Object.fromEntries(added.flatMap((section, index) => masks[index] ? [[section.id, { source: section.dataUrl, mask: masks[index]! }]] : [])) }));
     setSectionActions(current => ({ ...current, ...Object.fromEntries(added.map((section, index) => [section.id, anchors[index] ? "original" : "edit"])) }));
     const addedAnchor = added.find((_, index) => anchors[index]);
     if (addedAnchor) { setUnsortedAnchorId(addedAnchor.id); setColorRefId(addedAnchor.id); }
@@ -1255,7 +1267,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     if (!isWear && styleAnchor) references.push({ dataUrl: await shrinkForUpload(styleAnchor.dataUrl), role: "style-reference" });
     const colorRefSection = color === "reference" ? originalSections.find(item => item.id === colorRefId) : undefined;
     if (colorRefSection) references.push({ dataUrl: await shrinkForUpload(colorRefSection.dataUrl), role: "color-reference" });
-const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode: saveMode && !hiRes, hiRes, category, productGender, sectionKind: section.kind, slotRole: roleForSection(section.id), look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && explicitStyleAnchor && matchProductColor && (!color || color === "original"), references: refs });
+const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.stringify({ kind: "quick-detail", ...(sectionProtection[section.id]?.source === section.dataUrl ? { productProtectionMask: sectionProtection[section.id].mask } : {}), style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode: saveMode && !hiRes, hiRes, category, productGender, sectionKind: section.kind, slotRole: roleForSection(section.id), look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && explicitStyleAnchor && matchProductColor && (!color || color === "original"), references: refs });
     // 2026-12-24 서버는 요청이 약 4.5MB를 넘으면 받지 못한다(원본+기준+색 견본 3장이 함께 가면 넘을 수 있다). 크면 참고 사진을 더 줄여 다시 만든다.
     let bodyText = buildBody(references);
     for (const side of [1152, 896]) {
@@ -1271,9 +1283,13 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
     }).catch(error => { if (error instanceof DOMException && error.name === "TimeoutError") throw new Error("AI 편집 답이 5분이 넘도록 오지 않아 멈췄습니다. 서버가 느리거나 사진이 커서일 수 있습니다. 잠시 후 다시 눌러 주세요(이 사진 비용이 나갔는지는 OpenAI 사용량에서 확인하세요)."); throw error; });
     // 서버가 JSON이 아닌 글자(용량 초과·시간 초과 등)를 돌려줘도 알아보기 쉬운 안내가 나오게 한다.
     const raw = await response.text();
-    let data: { imageDataUrl?: string; error?: string; warnings?: string[]; approved?: boolean; costKrw?: number; editCount?: number; faceVisible?: boolean; faceReusable?: boolean; lookReferenceFaceVisible?: boolean } = {};
+    let data: { imageDataUrl?: string; error?: string; warnings?: string[]; approved?: boolean; costKrw?: number; editCount?: number; faceVisible?: boolean; faceReusable?: boolean; lookReferenceFaceVisible?: boolean; needsProtectionMask?: boolean; productProtected?: boolean } = {};
     try { data = JSON.parse(raw) as typeof data; } catch { /* JSON이 아닌 응답 */ }
     if (!response.ok || !data.imageDataUrl) {
+      if (data.needsProtectionMask) {
+        if (slotMode && slotKeyBySection.current[section.id]) onProtectionNeeded?.(slotKeyBySection.current[section.id]);
+        else setProtectSection(section);
+      }
       if (data.error) throw new Error(data.error);
       if (response.status === 413 || /Request Entity/i.test(raw)) throw new Error("사진 용량이 너무 커서 서버가 받지 못했습니다. 더 작은 사진으로 다시 시도해주세요.");
       if (response.status === 504 || response.status === 408 || /timeout|timed out/i.test(raw)) throw new Error("AI 편집 시간이 오래 걸려 서버가 중단했습니다. 잠시 후 다시 눌러주세요.");
@@ -1285,6 +1301,12 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
       if (lookAnchor && data.lookReferenceFaceVisible === false) facelessIdsRef.current.add(lookAnchor.id);
       if (data.faceVisible === false) facelessIdsRef.current.add(section.id);
       else if (data.faceReusable !== false && faceAnchorRef.current?.key !== faceAnchorKey()) faceAnchorRef.current = { key: faceAnchorKey(), sectionId: section.id, dataUrl: data.imageDataUrl, used: false };
+    }
+    // 2026-12-28 돈을 낸 결과는 만들어지는 즉시 모델명별로 남긴다(중단·오류·점검 불합격이어도 4번 사진 목록에 뜬다).
+    try {
+      await addAiResult({ modelName: modelName.trim() || "NOID-B", fileName: `${modelName.trim() || "NOID-B"}-${data.approved === false ? "검수확인필요" : "ai"}-${Date.now().toString(36).slice(-6)}.jpg`, dataUrl: await extendToSquareCanvas(data.imageDataUrl, await listSquareSize(data.imageDataUrl)), source: data.imageDataUrl, kind: section.kind === "wear" || section.kind === "product" ? section.kind : undefined });
+    } catch (error) {
+      editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. 이 사진을 목록용으로 저장하지 못했습니다. 보이는 동안 '보관'을 눌러 주세요(${error instanceof Error ? error.message : "저장 실패"}).`);
     }
     if (data.approved === false) {
       rejectedResultsRef.current.push({ dataUrl: data.imageDataUrl, kind: section.kind, slotKey: slotKeyBySection.current[section.id], reason: data.warnings?.length ? data.warnings.join(" · ").slice(0, 120) : "제품·배경 점검 불합격", source: section.dataUrl });
@@ -1634,6 +1656,7 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
               <button type="button" className={styles.kindToggle} disabled={editing} onClick={() => toggleSectionKind(section.id)}>{unsorted ? "직접 착용컷으로 지정" : section.kind === "wear" ? "착용컷 → 제품컷으로 변경" : "제품컷 → 착용컷으로 변경"}</button>
               <strong>{index + 1}. {unsorted ? "구분 전 · 자동 판정 예정" : section.kind === "wear" ? "착용컷" : "제품컷"}{done ? " · AI 완료" : ""}</strong>
               {unsorted && !done && <small style={{ minHeight: 0 }}>AI 편집을 시작할 때 자동으로 구분합니다.</small>}
+              <div className={styles.reviewActions}><button type="button" className={sectionProtection[section.id]?.source === section.dataUrl ? styles.reviewSelected : styles.reviewAnchor} disabled={editing} onClick={() => setProtectSection(section)} title="원본 상품만 대략 칠해 자동 윤곽을 찾고 보호합니다. 윤곽 선택은 무료입니다.">{sectionProtection[section.id]?.source === section.dataUrl ? "✓ 상품 보호" : "상품 보호"}</button></div>
               {color === "reference" && <div className={styles.reviewActions}>
                 <button type="button" className={colorRefId === section.id ? styles.reviewSelected : styles.reviewAnchor} disabled={editing}
                   title="이 사진 속 상품 색을 기준컬러로 정합니다. 상품만 크게 나온 사진을 고르세요."
@@ -1702,6 +1725,7 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
       </div>
     )}
 
+    {protectSection && <ProductProtectionModal key={protectSection.id} src={protectSection.dataUrl} initialMask={sectionProtection[protectSection.id]?.source === protectSection.dataUrl ? sectionProtection[protectSection.id].mask : undefined} onClose={() => setProtectSection(null)} onSave={mask => { setSectionProtection(prev => ({ ...prev, [protectSection.id]: { source: protectSection.dataUrl, mask } })); setProtectSection(null); setMessage("상품 보호 영역을 저장했습니다. 원본 유지로 AI 편집을 시작하세요."); }} onClear={() => { setSectionProtection(prev => { const next = { ...prev }; delete next[protectSection.id]; return next; }); setProtectSection(null); }} />}
     {maskIndex !== null && (() => {
       const section = originalSections[maskIndex];
       const edited = section ? editedById.get(section.id) : undefined;

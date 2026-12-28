@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
+import { makeProductProtection, compositeProtectedProduct, type ProtectedPhoto } from "@/lib/image-generator/product-protection";
 import { categoryProfile } from "@/lib/image-generator/category-profiles";
 import { recolorPearls, type NormCircle } from "@/lib/image-generator/pearl-recolor";
 import { buildEditPrompt, NATURAL_FAIR_SKIN, NATURAL_MALE_SKIN } from "@/lib/image-generator/edit-prompts";
@@ -438,6 +439,8 @@ export async function POST(request: NextRequest) {
     const spend: Spend = { usd: 0, edits: 0 };
     let mainInputs = 0;
     let productOnlyInWearSlot = false;
+    let protection: ProtectedPhoto | null = null;
+    let locatedProduct: ProductBox | undefined;
     delete body.detailCropIndex;
     if (kind === "model-template") {
       response = await fetch("https://api.openai.com/v1/images/generations", {
@@ -484,6 +487,7 @@ export async function POST(request: NextRequest) {
           else sendRefs = [references[0], faceRef];
         }
         body.faceVisibleRead = read.faceVisible;
+        locatedProduct = read.productBox;
         body.headPose = read.pose;
         body.originalHair = read.hair || "";
         body.originalHairShape = read.hairShape || "";
@@ -508,13 +512,31 @@ export async function POST(request: NextRequest) {
         }
         }
       }
-      form.append("prompt", promptFor(body));
+      // Preserve actual input pixels when original color and fixed composition are requested.
+      // Explicit product recolor / pose change uses the existing workflow, not the fixed-position composite.
+      const poseChange = body.sectionKind === "wear" && (wantsPoseChange(body) || (body.poseVary === true && body.faceVisibleRead !== false && body.anchorUsed !== true));
+      const protectEligible = kind === "quick-detail" && (!body.color || body.color === "original") && body.matchProductColor !== true && !poseChange;
+      const manualMask = typeof body.productProtectionMask === "string" && body.productProtectionMask ? body.productProtectionMask : undefined;
+      if (kind === "quick-detail" && manualMask && !protectEligible) return NextResponse.json({ error: "상품 보호 영역을 적용하려면 제품 컬러를 원본 유지로 선택하고 포즈 변경·같은 상품 색 맞춤을 꺼 주세요." }, { status: 422 });
+      if (protectEligible) {
+        try { protection = await makeProductProtection(references[0].dataUrl!, manualMask, recolorTargetNoun(body.category), apiKey, locatedProduct); } catch { protection = null; }
+        if (!protection) return NextResponse.json({ error: "상품 윤곽을 안전하게 찾지 못했습니다. '상품 보호'에서 원본 상품을 대략 칠하고 자동 윤곽을 확인한 다음 다시 편집해 주세요. 이 사진의 유료 이미지 편집은 시작하지 않았습니다.", needsProtectionMask: true }, { status: 422 });
+        // Extra crop reference is no longer needed when the true product is supplied by a mask.
+        sendRefs = sendRefs.filter(item => item.role !== "original-detail-crop");
+        delete body.detailCropIndex;
+        form.append("mask", new Blob([new Uint8Array(protection.apiMask)], {type:"image/png"}), "product-protection.png");
+      }
+      form.append("prompt", promptFor(body) + (protection ? "\n\nPRODUCT PROTECTION MASK: opaque pixels are the original protected sale item(s), transparent pixels are editable surroundings. Use the FIRST image's precise coordinates. Do not draw any replacement or duplicate jewelry anywhere. Change the model, props and background in the transparent regions; align the new body's product contact or new display support to the unchanged product. The product will be composited from the original source after generation, so keep the mask boundary and occlusion natural." : ""));
       if (shapeRef) sendRefs = [...sendRefs, shapeRef];
       if (colorRef) sendRefs = [...sendRefs, colorRef];
       mainInputs = sendRefs.length;
       sendRefs.forEach((item, index) => {
-        const parsed = parseDataUrl(item.dataUrl!);
-        form.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), `reference-${index + 1}.jpg`);
+        if (index === 0 && protection) {
+          form.append("image[]", new Blob([new Uint8Array(protection.source)], {type:"image/png"}), "reference-1.png");
+        } else {
+          const parsed = parseDataUrl(item.dataUrl!);
+          form.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), `reference-${index + 1}.jpg`);
+        }
       });
       response = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form });
       redoEdit = async (dropRef = false, dropLook = false) => {
@@ -564,11 +586,18 @@ export async function POST(request: NextRequest) {
     }
     const data = await response.json() as { data?: Array<{ b64_json?: string }>; error?: { message?: string }; usage?: ImageUsage };
     if (response.ok) addImageCost(spend, data.usage, kind === "model-template" ? "1024x1024" : editSize, mainInputs);
-    let extraLeft = MAX_EXTRA_EDITS;
+    let extraLeft = protection ? 0 : MAX_EXTRA_EDITS;
     if (!response.ok) return NextResponse.json({ error: "이미지를 만들지 못했습니다. 완성된 다른 이미지는 그대로 보관됩니다." }, { status: response.status });
     const encoded = data.data?.[0]?.b64_json;
     if (!encoded) throw new Error("생성된 이미지가 없습니다.");
     let imageDataUrl = `data:image/jpeg;base64,${encoded}`;
+    let protectionFailed = false;
+    if (protection) {
+      try {
+        const composited = await compositeProtectedProduct(protection, Buffer.from(encoded, "base64"), Number(editSize.split("x")[0]));
+        imageDataUrl = `data:image/jpeg;base64,${composited.toString("base64")}`;
+      } catch { protectionFailed = true; }
+    }
     let warnings: string[] = [];
     let approved = true;
     let faceReusable = !productOnlyInWearSlot;
@@ -653,15 +682,15 @@ export async function POST(request: NextRequest) {
       const hairCanBeConstrained = /헤어|머리띠|머리핀|집게|머리끈|모자|버킷|비니|캡|베레|햇|벙거지/.test(String(body.category || ""));
       const appearanceWarnings = isWearEdit ? wearAppearanceWarnings(check.appearance, body.faceVisibleRead === true, hairCanBeConstrained) : [];
       const setWarnings = lookRefUrl && check.setLook !== "same" ? [check.setLook === "different" ? "같은 상품 착용컷의 모델·헤어·의상·피부·배경 분위기가 기준과 다릅니다" : "같은 상품 착용컷의 모델·배경 일치 여부를 확인하지 못했습니다"] : [];
-      warnings = [...checkWarnings(check), ...appearanceWarnings, ...faceExtraWarnings, ...setWarnings];
+      warnings = [...checkWarnings(check), ...appearanceWarnings, ...faceExtraWarnings, ...setWarnings, ...(protectionFailed ? ["원본 상품 보호 합성에 실패했습니다. 이 사진은 완료본으로 사용할 수 없습니다."] : [])];
       // 얼굴이나 헤어스타일 변경 실패·검수 불가 결과를 다음 착용컷 기준 모델로 사용하지 않는다.
-      faceReusable = !productOnlyInWearSlot && !check.gender && !appearanceWarnings.length && !faceExtraWarnings.length && !setWarnings.length && !check.skinTone;
+      faceReusable = !protectionFailed && !productOnlyInWearSlot && !check.gender && !appearanceWarnings.length && !faceExtraWarnings.length && !setWarnings.length && !check.skinTone;
       // 배경 기준을 썼다면 제품·구도·배경 중 하나라도 기준에서 벗어난 결과는 완료본으로 올리지 않는다.
       // 사용자가 못 본 채 등록 이미지에 섞이는 것보다 원본을 유지하고 다시 편집하게 하는 편이 안전하다.
       // 점검에 걸린 결과는 버리지 않고 approved=false로 보내 화면에서 해당 칸에 '⚠ 확인 필요'와 이유로 표시한다.
       approved = warnings.length === 0;
     }
-    return NextResponse.json({ imageDataUrl, approved, usage: data.usage || null, warnings, costKrw: Math.round(spend.usd * KRW_PER_USD), editCount: spend.edits, faceVisible: body.faceVisibleRead !== false, faceReusable, lookReferenceFaceVisible: body.lookReferenceFaceVisible });
+    return NextResponse.json({ imageDataUrl, approved, productProtected: Boolean(protection && !protectionFailed), protectionMethod: protection?.method, usage: data.usage || null, warnings, costKrw: Math.round(spend.usd * KRW_PER_USD), editCount: spend.edits, faceVisible: body.faceVisibleRead !== false, faceReusable, lookReferenceFaceVisible: body.lookReferenceFaceVisible });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "이미지 생성 중 문제가 생겼습니다." }, { status: 500 });
   }
