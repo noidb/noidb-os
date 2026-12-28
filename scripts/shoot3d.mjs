@@ -1,6 +1,6 @@
 // 2026-12-29 '3D 촬영 맡기기' 접수를 Claude가 처리할 때 쓰는 도구.
 //   node scripts/shoot3d.mjs pending                      새 접수 목록
-//   node scripts/shoot3d.mjs get <id> <폴더>              맡긴 사진 2장 받기
+//   node scripts/shoot3d.mjs get <id> <폴더>              맡긴 사진(자·가까이·참고 ref-*) 받기
 //   node scripts/shoot3d.mjs start <id>                   '만드는 중' 표시
 //   node scripts/shoot3d.mjs done <id> product:a.png ... wear:d.png ...   완성본 올리고 '완성' 표시
 import { mkdir, writeFile } from "node:fs/promises";
@@ -24,7 +24,10 @@ if (command === "pending") {
   console.log(JSON.stringify((await (await call(`${API}?pending=1`)).json()).pending, null, 2));
 } else if (command === "get" && id && rest[0]) {
   await mkdir(rest[0], { recursive: true });
-  for (const file of ["ruler", "close"]) {
+  const { requests } = await (await call(API)).json();
+  const found = requests.find(item => item.id === id);
+  if (!found) throw new Error("접수를 찾지 못했습니다.");
+  for (const file of found.inputs) {
     const bytes = Buffer.from(await (await call(`${API}?id=${id}&file=${file}`)).arrayBuffer());
     await writeFile(path.join(rest[0], `${file}.jpg`), bytes);
   }

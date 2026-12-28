@@ -10,6 +10,7 @@ import { useProductOptions } from "@/app/ProductOptionsPanel";
 import { extendToSquareCanvas } from "@/lib/thumbnail/fit";
 import { wmsColors } from "@/lib/wms/ui-tokens";
 import type { Shoot3dRequest } from "@/lib/wms/shoot3d-store";
+import ZoomPhoto, { cropRegion, FULL_VIEW, type Region, type View } from "./ZoomPhoto";
 
 /**
  * 2026-12-29 '3D 촬영 맡기기'. 사진 2장을 맡기면 Claude가 직접 3D로 만들어 올린다(바로 나오지 않음).
@@ -19,6 +20,10 @@ const API = "/api/wms/shoot-3d";
 const CACHE_KEY = "noidb-shoot3d-cache";
 const IMPORTED_KEY = "noidb-shoot3d-imported";
 type SlotKey = "ruler" | "close";
+type Target = SlotKey | "ref";
+type Photo = { blob: Blob; preview: string };
+type SlotPhoto = Photo & { file: File; width: number; height: number; view: View };
+const MAX_REFS = 6;
 const SLOTS: Array<{ key: SlotKey; label: string; hint: string }> = [
   { key: "ruler", label: "① 자 사진", hint: "자와 함께 전체가 보이게" },
   { key: "close", label: "② 가까이 찍은 사진", hint: "모양·색이 잘 보이게" },
@@ -36,22 +41,24 @@ function readImage(src: string) {
 }
 
 /** 긴 변 2800px 이하 JPEG로 줄인다(서버가 받는 크기 4MB 이하). */
-async function shrink(file: File): Promise<Blob> {
+async function shrink(file: File, maxBytes = 2_500_000, region: Region = { left: 0, top: 0, width: 1, height: 1 }): Promise<Blob> {
   const url = URL.createObjectURL(file);
   try {
     const image = await readImage(url);
-    let side = Math.min(2800, Math.max(image.naturalWidth, image.naturalHeight));
+    const sx = region.left * image.naturalWidth, sy = region.top * image.naturalHeight;
+    const sw = region.width * image.naturalWidth, sh = region.height * image.naturalHeight;
+    let side = Math.min(2800, Math.max(sw, sh));
     for (;;) {
-      const scale = side / Math.max(image.naturalWidth, image.naturalHeight);
+      const scale = side / Math.max(sw, sh);
       const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      canvas.width = Math.max(1, Math.round(sw * scale));
+      canvas.height = Math.max(1, Math.round(sh * scale));
       const context = canvas.getContext("2d")!;
       context.fillStyle = "#fff";
       context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      context.drawImage(image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.9));
-      if (blob && blob.size <= 2_500_000) return blob;
+      if (blob && blob.size <= maxBytes) return blob;
       if (side < 1000) throw new Error("사진이 너무 큽니다.");
       side = Math.round(side * 0.8);
     }
@@ -91,7 +98,9 @@ async function importResults(r: Shoot3dRequest) {
 
 export default function Shoot3dPage() {
   const [modelName, setModelName] = useState("");
-  const [photos, setPhotos] = useState<Partial<Record<SlotKey, { blob: Blob; preview: string }>>>({});
+  const [photos, setPhotos] = useState<Partial<Record<SlotKey, SlotPhoto>>>({});
+  const boxes = useRef<Partial<Record<SlotKey, HTMLDivElement | null>>>({});
+  const [refs, setRefs] = useState<Photo[]>([]);
   const [requests, setRequests] = useState<Shoot3dRequest[]>([]);
   const [imported, setImported] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -100,11 +109,13 @@ export default function Shoot3dPage() {
   const [confirmDelete, setConfirmDelete] = useState("");
   const importing = useRef(new Set<string>());
   const [picks, setPicks] = useState<Shoot3dSource["photos"]>([]);
-  const [active, setActive] = useState<SlotKey | null>(null);
+  const [active, setActive] = useState<Target | null>(null);
   const [warned, setWarned] = useState("");
   const options = useProductOptions();
   const photosRef = useRef(photos);
   photosRef.current = photos;
+  const refsRef = useRef(refs);
+  refsRef.current = refs;
   const activeRef = useRef(active);
   activeRef.current = active;
 
@@ -167,25 +178,43 @@ export default function Shoot3dPage() {
     if (!file) return;
     try {
       const blob = await shrink(file);
-      setPhotos(prev => ({ ...prev, [key]: { blob, preview: URL.createObjectURL(blob) } }));
+      const preview = URL.createObjectURL(blob);
+      const { naturalWidth: width, naturalHeight: height } = await readImage(preview);
+      setPhotos(prev => ({ ...prev, [key]: { blob, preview, file, width, height, view: FULL_VIEW } }));
       setMessage("");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "사진을 읽지 못했습니다.");
     }
   };
 
-  /** 고른 칸부터, 안 골랐으면 빈 칸부터 차례로 넣는다. */
-  const place = async (files: File[], first?: SlotKey | null) => {
+  const addRefs = async (files: File[]) => {
+    for (const file of files) {
+      try {
+        // 저장 공간을 아끼려고 참고 사진은 더 작게 줄인다.
+        const blob = await shrink(file, 800_000);
+        if (refsRef.current.length >= MAX_REFS) { setMessage(`참고 사진은 ${MAX_REFS}장까지예요.`); return; }
+        refsRef.current = [...refsRef.current, { blob, preview: URL.createObjectURL(blob) }];
+        setRefs(refsRef.current);
+        setMessage("");
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : "사진을 읽지 못했습니다.");
+      }
+    }
+  };
+
+  /** 고른 칸부터, 안 골랐으면 빈 칸부터 차례로 넣고 남는 사진은 참고 사진에 넣는다. */
+  const place = async (files: File[], first?: Target | null) => {
+    if (first === "ref") { await addRefs(files); return; }
     const empty = SLOTS.map(slot => slot.key).filter(key => !photosRef.current[key]);
     const order = first ? [first, ...empty.filter(key => key !== first)] : empty;
-    if (!order.length) { setMessage("두 칸이 다 찼어요. 바꿀 칸을 누른 뒤 다시 넣어 주세요."); return; }
     setActive(null);
     for (let index = 0; index < Math.min(files.length, order.length); index += 1) await pick(order[index], files[index]);
+    await addRefs(files.slice(order.length));
   };
   const placeRef = useRef(place);
   placeRef.current = place;
 
-  const useListed = async (index: number, slot?: SlotKey) => {
+  const useListed = async (index: number, slot?: Target) => {
     const item = picks[index];
     if (!item) return;
     try {
@@ -196,7 +225,8 @@ export default function Shoot3dPage() {
     }
   };
 
-  const drop = (event: React.DragEvent, slot: SlotKey) => {
+  const drop = (event: React.DragEvent, slot: Target) => {
+    event.stopPropagation();
     event.preventDefault();
     const listed = event.dataTransfer.getData(DRAG_TYPE);
     if (listed) { void useListed(Number(listed), slot); return; }
@@ -225,10 +255,21 @@ export default function Shoot3dPage() {
     setBusy(true);
     setMessage("사진을 올리는 중이에요…");
     try {
+      // 확대해 둔 칸은 보이는 부분만 원본에서 잘라 올린다.
+      const main: Array<[string, Blob]> = [];
+      for (const slot of SLOTS) {
+        const photo = photos[slot.key]!;
+        const box = boxes.current[slot.key];
+        const region = box ? cropRegion(photo.view, photo, { width: box.clientWidth, height: box.clientHeight }) : undefined;
+        main.push([slot.key, region ? await shrink(photo.file, 2_500_000, region) : photo.blob]);
+      }
       const { id } = await call(API, send("POST", { modelName }));
-      for (const slot of SLOTS) await call(fileUrl(id!, slot.key), { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: photos[slot.key]!.blob });
+      const uploads: Array<[string, Blob]> = [...main, ...refs.map((item, index) => [`ref-${index + 1}`, item.blob] as [string, Blob])];
+      for (const [file, blob] of uploads) await call(fileUrl(id!, file), { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: blob });
       await call(API, send("PATCH", { id, status: "접수" }));
       setPhotos({});
+      refsRef.current = [];
+      setRefs([]);
       setModelName("");
       setMessage("맡겼어요. 완성되면 아래 목록에 사진이 나타나요.");
       await load();
@@ -263,10 +304,11 @@ export default function Shoot3dPage() {
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
         {SLOTS.map(slot => <div key={slot.key} style={{ display: "grid", gap: 6 }}>
-          <div role="button" tabIndex={0} aria-pressed={active === slot.key} onClick={() => setActive(slot.key)} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, slot.key)}
+          <div ref={element => { boxes.current[slot.key] = element; }} role="button" tabIndex={0} aria-pressed={active === slot.key} onClick={() => setActive(slot.key)} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, slot.key)}
             style={{ border: active === slot.key ? "2px solid #60766a" : `2px dashed ${wmsColors.borderStrong}`, borderRadius: 10, height: "min(42vw, 220px)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", gap: 4, cursor: "pointer", overflow: "hidden", background: active === slot.key ? wmsColors.greenSoft : wmsColors.surface }}>
             {photos[slot.key]
-              ? <img src={photos[slot.key]!.preview} alt={slot.label} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+              ? <ZoomPhoto key={photos[slot.key]!.preview} src={photos[slot.key]!.preview} alt={slot.label} image={photos[slot.key]!} view={photos[slot.key]!.view} active={active === slot.key}
+                onChange={view => setPhotos(prev => prev[slot.key] ? { ...prev, [slot.key]: { ...prev[slot.key]!, view } } : prev)} />
               : <><strong style={{ fontSize: 14 }}>{slot.label}</strong><span style={{ fontSize: 12, color: wmsColors.muted, padding: "0 6px" }}>{slot.hint}</span><span style={{ fontSize: 12, fontWeight: 800, color: wmsColors.greenDark, padding: "0 6px" }}>{active === slot.key ? "Ctrl+V로 붙여넣기" : "누르고 Ctrl+V · 끌어놓기"}</span></>}
           </div>
           <label className="softApricotButton" style={{ minHeight: 34, padding: "6px 8px", fontSize: 13 }}>
@@ -275,6 +317,23 @@ export default function Shoot3dPage() {
           </label>
         </div>)}
       </div>
+      {(photos.ruler || photos.close) && <span style={{ fontSize: 12, color: wmsColors.muted }}>칸을 누른 뒤 휠로 확대·축소, 끌어서 옮기기. 확대하면 보이는 부분만 맡겨요.</span>}
+      <div role="button" tabIndex={0} aria-label="참고 사진 칸" aria-pressed={active === "ref"} onClick={() => setActive("ref")} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, "ref")}
+        style={{ border: active === "ref" ? "2px solid #60766a" : `2px dashed ${wmsColors.borderStrong}`, borderRadius: 10, padding: 6, display: "grid", gap: 6, cursor: "pointer", background: active === "ref" ? wmsColors.greenSoft : wmsColors.surface }}>
+        <span style={{ fontSize: 13 }}><strong>③ 참고 사진 (선택, {refs.length}/{MAX_REFS})</strong> <span style={{ color: wmsColors.muted, fontSize: 12 }}>착용컷 샘플, 펜던트·체인이 잘 보이는 컷</span></span>
+        {refs.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(76px,1fr))", gap: 6 }}>
+          {refs.map((item, index) => <div key={item.preview} style={{ position: "relative", aspectRatio: "1", border: `1px solid ${wmsColors.border}`, borderRadius: 8, overflow: "hidden", background: "#fff" }}>
+            <img src={item.preview} alt={`참고 ${index + 1}`} style={{ display: "block", width: "100%", height: "100%", objectFit: "contain" }} />
+            <button type="button" aria-label={`참고 ${index + 1} 빼기`} onClick={e => { e.stopPropagation(); refsRef.current = refsRef.current.filter(other => other !== item); setRefs(refsRef.current); }}
+              style={{ position: "absolute", top: 2, right: 2, width: 24, height: 24, minHeight: 0, padding: 0, borderRadius: 8, border: `1px solid ${wmsColors.border}`, background: "#fff", cursor: "pointer", lineHeight: 1 }}>×</button>
+          </div>)}
+        </div>}
+        <span style={{ fontSize: 12, fontWeight: 800, color: wmsColors.greenDark }}>{active === "ref" ? "Ctrl+V로 붙여넣기, 아래 사진 누르기" : "누르고 Ctrl+V · 끌어놓기"}</span>
+      </div>
+      <label className="softApricotButton" style={{ minHeight: 34, padding: "6px 8px", fontSize: 13 }}>
+        ③ 파일에서 고르기
+        <input type="file" accept="image/*" multiple hidden onChange={e => { void addRefs(Array.from(e.target.files || [])); e.target.value = ""; }} />
+      </label>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 13 }}>
         <strong>고른 사진 {picks.length}장</strong>
         <button type="button" className="softBeigeButton" style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }} onClick={() => void loadPicks()}>다시 가져오기</button>
@@ -313,7 +372,7 @@ export default function Shoot3dPage() {
             <button type="button" className="softBeigeButton" style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }} onClick={() => void put(r)}>다시 넣기</button>
           </div>
         </>
-        : <div style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 6 }}>{SLOTS.map(slot => thumb(fileUrl(r.id, slot.key), slot.label))}</div>}
+        : <div style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 6 }}>{r.inputs.map(file => thumb(fileUrl(r.id, file), file === "ruler" ? "자 사진" : file === "close" ? "가까이 찍은 사진" : "참고 사진"))}</div>}
     </article>)}
 
     {zoom && <div role="dialog" aria-modal="true" onClick={() => setZoom("")} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, cursor: "zoom-out" }}>

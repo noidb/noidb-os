@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isSameOriginActionRequest } from "@/lib/wms/noidb-action-auth";
 import {
-  SHOOT3D_ID, SHOOT3D_INPUTS, SHOOT3D_RESULT_FILE,
+  SHOOT3D_ID, SHOOT3D_INPUTS, SHOOT3D_REF_FILE, SHOOT3D_RESULT_FILE,
   createShoot3d, deleteShoot3d, listShoot3d, readShoot3dFile, saveShoot3dFile, setShoot3dStatus,
 } from "@/lib/wms/shoot3d-store";
 
@@ -18,13 +18,13 @@ const MAX_BYTES = 4_000_000;
  * GET ?pending=1 아직 안 만든 접수만 짧게(작업 확인용)
  * GET ?id&file   사진
  * POST           새 접수 {modelName}
- * PUT ?id&file   사진 올리기(JPEG 그대로). file = ruler | close | result-1~12, 완성본은 shot=product|wear
+ * PUT ?id&file   사진 올리기(JPEG 그대로). file = ruler | close | ref-1~6(참고) | result-1~12, 완성본은 shot=product|wear
  * PATCH          {id, status}
  * DELETE         {id}
  */
 const fail = (error: string, status = 400) => NextResponse.json({ ok: false, error }, { status, headers });
 const reason = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
-const validFile = (file: string) => SHOOT3D_INPUTS.includes(file) || SHOOT3D_RESULT_FILE.test(file);
+const validFile = (file: string) => SHOOT3D_INPUTS.includes(file) || SHOOT3D_REF_FILE.test(file) || SHOOT3D_RESULT_FILE.test(file);
 
 export async function GET(request: NextRequest) {
   if (request.headers.get("sec-fetch-site") !== "same-origin") return fail("사이트 화면 안에서만 볼 수 있습니다.", 403);
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
     const requests = await listShoot3d();
     if (query.get("pending")) {
       const pending = requests.filter(r => r.status === "접수" || r.status === "만드는 중")
-        .map(({ id, modelName, kind, createdAt, status }) => ({ id, modelName, kind, createdAt, status }));
+        .map(({ id, modelName, kind, createdAt, status, inputs }) => ({ id, modelName, kind, createdAt, status, inputs }));
       return NextResponse.json({ ok: true, pending }, { headers });
     }
     return NextResponse.json({ ok: true, requests: requests.filter(r => r.status !== "올리는 중") }, { headers });

@@ -25,6 +25,8 @@ export type Shoot3dRequest = {
 type Index = { schemaVersion: 1; requests: Shoot3dRequest[] };
 
 export const SHOOT3D_INPUTS = ["ruler", "close"];
+/** 선택 참고 사진(착용컷 샘플·펜던트·체인 디테일 등). */
+export const SHOOT3D_REF_FILE = /^ref-[1-6]$/;
 export const SHOOT3D_RESULT_FILE = /^result-([1-9]|1[0-2])$/;
 export const SHOOT3D_ID = /^[a-z0-9-]{6,64}$/i;
 const MAX_REQUESTS = 40;
@@ -127,7 +129,7 @@ export async function saveShoot3dFile(id: string, file: string, shot: "product" 
   await writeFile(filePath(id, file), bytes, "image/jpeg");
   await mutate(index => {
     const request = find(index, id);
-    if (SHOOT3D_INPUTS.includes(file)) {
+    if (SHOOT3D_INPUTS.includes(file) || SHOOT3D_REF_FILE.test(file)) {
       if (!request.inputs.includes(file)) request.inputs.push(file);
     } else {
       request.results = [...request.results.filter(item => item.file !== file), { file, shot }]
