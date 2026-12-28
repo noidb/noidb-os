@@ -30,6 +30,7 @@ import { dataUrlToBlob } from "@/lib/product-db/files";
 import { AI_RESULTS_CHANGED_EVENT, aiModelKey, deleteAiResults, listAiResults, type AiResult } from "@/lib/image-generator/ai-results";
 import { addKeptPhoto, deleteKeptPhotos, getKeptPhoto, getKeptPhotosForModel, listKeptPhotos } from "@/lib/image-generator/kept-photos";
 import ProductPatchModal, { type PatchCandidate } from "./ProductPatchModal";
+import ProductProtectionModal from "@/lib/image-generator/ProductProtectionModal";
 import { runBundleRegistration, readRegisteredModels, clearRegisteredModel } from "@/lib/supplier/bundle-register";
 import { backupModelFiles, diffModelFiles, DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, recordedOutsideFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { autoMinComplyPrice } from "@/lib/domeggook/min-price";
@@ -798,7 +799,7 @@ export default function Home() {
   // 2026-11-17 칸마다 [AI 편집] / 체크한 칸 한꺼번에 AI 편집. 결과는 같은 칸으로 돌아온다.
   const [aiCheckedSlots, setAiCheckedSlots] = useState<string[]>([]);
   const [aiWorkingSlots, setAiWorkingSlots] = useState<string[]>([]);
-  const [aiRequest, setAiRequest] = useState<{ token: number; append?: boolean; shapeRef?: string; images: Array<{ dataUrl: string; name: string; slotKey: string; anchor?: boolean }> } | null>(null);
+  const [aiRequest, setAiRequest] = useState<{ token: number; append?: boolean; shapeRef?: string; images: Array<{ dataUrl: string; name: string; slotKey: string; anchor?: boolean; role?: string; productProtectionMask?: string }> } | null>(null);
   const [aiSectionCount, setAiSectionCount] = useState(0);
   const [aiEditorHost, setAiEditorHost] = useState<HTMLElement | null>(null);
   /** 2026-12-24 칸의 '기준' 버튼으로 정한 사진 칸: AI 편집할 때 편집하지 않고 배경·톤(착용컷이면 얼굴·옷) 기준으로만 함께 보낸다. */
@@ -2641,17 +2642,43 @@ export default function Home() {
 
   // 칸의 사진을 AI 사진편집으로 보내 바로 편집을 시작한다. 결과는 같은 칸으로 들어온다.
   // 2026-11-17 칸에서 맞춘 확대·위치·각도·밝기·선명도가 그대로 AI에 가도록, 원본이 아니라 맞춘 모습을 다시 그려 보낸다(예전에는 원본을 보내 조정이 모두 사라졌다).
+  // 보호 마스크는 그릴 때 사용한 정확한 원본/확대 좌표에만 적용한다. 사진이나 확대가 바뀌면 다시 선택한다.
+  const [slotProtection, setSlotProtection] = useState<Record<string, { source: string; cropKey: string; dataUrl: string; mask: string }>>({});
+  const [protectSlot, setProtectSlot] = useState<{ key: string; source: string; cropKey: string; dataUrl: string; initialMask?: string } | null>(null);
+  const protectionSource = (slot: SlotImage) => {
+    const source = slot.beforeAi || slot.source || slot.dataUrl;
+    const crop = slot.beforeAi && slot.source !== slot.beforeAi ? slot.beforeAiCrop : slot.crop;
+    return { source, crop, cropKey: JSON.stringify(crop || null) };
+  };
+  const currentProtection = (key: string, slot: SlotImage | null) => {
+    const saved = slotProtection[key]; if (!slot || !saved) return undefined;
+    const { source, cropKey } = protectionSource(slot);
+    return saved.source === source && saved.cropKey === cropKey ? saved : undefined;
+  };
+  const openProductProtection = async (key: string) => {
+    const slot = getSlotValue(key); if (!slot?.dataUrl) return;
+    const { source, crop, cropKey } = protectionSource(slot);
+    try {
+      const saved = currentProtection(key, slot);
+      const dataUrl = saved?.dataUrl || (crop ? await renderSquareCrop(source, crop, 1600) : source);
+      setProtectSlot({ key, source, cropKey, dataUrl, initialMask: saved?.mask });
+    } catch { setPhotoMessage("원본 보호 사진을 열지 못했습니다."); }
+  };
   const requestAiEdit = async (keys: string[], append = false) => {
-    const images: Array<{ dataUrl: string; name: string; slotKey: string; anchor?: boolean; role?: string }> = [];
+    const images: Array<{ dataUrl: string; name: string; slotKey: string; anchor?: boolean; role?: string; productProtectionMask?: string }> = [];
     // 2026-12-28 전체옵션·디테일컷 칸은 AI 지시문이 달라지므로 어떤 칸인지 함께 보낸다.
     const slotRole = (key: string) => key === "all" || key === "detail" ? key : customSlots.find(item => `custom:${item.id}` === key)?.type;
     for (const key of keys) {
       if (key === aiAnchorKey) continue;
       const slot = getSlotValue(key);
       if (!slot?.dataUrl) continue;
-      let dataUrl = slot.dataUrl;
-      if (slot.source && slot.crop) {
-        try { dataUrl = await renderSquareCrop(slot.source, slot.crop, 1600); } catch { /* 다시 그리지 못하면 칸에 보이는 사진을 그대로 보낸다 */ }
+      const locked = currentProtection(key, slot);
+      if (locked) { images.push({ dataUrl: locked.dataUrl, name: slot.fileName, slotKey: key, role: slotRole(key), productProtectionMask: locked.mask }); continue; }
+      // Re-edit from the original photograph rather than progressively redrawing an AI result.
+      const original = protectionSource(slot);
+      let dataUrl = slot.beforeAi ? original.source : slot.dataUrl;
+      if (original.crop) {
+        try { dataUrl = await renderSquareCrop(original.source, original.crop, 1600); } catch { /* keep the source, do not use the previous AI result */ }
       }
       images.push({ dataUrl, name: slot.fileName, slotKey: key, role: slotRole(key) });
     }
@@ -2724,6 +2751,7 @@ export default function Home() {
     domeThumb: { selected: domeThumbKey === key, onToggle: () => setDomeThumbKey(prev => prev === key ? null : key) },
     aiAnchor: { selected: aiAnchorKey === key, onToggle: () => setAiAnchorKey(prev => prev === key ? null : key) },
     patch: { open: () => void openPatch(key) },
+    protect: { selected: Boolean(currentProtection(key, getSlotValue(key))), open: () => void openProductProtection(key) },
   });
 
   const swapSlots = (sourceKey: string, targetKey: string) => {
@@ -5223,6 +5251,12 @@ export default function Home() {
           ))}
         </div>
         <div id="ai-drafts-host" />
+        {protectSlot && createPortal(<ProductProtectionModal key={protectSlot.key} src={protectSlot.dataUrl} initialMask={protectSlot.initialMask} onClose={() => setProtectSlot(null)} onClear={() => { const key = protectSlot.key; setSlotProtection(prev => { const next = { ...prev }; delete next[key]; return next; }); setProtectSlot(null); }} onSave={mask => {
+          const { key, source, cropKey, dataUrl } = protectSlot;
+          setSlotProtection(prev => ({ ...prev, [key]: { source, cropKey, dataUrl, mask } }));
+          setAiCheckedSlots(prev => prev.includes(key) ? prev : [...prev, key]);
+          setProtectSlot(null); setPhotoMessage("상품 보호 영역을 저장했습니다. 원본 유지로 AI 편집하면 상품만 고정하고 나머지를 바꿉니다.");
+        }} />, document.body)}
         {patchState && getSlotValue(patchState.key)?.dataUrl && <ProductPatchModal targetUrl={getSlotValue(patchState.key)!.source || getSlotValue(patchState.key)!.dataUrl} candidates={patchState.candidates} onSave={url => void savePatch(url)} onClose={() => setPatchState(null)} />}
         {dupPrompt && <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, zIndex: 2000, background: "rgba(0,0,0,.35)", display: "grid", placeItems: "center" }}>
           <div style={{ background: "#fff", borderRadius: 12, padding: "22px 24px", width: "min(420px, 92vw)", display: "grid", gap: 14, boxShadow: "0 8px 30px rgba(0,0,0,.25)" }}>
@@ -5253,6 +5287,7 @@ export default function Home() {
               setDetailMessage(logoApplied ? "자른 상세페이지에 상단 로고를 붙여 5번 상세페이지 칸에 넣었습니다." : "새 상세페이지를 5번 상세페이지 칸에 넣었습니다.");
             }}
             request={aiRequest}
+            onProtectionNeeded={key => { if (key) void openProductProtection(key); }}
             slotAnchorSelected={Boolean(aiAnchorKey)}
             onEditingChange={editing => { if (!editing) setAiWorkingSlots([]); }}
             onSectionCount={setAiSectionCount}
@@ -6715,6 +6750,7 @@ function ImageSlot({
   domeThumb,
   aiAnchor,
   patch,
+  protect,
 }: {
   slotKey: string;
   title: string;
@@ -6737,6 +6773,7 @@ function ImageSlot({
   /** 2026-11-17 AI 선택 체크와 [AI 편집] 버튼. 편집 결과는 이 칸으로 돌아온다. */
   aiAnchor?: { selected: boolean; onToggle: () => void };
   patch?: { open: () => void };
+  protect?: { selected: boolean; open: () => void };
   aiEdit?: { checked: boolean; showCheck?: boolean; working?: boolean; onToggle: () => void; onEdit: () => void };
   coverSquare?: boolean;
   /** false면 빈 칸을 눌러도 파일 선택 창(탐색기)을 열지 않는다. 붙여넣기 전용 칸에서 칸을 눌러 붙여넣기를 준비할 때 창이 뜨지 않게 한다. */
@@ -6884,6 +6921,7 @@ function ImageSlot({
         {value && aiEdit && aiEdit.showCheck !== false && <label className="slotAiCheck" title="체크한 칸을 위쪽 '선택한 N장 AI 편집' 또는 '도매꾹썸네일' 버튼으로 처리합니다."><input type="checkbox" aria-label="AI 선택" checked={aiEdit.checked} disabled={aiEdit.working} onChange={aiEdit.onToggle} /></label>}
         {value?.review && <button type="button" className="slotReviewBadge" onClick={() => onChange({ ...value, review: undefined })} title="점검에 불합격한 AI 결과입니다. 직접 확인한 뒤 누르면 표시가 지워집니다.">⚠ 확인 필요 · {value.review} (누르면 표시 지움)</button>}
         {value && domeThumb?.selected && <button type="button" className="softSageButton slotDomeThumb slotDomeBadge" onClick={domeThumb.onToggle} title="도매꾹 썸네일로 지정된 사진입니다. 누르면 해제됩니다.">✓ 도매꾹썸네일</button>}
+        {value && protect && <button type="button" className={protect.selected ? "softSageButton" : "softBeigeButton"} disabled={aiEdit?.working} onClick={protect.open} title="원본 상품만 대략 칠해서 자동 윤곽을 찾고 고정합니다. 윤곽 선택은 무료입니다.">{protect.selected ? "✓ 상품 보호" : "상품 보호"}</button>}
         {value && aiEdit && aiAnchor && <button type="button" className={(aiAnchor.selected ? "softSageButton" : "softBeigeButton") + " slotAiAnchor"} onClick={aiAnchor.onToggle} title="이 사진을 기준으로 정합니다. 다른 칸을 AI 편집할 때 이 사진의 배경·조명·톤(착용컷이면 얼굴·옷)을 따라가고, 이 사진은 편집하지 않습니다. 다시 누르면 해제됩니다.">{aiAnchor.selected ? "✓ 기준" : "기준"}</button>}
         {value && <button type="button" className={value.locked ? "secondaryButton" : "green"} onClick={() => onChange({ ...value, locked: !value.locked })}>{value.locked ? "수정" : "저장"}</button>}
         {value && onCopy && <button type="button" onClick={onCopy} title="같은 사진을 다음 빈 칸에 복사합니다. 복사본은 확대·위치를 따로 조절할 수 있습니다. (칸 위에서 Ctrl+C → 다른 칸 위에서 Ctrl+V도 됩니다)">복사</button>}
