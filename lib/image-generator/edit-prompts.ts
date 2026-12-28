@@ -15,13 +15,13 @@ export type EditPromptInput = {
   poseRequested: boolean;
 };
 
-const productCommon = (colors: string) => `Edit the input photograph, not the product design.
+const productCommon = (colors: string, trueColors: string) => `Edit the input photograph, not the product design.
 
 PRODUCT FIDELITY — Highest priority:
 Preserve the exact product geometry, size, count, proportions, position, camera angle, ${colors}, materials, textures, patterns, stitching, hardware, engravings and physical logos. Preserve the original crop and all visible product details. Never redesign or reconstruct intact product areas.
 
 SELECTIVE RETOUCH:
-Remove photographic haze, dust and temporary surface blemishes. Restore only clearly identifiable details obscured by glare or blur, following the original geometry. Preserve true product colors, dark outlines, recesses and lettering. Enhance existing natural reflections on glossy metal and gemstones; retain matte finishes and fabric texture. Maintain natural contrast and crisp detail without overexposure, artificial sparkle or color shifts.
+Remove photographic haze, dust and temporary surface blemishes. Restore only clearly identifiable details obscured by glare or blur, following the original geometry. Preserve ${trueColors}, dark outlines, recesses and lettering. Enhance existing natural reflections on glossy metal and gemstones; retain matte finishes and fabric texture. Maintain natural contrast and crisp detail without overexposure, artificial sparkle or color shifts.
 
 BACKGROUND:
 Never remove a paper tag or display card: keep it exactly as in the input, with its holes and printed brand text. Remove unrelated objects and authorized photographic text overlays. Preserve all objects physically supporting the product, including their shape, position and contact points. Keep existing white, transparent and ivory supports unchanged in color; recolor other supports to white while preserving their material and texture. Keep every visible prop rim and outline continuous and natural. Use soft, realistic contact shadows. Never reposition the product to fit the background.
@@ -31,7 +31,7 @@ Professional e-commerce photography, sharp and realistic, without haze, added te
 
 const DEFAULT_COMPOSITION = "Keep the original crop, camera angle, distance, body pose, head orientation, gaze, expression, hand position and anatomy. Preserve the original product visibility and occlusion. Do not reveal hidden product or body parts.";
 
-const wearCommon = (slot: { colors: string; composition: string; model: string }) => `Edit the input wear photograph while preserving the exact product.
+const wearCommon = (slot: { colors: string; trueColors: string; composition: string; model: string }) => `Edit the input wear photograph while preserving the exact product.
 
 PRODUCT FIDELITY — Highest priority:
 Preserve the product's exact shape, size, count, thickness, proportions, position, wearing angle, ${slot.colors}, materials, finish, patterns, hardware, engravings and physical logos. Preserve all original coverage and contact points. Never move, resize, redesign or redraw intact product areas.
@@ -49,7 +49,7 @@ BACKGROUND:
 Remove unrelated room objects and clutter. Maintain clear separation between clothing and the background through natural lighting and subtle shadows.
 
 PRODUCT RETOUCH:
-Restore only clearly identifiable details obscured by glare or blur. Preserve original colors, black details, lettering, chain thickness, material texture and natural contrast. Enhance existing reflections on glossy surfaces without artificial sparkle. Retain matte finishes. Avoid haze, whitening, color casts and overexposure.
+Restore only clearly identifiable details obscured by glare or blur. Preserve ${slot.trueColors}, black details, lettering, chain thickness, material texture and natural contrast. Enhance existing reflections on glossy surfaces without artificial sparkle. Retain matte finishes. Avoid haze, whitening, color casts and overexposure.
 
 OUTPUT:
 Crisp, realistic premium e-commerce photography. No added text, borders or decorative effects. Product accuracy takes precedence over every aesthetic change.`;
@@ -105,7 +105,7 @@ function colorOption(body: Record<string, unknown>, target: string, wear: boolea
   if (color === "navy") return `COLOR OPTION: recolor only the ${target} to a soft muted steel-blue navy (about #4F6A8F; not dark, royal or purple), keeping its texture, folds and shading. Other items keep their colors. This is the only permitted color change.`;
   const measured = body.matchHex as ColorTarget | undefined;
   const hex = measured && !measured.multi ? ` The measured product body color is about ${measured.product}.` : "";
-  if (body.matchProductColor === true && !wear) return `COLOR OPTION: the SECOND input image shows the same product in better light. Match each part's true color, brightness and gloss to it; which part has which color, and all geometry, come from the FIRST image.${hex}`;
+  if (body.matchProductColor === true && !wear) return `COLOR OPTION: the SECOND input image shows the same product in better light. Match each part's true color, brightness and gloss to it; which part has which color, and all geometry, come from the FIRST image. If the second image shows a different color option of a part, keep the FIRST image's color.${hex}`;
   if (body.hexOnly === true && measured && !wear) return `COLOR OPTION: recolor the product body to about ${measured.product}; metal parts keep their own color.`;
   return "";
 }
@@ -121,7 +121,9 @@ function productPrompt({ body, recolorTarget }: EditPromptInput) {
   // 착용컷용 의상·모델 글이 칸에 남아 있으면 제품컷에는 보내지 않는다.
   const productNote = WEAR_ONLY_WORDS.test(note) ? "" : note;
   return join([
-    productCommon(color ? "original colors (except the color option below)" : "original colors"),
+    productCommon(color ? "original colors (except the color option below)" : "original colors", color ? "true product colors (apart from the color option below)" : "true product colors"),
+    body.slotRole === "all" ? "ALL-OPTIONS SHOT: keep every item with its own color option and keep the exact number of items; never unify, swap, add or drop a color." : "",
+    body.slotRole === "detail" ? "DETAIL SHOT: keep the same magnification, angle and crop; never zoom out or draw parts that are outside the frame." : "",
     categoryLine(body.category, false),
     hasStyleReference
       ? `STYLE REFERENCE: the SECOND input image is a finished photo from this shop. Copy only its backdrop and surface material, color, lighting direction, brightness and white balance${measured?.bg ? ` (clean backdrop color about ${measured.bg})` : ""}. Never copy its product, arrangement, angle or crop.`
@@ -156,9 +158,9 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   const poseVary = body.poseVary === true && !anchored && !poseOverride;
 
   const composition = poseOverride
-    ? "Keep the original crop, camera angle, distance and anatomy. Follow the head direction, gaze, expression or hand position asked in the model request; keep the product fully visible and unchanged, moving a hand away rather than the product."
+    ? "Keep the original crop, camera angle, distance and anatomy. Follow the head direction, gaze, expression or hand position asked in the model request; keep the product fully visible and unchanged, moving a hand away rather than the product. The product moves only as the body naturally carries it, at the same size relative to the body."
     : poseVary
-      ? "Keep the original crop, camera angle, distance and anatomy. Change the head angle, gaze and hand position only slightly (about 10 to 20 degrees) while keeping the product fully visible and unchanged."
+      ? "Keep the original crop, camera angle, distance and anatomy. Change the head angle, gaze and hand position only slightly (about 10 to 20 degrees) while keeping the product fully visible and unchanged. The product moves only as the body naturally carries it, at the same size relative to the body."
       : DEFAULT_COMPOSITION;
 
   const face = noFace
@@ -224,7 +226,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
     : "";
 
   return join([
-    wearCommon({ colors: color ? "original colors (except the color option below)" : "original colors", composition, model }),
+    wearCommon({ colors: color ? "original colors (except the color option below)" : "original colors", trueColors: color ? "original colors (apart from the color option below)" : "original colors", composition, model }),
     categoryLine(body.category, true),
     background,
     color,

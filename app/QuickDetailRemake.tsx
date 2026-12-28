@@ -91,7 +91,7 @@ type Props = {
   slotAnchorSelected?: boolean;
   /** AI 편집이 시작·끝날 때 알려 준다(칸의 '편집 중' 표시를 끄기 위해). */
   onEditingChange?: (editing: boolean) => void;
-  request?: { token: number; append?: boolean; shapeRef?: string; images: Array<{ dataUrl: string; name: string; slotKey?: string; anchor?: boolean }> } | null;
+  request?: { token: number; append?: boolean; shapeRef?: string; images: Array<{ dataUrl: string; name: string; slotKey?: string; anchor?: boolean; role?: string }> } | null;
   /** 2026-12-22 아래 '사진별 확인'에 사진이 몇 장 있는지(위 칸의 버튼이 '추가'로 바뀌는 데 쓴다). */
   onSectionCount?: (count: number) => void;
   /** 2026-11-17 "사진별 확인"을 그릴 자리(요소 id). 칸 아래에 두려고 쓴다. 없으면 이 자리에 그대로 그린다. */
@@ -646,6 +646,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const [pickedPool, setPickedPool] = useState<string[]>([]);
   /** 가져온 사진(구역 id) → 결과를 돌려줄 칸 이름. 칸의 [AI 편집]으로 시작했을 때만 채워진다. */
   const slotKeyBySection = useRef<Record<string, string>>({});
+  const slotRoleRef = useRef<Record<string, string>>({});
   const [autoRun, setAutoRun] = useState(false);
   // 2026-11-17 "사진별 확인"을 칸 아래(reviewHostId 자리)에 그린다.
   const [reviewHost, setReviewHost] = useState<HTMLElement | null>(null);
@@ -947,6 +948,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   }, [originalSections.length]);
   useEffect(() => {
     shapeRefRef.current = request?.shapeRef || "";
+    for (const image of request?.images || []) if (image.slotKey) slotRoleRef.current[image.slotKey] = image.role || "";
     if (!request?.images.length) return;
     if (request.append && originalSections.length) {
       const have = new Set(Object.values(slotKeyBySection.current));
@@ -1251,7 +1253,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     if (!isWear && styleAnchor) references.push({ dataUrl: await shrinkForUpload(styleAnchor.dataUrl), role: "style-reference" });
     const colorRefSection = color === "reference" ? originalSections.find(item => item.id === colorRefId) : undefined;
     if (colorRefSection) references.push({ dataUrl: await shrinkForUpload(colorRefSection.dataUrl), role: "color-reference" });
-const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode: saveMode && !hiRes, hiRes, category, productGender, sectionKind: section.kind, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && matchProductColor && (!color || color === "original"), references: refs });
+const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.stringify({ kind: "quick-detail", style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode: saveMode && !hiRes, hiRes, category, productGender, sectionKind: section.kind, slotRole: slotRoleRef.current[slotKeyBySection.current[section.id]] || "", look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && matchProductColor && (!color || color === "original"), references: refs });
     // 2026-12-24 서버는 요청이 약 4.5MB를 넘으면 받지 못한다(원본+기준+색 견본 3장이 함께 가면 넘을 수 있다). 크면 참고 사진을 더 줄여 다시 만든다.
     let bodyText = buildBody(references);
     for (const side of [1152, 896]) {

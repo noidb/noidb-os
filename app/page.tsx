@@ -2641,7 +2641,9 @@ export default function Home() {
   // 칸의 사진을 AI 사진편집으로 보내 바로 편집을 시작한다. 결과는 같은 칸으로 들어온다.
   // 2026-11-17 칸에서 맞춘 확대·위치·각도·밝기·선명도가 그대로 AI에 가도록, 원본이 아니라 맞춘 모습을 다시 그려 보낸다(예전에는 원본을 보내 조정이 모두 사라졌다).
   const requestAiEdit = async (keys: string[], append = false) => {
-    const images: Array<{ dataUrl: string; name: string; slotKey: string; anchor?: boolean }> = [];
+    const images: Array<{ dataUrl: string; name: string; slotKey: string; anchor?: boolean; role?: string }> = [];
+    // 2026-12-28 전체옵션·디테일컷 칸은 AI 지시문이 달라지므로 어떤 칸인지 함께 보낸다.
+    const slotRole = (key: string) => key === "all" || key === "detail" ? key : customSlots.find(item => `custom:${item.id}` === key)?.type;
     for (const key of keys) {
       if (key === aiAnchorKey) continue;
       const slot = getSlotValue(key);
@@ -2650,7 +2652,7 @@ export default function Home() {
       if (slot.source && slot.crop) {
         try { dataUrl = await renderSquareCrop(slot.source, slot.crop, 1600); } catch { /* 다시 그리지 못하면 칸에 보이는 사진을 그대로 보낸다 */ }
       }
-      images.push({ dataUrl, name: slot.fileName, slotKey: key });
+      images.push({ dataUrl, name: slot.fileName, slotKey: key, role: slotRole(key) });
     }
     if (!images.length) return;
     // 기준으로 정한 칸의 사진은 편집 대상이 아니라 기준으로만 함께 보낸다.

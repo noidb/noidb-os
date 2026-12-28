@@ -363,6 +363,8 @@ export async function POST(request: NextRequest) {
     }
     const allReferences = (body.references || []).filter(item => item.dataUrl?.startsWith("data:image/")).slice(0, 8);
     // 2026-12-14 기준컬러 사진(색 견본)은 따로 빼서 맨 마지막 입력 사진으로 보낸다.
+    // 2026-12-28 전체옵션 이미지는 옵션마다 색이 다르므로 제품 컬러 선택·같은 상품 색 맞춤을 적용하지 않는다.
+    if (body.slotRole === "all" && body.sectionKind !== "wear") { body.color = "original"; body.matchProductColor = false; }
     const colorRef = String(body.color || "") === "reference" ? allReferences.find(item => item.role === "color-reference") : undefined;
     const faceRef = allReferences.find(item => item.role === "model-face");
     const shapeRef = body.sectionKind === "wear" ? allReferences.find(item => item.role === "shape-reference") : undefined;
