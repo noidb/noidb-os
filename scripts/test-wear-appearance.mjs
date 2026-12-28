@@ -225,6 +225,7 @@ try {
   // 광택 있는 천은 제품컷·착용컷·썸네일 어디에도 배경·소품으로 권하지 않는다.
   for (const body of [{sectionKind:"product"},{sectionKind:"product",slotRole:"detail"},{sectionKind:"product",slotRole:"thumbnail"},{sectionKind:"product",hasStyleReference:true},{sectionKind:"wear"},{sectionKind:"wear",hasLookReference:true}]) {
     assert.match(prompt(body), /NO GLOSSY FABRIC/);
+    assert.match(prompt(body), /clothing must also be matte fabric/);
     assert.doesNotMatch(prompt(body), /silk or linen folds|silk folds|cloth fold/);
   }
   assert.match(prompt({ sectionKind: "product", slotRole: "detail" }), /RESTYLING REQUIRED/);
