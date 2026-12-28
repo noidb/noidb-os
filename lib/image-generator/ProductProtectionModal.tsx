@@ -42,7 +42,7 @@ export default function ProductProtectionModal({src,initialMask,onClose,onSave,o
       const ctx=paint.current!.getContext("2d")!,out=ctx.createImageData(dims.w,dims.h);
       for(let i=0;i<result.alpha.length;i++){out.data[i*4]=212;out.data[i*4+1]=44;out.data[i*4+2]=44;out.data[i*4+3]=result.alpha[i];}
       ctx.putImageData(out,0,0);setStage("review");setErase(false);setBrush(10);
-      setNote(result.confidence<.58?"윤곽이 불확실합니다. 확대해서 빠진 상품은 추가하고 피부·배경은 지운 뒤 저장하세요.":"빨간 영역이 상품과 정확히 맞는지 확인하세요. 빠진 부분은 추가하고 바깥은 지우세요.");
+      setNote(result.confidence<.78?"윤곽이 불확실합니다. 확대해서 빠진 상품은 추가하고 피부·배경은 지운 뒤 저장하세요.":"빨간 영역이 상품과 정확히 맞는지 확인하세요. 빠진 부분은 추가하고 바깥은 지우세요.");
     }catch{setNote("자동 윤곽을 찾지 못했습니다. 정밀 칠하기로 보완하세요.");}finally{setWorking(false);}},20);
   }
   function save(){

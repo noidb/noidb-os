@@ -28,6 +28,17 @@ console.log("synthetic hoop mask overlap",intersection/union,"confidence",result
 assert.ok(intersection/union>.90);
 assert.equal(result.alpha[150*side+110],0,"open hoop center remains unprotected");
 assert.equal(result.alpha[150*side+132],255);
+// Closed rough lasso, not a filled rectangle, must still find the metal and leave the hole.
+const lasso=new Uint8Array(side*side);
+for(let y=0;y<side;y++)for(let x=0;x<side;x++){
+  const d=Math.hypot(x-110,(y-145)*.86);
+  if(d>31&&d<35)lasso[y*side+x]=255;
+}
+const loop=smartSelectRegion(src,side,side,lasso);
+assert.ok(loop);
+assert.equal(loop.alpha[150*side+110],0);
+assert.equal(loop.alpha[150*side+132],255);
+
 assert.equal(smartSelectRegion(src,side,side,new Uint8Array(side*side)),null);
 assert.equal(parseProtectionBoxes('{"confidence":"low","boxes":[[0,0,100,100]]}'),null);
 assert.deepEqual(parseProtectionBoxes('{"confidence":"high","boxes":[[10,20,100,120]]}'),[[10,20,100,120]]);

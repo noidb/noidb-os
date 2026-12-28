@@ -83,10 +83,26 @@ export function smartSelectRegion(rgba: Uint8Array | Uint8ClampedArray, width: n
     rgb[i]=[rgba[k],rgba[k+1],rgba[k+2]];
     inside[i]=+(sx>=b.x0&&sx<=b.x1&&sy>=b.y0&&sy<=b.y1);
     marked[i]=+(hint[sy*width+sx]>127);
-    if (i%3===0) {
-      if(!inside[i]) bg.push(rgb[i]);
-      else if(sx>b.x0+bw*.08&&sx<b.x1-bw*.08&&sy>b.y0+bh*.08&&sy<b.y1-bh*.08) fg.push(rgb[i]);
-    }
+  }
+  // Closed rough strokes are lassos, not foreground pixels. Fill their interiors
+  // to get a spatial prior; a filled brush stroke also narrows the search.
+  const exterior=new Uint8Array(n),queue=new Int32Array(n);let head=0,tail=0;
+  function enqueue(i:number){if(!marked[i]&&!exterior[i]){exterior[i]=1;queue[tail++]=i;}}
+  for(let x=0;x<w;x++){enqueue(x);enqueue((h-1)*w+x);}
+  for(let y=0;y<h;y++){enqueue(y*w);enqueue(y*w+w-1);}
+  while(head<tail){const i=queue[head++],x=i%w,y=Math.floor(i/w);if(x>0)enqueue(i-1);if(x+1<w)enqueue(i+1);if(y>0)enqueue(i-w);if(y+1<h)enqueue(i+w);}
+  const support=new Uint8Array(n),d=new Float32Array(n);
+  let markCount=0,boxCount=0,closedCount=0;
+  for(let i=0;i<n;i++){markCount+=marked[i];boxCount+=inside[i];if(!marked[i]&&!exterior[i])closedCount++;}
+  const shaped=markCount<boxCount*.9;
+  const closed=shaped&&closedCount>Math.max(8,boxCount*.035);
+  for(let i=0;i<n;i++){support[i]=shaped?+(marked[i]===1||(closed&&!exterior[i])):inside[i];d[i]=support[i]?0:1e6;}
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;if(x)d[i]=Math.min(d[i],d[i-1]+1);if(y)d[i]=Math.min(d[i],d[i-w]+1);}
+  for(let y=h-1;y>=0;y--)for(let x=w-1;x>=0;x--){const i=y*w+x;if(x+1<w)d[i]=Math.min(d[i],d[i+1]+1);if(y+1<h)d[i]=Math.min(d[i],d[i+w]+1);}
+  const band=Math.max(3,Math.min(14,Math.round(Math.min(bw,bh)*scale*.13)));
+  for(let i=0;i<n;i++)if(i%3===0){
+    if(shaped?d[i]>Math.max(1,band*.35):!inside[i])bg.push(rgb[i]);
+    if(support[i])fg.push(rgb[i]);
   }
   if(bg.length<8||fg.length<8)return null;
   const bp=palette(bg);
@@ -98,7 +114,7 @@ export function smartSelectRegion(rgba: Uint8Array | Uint8ClampedArray, width: n
   const fdist=(c:RGB)=>Math.min(...fp.map(v=>dist(c,v)));
   // A strong foreground seed must demonstrably differ from nearby background.
   let best=-1,bestI=-1;
-  for(let i=0;i<n;i++) if(inside[i]){
+  for(let i=0;i<n;i++) if(support[i]){
     const score=bdist(rgb[i])-fdist(rgb[i])+(marked[i]?60:0);
     if(score>best){best=score;bestI=i;}
   }
@@ -107,9 +123,9 @@ export function smartSelectRegion(rgba: Uint8Array | Uint8ClampedArray, width: n
   function add(a:number,b:number,c:number){const e={to:b,rev:graph[b].length,cap:c};const f={to:a,rev:graph[a].length,cap:0};graph[a].push(e);graph[b].push(f);}
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const i=y*w+x,c=rgb[i];
-    const fc=Math.min(35,fdist(c)/450)+(!inside[i]?2.2:0);
-    const bc=Math.min(35,bdist(c)/450)+(inside[i]?.18:0)+(marked[i]?.28:0);
-    const outsideBorder=!inside[i]&&(x===0||y===0||x===w-1||y===h-1);
+    const fc=Math.min(35,fdist(c)/450)+(!inside[i]?2.2:0)+(shaped?Math.min(12,d[i]*.6):0);
+    const bc=Math.min(35,bdist(c)/450)+(inside[i]?.18:0)+(support[i]?.28:0)+(closed&&support[i]?.8:0);
+    const outsideBorder=(shaped&&d[i]>band)||(!inside[i]&&(x===0||y===0||x===w-1||y===h-1));
     add(s,i,i===bestI?1e5:bc);add(i,t,outsideBorder?1e5:fc);
     for(const j of [x+1<w?i+1:-1,y+1<h?i+w:-1])if(j>=0){
       const cap=.25+3.2*Math.exp(-dist(c,rgb[j])/2400);
@@ -117,6 +133,12 @@ export function smartSelectRegion(rgba: Uint8Array | Uint8ClampedArray, width: n
     }
   }
   const side=cut(graph,s,t);
+  const seen=new Uint8Array(n);
+  for(let k=0;k<n;k++)if(side[k]&&!seen[k]){
+    head=0;tail=0;queue[tail++]=k;seen[k]=1;let overlap=0;
+    while(head<tail){const i=queue[head++],x=i%w,y=Math.floor(i/w);overlap+=support[i];for(const j of [x>0?i-1:-1,x+1<w?i+1:-1,y>0?i-w:-1,y+1<h?i+w:-1])if(j>=0&&side[j]&&!seen[j]){seen[j]=1;queue[tail++]=j;}}
+    if(overlap===0||tail<Math.max(3,n*.0002))for(let j=0;j<tail;j++)side[queue[j]]=0;
+  }
   let selected=0,edgeCount=0,edgeStrong=0,outsideCount=0;
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const i=y*w+x;if(!side[i])continue;selected++;if(!inside[i])outsideCount++;

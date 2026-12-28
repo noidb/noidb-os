@@ -73,7 +73,7 @@ export async function makeProductProtection(original:string, manual:string|undef
       const hint=new Uint8Array(side*side);
       for(let y=y0;y<=y1;y++)hint.fill(255,y*side+x0,y*side+x1+1);
       const candidate=smartSelectRegion(rgba,side,side,hint);
-      if(!candidate||candidate.confidence<.58)return null;
+      if(!candidate||candidate.confidence<.78)return null;
       const b=maskBounds(candidate.alpha,side,side);
       if(!b||(b.x1-b.x0+1)<(x1-x0+1)*.65||(b.y1-b.y0+1)<(y1-y0+1)*.65)return null;
       for(let i=0;i<area.length;i++)if(candidate.alpha[i])area[i]=255;
