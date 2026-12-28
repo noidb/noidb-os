@@ -1369,6 +1369,9 @@ export default function Home() {
 
   // 2026-11-04 목록 관리에서 카테고리 모델명 글자를 바꾸면, 지금 작성 중인 상품의 자동 모델명도 새 글자로 바꾼다(직접 고친 모델명·재등록 모델은 그대로).
   const currentCategoryLetter = categoryLetter(productOptions.config, product.category);
+  // 2026-12-29 모델명 둘째 글자(카테고리)가 고른 카테고리와 다르면 알린다(예: 팔찌인데 we). 막지는 않는다 — 기존 상품은 옛 모델명 유지.
+  const modelLetter = model.trim().match(/^[wmu]([a-z])\d/i)?.[1]?.toLowerCase() || "";
+  const modelLetterMismatch = Boolean(modelLetter && currentCategoryLetter && modelLetter !== currentCategoryLetter);
   useEffect(() => {
     if (modelLocked || !product.modelNo || !product.modelName) return;
     const auto = buildAutoModel(product);
@@ -4963,6 +4966,15 @@ export default function Home() {
           <Field className="shortField" label="모델명">
             <input value={model} readOnly={modelLocked} onChange={e => updateModel(e.target.value)} />
             {modelCheckMessage && <small className={modelDuplicate && !modelReregisterable ? "duplicateModel" : "modelAvailable"}>{modelCheckMessage}</small>}
+            {modelLetterMismatch && (modelLocked
+              ? <small className="duplicateModel">모델명 글자({modelLetter})가 카테고리({product.category}={currentCategoryLetter})와 달라요. 기존 상품이라 옛 모델명을 그대로 씁니다.</small>
+              : <>
+                <small className="duplicateModel">모델명 글자({modelLetter})가 카테고리({product.category}={currentCategoryLetter})와 달라요. 저장 전에 확인해 주세요.</small>
+                <button type="button" className="registrationActionButton"
+                  onClick={() => updateModel(model.trim().replace(/^([wmu])[a-z]/i, `$1${currentCategoryLetter}`))}>
+                  {product.category} 글자({currentCategoryLetter})로 바꾸기
+                </button>
+              </>)}
           </Field>
           <Field className="titleField" label="쿠팡 상품명">
             <input value={product.coupangTitle || generatedTitle} onChange={e => update("coupangTitle", e.target.value)} />
