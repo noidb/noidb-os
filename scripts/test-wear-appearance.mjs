@@ -228,6 +228,18 @@ try {
   }
   assert.doesNotMatch(prompt({ faceVisibleRead: false, poseVary: true }), /arm angle, gaze, head tilt/);
   assert.doesNotMatch(prompt({ sectionKind: "product", poseVary: true }), /POSE VARIATION/);
+  // '자동' 의상은 흰 옷이 아니라 다른 종류·색의 옷으로 바꾸고, 소매만 보여도 바뀌어야 한다.
+  const auto = prompt({ look: { clothing: "pale sage green", garment: "button-up shirt" } });
+  assert.match(auto, /pale sage green matte button-up shirt, a DIFFERENT TYPE of garment/);
+  assert.match(auto, /Even if only a sleeve or cuff is visible/);
+  assert.doesNotMatch(auto, /elegant plain white/);
+  assert.match(prompt({ outfitNote: "검정 코트" }), /exactly as requested: "검정 코트"/);
+  // 포즈를 바꿀 때는 '상품 좌표 고정' 문장이 함께 가지 않는다(끄면 그대로 고정).
+  assert.doesNotMatch(prompt({ poseVary: true }), /Never move, resize|coordinates stay fixed/);
+  assert.match(prompt(), /Never move, resize/);
+  assert.match(prompt(), /coordinates stay fixed/);
+  const editor = fs.readFileSync(new URL("../app/QuickDetailRemake.tsx", import.meta.url), "utf8");
+  assert.match(editor, /saved\.source === source && !saved\.used/);
   const rotated = await simulate({ sectionKind: "product", geometry: "changed", poseStatus: "changed" });
   assert.equal(rotated.approved, false);
   const mislabeled = await simulate({ sectionKind: "wear", human: "no", anchor: true });

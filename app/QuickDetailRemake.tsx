@@ -251,25 +251,41 @@ function newDraftId() {
 /** 아직 제품컷·착용컷을 구분하지 않은 사진의 표시. AI 편집을 시작할 때 이 표시가 있는 사진만 자동으로 구분한다. */
 const UNSORTED_REASON = "직접 확인해주세요.";
 
-type WearLook = { skin: string; eyes: string; hair: string; hairstyle: string; clothing: string; garment: string; background: string };
+type WearLook = { skin: string; eyes: string; hair: string; hairstyle: string; clothing: string; garment: string; background: string; faceType: string; pose: string };
 
-const WEAR_LOOK_OPTIONS: { skin: string[]; eyes: string[]; hair: string[]; hairstyle: string[]; clothing: string[]; garment: string[]; background: string[] } = {
+const WEAR_LOOK_OPTIONS: { skin: string[]; eyes: string[]; hair: string[]; hairstyle: string[]; clothing: string[]; garment: string[]; background: string[]; faceType: string[]; pose: string[] } = {
   skin: ["light warm-ivory skin tone with a soft peach undertone", "fair neutral skin tone with a faint rosy undertone", "light beige skin tone with a gentle golden undertone"],
   eyes: ["soft dark-brown eyes with a natural almond shape", "warm hazel-brown eyes with a gentle natural shape"],
   hair: ["soft chestnut brown", "natural dark brown", "warm medium brown", "soft espresso brown"],
-  clothing: ["cream", "ivory", "pale pink", "light beige"],
-  // 원본과 확실히 다른 머리 모양·옷 디자인(길이·목선 위치는 그대로). 한 세트에서 한 번만 정해 같은 모델로 쓴다.
+  // 2026-12-28 연하고 차분한 색만(액세서리를 살림). 원본이 흰·크림 니트라 흰색 계열은 뺀다(바뀐 것이 안 보임). 하늘색은 사용자가 거부.
+  clothing: ["soft warm beige", "light oatmeal tan", "muted dusty pink", "pale sage green", "soft light taupe"],
+  // 원본과 확실히 다른 머리 모양·옷 디자인. 한 세트에서 한 번만 정해 같은 모델로 쓴다.
   hairstyle: [
-    "a smooth side part on the opposite side from the input, sleek straight hair with soft inward-curled ends, tucked behind both ears",
-    "a clean center part with sleek straight hair tucked behind both ears, no fringe, smooth and glossy",
-    "a soft side-swept part with gentle loose waves at the ends, tucked behind both ears",
+    "a low loose ponytail with a few soft face-framing strands and no fringe",
+    "a neat half-up style with the forehead visible",
+    "a sleek straight shoulder-length bob with a deep side part and no bangs",
+    "long sleek straight hair with a clean center part, forehead visible, tucked behind both ears",
   ],
+  // 니트끼리는 바뀐 것처럼 안 보여서 옷 종류(셔츠·블라우스·가디건·재킷)를 바꾼다.
   garment: [
-    "a plain sleeveless top with a smooth round neckline, no ruffles, frills, lace or straps",
-    "a ribbed-knit top with a wide scoop neckline and short fitted sleeves, no ruffles or frills",
-    "a smooth matte cotton camisole with thin straps and a soft V neckline, no ruffles or frills",
+    "crisp cotton poplin button-up shirt with a pointed collar and buttoned cuffs",
+    "soft matte cotton blouse with a small round collar and loose gathered cuffs",
+    "chunky-ribbed button cardigan with a deep V neckline and wide ribbed cuffs",
+    "thin tailored matte cotton jacket with notch lapels over a plain inner top",
   ],
   background: ["soft cream", "pale ivory", "light warm gray", "pale pink-beige"],
+  faceType: [
+    "a rounder soft face with large round eyes, straight soft eyebrows, a small rounded nose and fuller lips",
+    "a slim oval face with long almond eyes, gently arched eyebrows, a higher nose bridge and a wider smile",
+    "a heart-shaped face with bright upturned eyes, short soft eyebrows, a small straight nose and a defined cupid's-bow lip",
+    "a longer elegant face with calm single-lidded eyes, flat natural eyebrows, a slender nose and thin soft lips",
+  ],
+  pose: [
+    "turn the gaze to the camera with a gentle head tilt, and relax the fingers into a softer curl",
+    "lower the chin and look down to the other side, and open the fingers more",
+    "turn the head further into a three-quarter view and rotate the hand so the fingers rest near the jaw",
+    "lift the chin slightly with a soft smile, and raise the forearm to a more upright angle",
+  ],
 };
 
 /** '밝은 주얼리 화이트' 전용: 피부는 밝고 중립적으로(분홍·피치·베이지 기운 없이), 옷은 거의 흰색, 배경은 흰색. */
@@ -277,10 +293,12 @@ const CLEAN_WEAR_LOOK_OPTIONS: typeof WEAR_LOOK_OPTIONS = {
   skin: ["bright fair neutral skin tone, clean and luminous, with no pink, peach or beige cast", "light fair skin tone with a very faint neutral undertone, bright and even"],
   eyes: WEAR_LOOK_OPTIONS.eyes,
   hair: WEAR_LOOK_OPTIONS.hair,
-  clothing: ["pure white", "soft white", "off-white"],
+  clothing: WEAR_LOOK_OPTIONS.clothing,
   hairstyle: WEAR_LOOK_OPTIONS.hairstyle,
   garment: WEAR_LOOK_OPTIONS.garment,
   background: ["pure white"],
+  faceType: WEAR_LOOK_OPTIONS.faceType,
+  pose: WEAR_LOOK_OPTIONS.pose,
 };
 
 function pickOne<T>(items: T[]): T {
@@ -297,6 +315,8 @@ function makeWearLook(style: QuickDetailStyle = "clean"): WearLook {
     clothing: pickOne(options.clothing),
     garment: pickOne(options.garment),
     background: pickOne(options.background),
+    faceType: pickOne(options.faceType),
+    pose: pickOne(options.pose),
   };
 }
 
@@ -640,6 +660,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const isAdded = (source: string) => alreadyAdded.current.has(source) && (!presentRef.current || presentRef.current.has(source));
   /** 같은 상세페이지의 착용컷은 모두 같은 모델 느낌(머리색·피부·옷·배경)이 되도록 한 번만 정해서 계속 쓴다. */
   const wearLookRef = useRef<WearLook | null>(null);
+  const wearLookKeyRef = useRef("");
   /** 2026-11-30 사용자가 "기준 얼굴로 정하기"를 누른 착용컷. 나머지 착용컷은 이 사진의 얼굴·머리·옷을 따라 만든다(없으면 먼저 끝난 착용컷). */
   const [anchorId, setAnchorId] = useState("");
   // 2026-12-16 제품컷 '기준': 완성된 다른 제품컷의 배경·소품·조명·톤을 따라 하게 한다(착용컷 기준 얼굴과 별개, 임시저장에는 저장 안 함).
@@ -838,7 +859,6 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const panelRef = useRef<HTMLDivElement>(null);
 
   function resetWork() {
-    wearLookRef.current = null;
     setAnchorId("");
     setUnsortedAnchorId("");
     setOriginalSections([]);
@@ -1234,13 +1254,13 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   // 2026-12-28 이 상품의 모델 얼굴. 처음 완성된 착용컷(‘확인 필요’가 떠도 포함)을 기억해 다음 사진·다시 편집에도 같은 얼굴을 보낸다.
   // 예전에는 ‘확인 필요’ 결과가 참고에서 빠지고, 칸에서 다시 편집하면 작업이 초기화돼 사진마다 새 얼굴이 만들어졌다.
   // 상품·분위기·의상·모델 요청이 바뀌면 새로 정한다(새로고침해도 초기화).
-  const faceAnchorRef = useRef<{ key: string; sectionId: string; dataUrl: string; used: boolean } | null>(null);
+  const faceAnchorRef = useRef<{ key: string; source: string; dataUrl: string; used: boolean } | null>(null);
   const facelessIdsRef = useRef(new Set<string>());
   const faceAnchorKey = () => [modelName.trim(), category, productGender, style, outfit, outfitNote.trim(), modelNote.trim()].join("|");
   /** 기억한 얼굴. 그 사진 하나만 다시 편집하는 경우(다른 사진에 쓴 적 없음)는 빼서 새 얼굴을 받을 수 있게 한다. */
-  function rememberedFace(sectionId: string): QuickDetailSection | undefined {
+  function rememberedFace(source: string): QuickDetailSection | undefined {
     const saved = faceAnchorRef.current;
-    if (!saved || saved.key !== faceAnchorKey() || (saved.sectionId === sectionId && !saved.used)) return undefined;
+    if (!saved || saved.key !== faceAnchorKey() || (saved.source === source && !saved.used)) return undefined;
     saved.used = true;
     return { id: "face-anchor", dataUrl: saved.dataUrl, kind: "wear", reason: "" };
   }
@@ -1250,7 +1270,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const roleForSection = (id: string) => resolveShotRole(slotKeyBySection.current[id], slotRoleRef.current[slotKeyBySection.current[id]]);
   async function editSection(section: QuickDetailSection, lookAnchor?: QuickDetailSection, signal?: AbortSignal, styleAnchor?: QuickDetailSection, explicitStyleAnchor = false): Promise<QuickDetailSection | null> {
     const isWear = section.kind === "wear";
-    if (isWear && !wearLookRef.current) wearLookRef.current = makeWearLook(style);
+    if (isWear && (!wearLookRef.current || wearLookKeyRef.current !== faceAnchorKey())) { wearLookRef.current = makeWearLook(style); wearLookKeyRef.current = faceAnchorKey(); }
     // 서버가 한 번에 받는 용량(약 4.5MB)을 넘지 않도록 보내기 전에 사진을 줄인다.
     const references: Array<{ dataUrl: string; role: string }> = [{ dataUrl: await shrinkForUpload(section.dataUrl), role: section.kind || "detail-section" }];
     // 먼저 완성된 착용컷이 있으면 두 번째 참고 사진으로 보내 같은 모델·같은 분위기로 맞춘다.
@@ -1302,7 +1322,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     if (isWear) {
       if (lookAnchor && data.lookReferenceFaceVisible === false) facelessIdsRef.current.add(lookAnchor.id);
       if (data.faceVisible === false) facelessIdsRef.current.add(section.id);
-      else if (data.faceReusable !== false && faceAnchorRef.current?.key !== faceAnchorKey()) faceAnchorRef.current = { key: faceAnchorKey(), sectionId: section.id, dataUrl: data.imageDataUrl, used: false };
+      else if (data.faceReusable !== false && (faceAnchorRef.current?.key !== faceAnchorKey() || (faceAnchorRef.current.source === section.dataUrl && !faceAnchorRef.current.used))) faceAnchorRef.current = { key: faceAnchorKey(), source: section.dataUrl, dataUrl: data.imageDataUrl, used: false };
     }
     // 2026-12-28 돈을 낸 결과는 만들어지는 즉시 모델명별로 남긴다(중단·오류·점검 불합격이어도 4번 사진 목록에 뜬다).
     try {
@@ -1388,7 +1408,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
           const chosenAnchor = effAnchorId && effAnchorId !== section.id ? (unreviewed(byId.get(effAnchorId)) ?? workingSections.find(item => item.id === effAnchorId)) : undefined;
           // 얼굴이 보이지 않는 기준컷은 배경·헤어 기준용으로만 쓰고, 첫 얼굴이 있는 편집 결과를 다음 사진의 모델 기준으로 기억한다.
           const lookAnchor = section.kind === "wear"
-            ? (chosenAnchor && chosenAnchor.kind === "wear" && !facelessIdsRef.current.has(chosenAnchor.id) ? chosenAnchor : rememberedFace(section.id) ?? orderedSections.map(item => unreviewed(byId.get(item.id))).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind === "wear" && !facelessIdsRef.current.has(item!.id)) ?? orderedSections.map(item => unreviewed(byId.get(item.id))).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind === "wear") ?? (chosenAnchor?.kind === "wear" ? chosenAnchor : undefined))
+            ? (chosenAnchor && chosenAnchor.kind === "wear" && !facelessIdsRef.current.has(chosenAnchor.id) ? chosenAnchor : rememberedFace(section.dataUrl) ?? orderedSections.map(item => unreviewed(byId.get(item.id))).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind === "wear" && !facelessIdsRef.current.has(item!.id)) ?? orderedSections.map(item => unreviewed(byId.get(item.id))).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind === "wear") ?? (chosenAnchor?.kind === "wear" ? chosenAnchor : undefined))
             : undefined;
           const chosenStyle = effStyleId && effStyleId !== section.id ? (unreviewed(byId.get(effStyleId)) ?? workingSections.find(item => item.id === effStyleId)) : undefined;
           const explicitStyle = section.kind !== "wear" && chosenStyle && chosenStyle.kind !== "wear" ? chosenStyle : undefined;

@@ -39,13 +39,13 @@ Professional e-commerce photography, sharp and realistic, without haze, added te
 
 const DEFAULT_COMPOSITION = "Keep the original crop, camera angle, distance, body pose, head orientation, gaze, expression and hand position. Preserve body scale and product contact, visibility and occlusion, not the original facial anatomy or hairstyle. Lock the product position and projected dimensions in the original frame. Do not reveal hidden product or body parts.";
 
-const wearCommon = (slot: { colors: string; trueColors: string; composition: string; model: string }) => `Edit the input wear photograph while preserving the exact product.
+const wearCommon = (slot: { colors: string; trueColors: string; composition: string; model: string; posing?: boolean }) => `Edit the input wear photograph while preserving the exact product.
 
 PRODUCT FIDELITY — Highest priority:
-Preserve the product's exact shape, size, count, thickness, proportions, position, wearing angle, ${slot.colors}, materials, finish, patterns, hardware, engravings and physical logos. Preserve all original coverage and contact points. Never move, resize, redesign or redraw intact product areas. Keep the product itself in tack-sharp optical focus and preserve its crisp original edges, metal reflections and glints independently of soft model lighting. Keep the source item's exact metal hue, saturation and depth (for example rose gold stays rich rose gold, yellow gold stays yellow gold, silver stays neutral silver, black inlay remains deep black), unless the explicit product-color option says otherwise. Do not turn rich warm metal pale beige, muddy, silver, or dull because the skin is made fairer. Restore edge contrast, engraving legibility and fine polished highlights at the same small actual dimensions; the jewelry must stand out, not blend into the skin. Localized true-metal sparkle must remain visible at normal viewing size, without enlarging the item. Never apply skin smoothing, whitening, diffusion or portrait blur to jewelry.
+Preserve the product's exact shape, size, count, thickness, proportions, ${slot.posing ? "attachment to the body" : "position, wearing angle"}, ${slot.colors}, materials, finish, patterns, hardware, engravings and physical logos. Preserve all original coverage and contact points. ${slot.posing ? "The product may move and turn only together with the body part that wears it, at the same spot on that body part. Never resize, redesign or redraw it." : "Never move, resize, redesign or redraw intact product areas."} Keep the product itself in tack-sharp optical focus and preserve its crisp original edges, metal reflections and glints independently of soft model lighting. Keep the source item's exact metal hue, saturation and depth (for example rose gold stays rich rose gold, yellow gold stays yellow gold, silver stays neutral silver, black inlay remains deep black), unless the explicit product-color option says otherwise. Do not turn rich warm metal pale beige, muddy, silver, or dull because the skin is made fairer. Restore edge contrast, engraving legibility and fine polished highlights at the same small actual dimensions; the jewelry must stand out, not blend into the skin. Localized true-metal sparkle must remain visible at normal viewing size, without enlarging the item. Never apply skin smoothing, whitening, diffusion or portrait blur to jewelry.
 
 PRODUCT SCALE AND FIT LOCK:
-Preserve the product's exact apparent size, proportions and scale relative to the model's body and relevant body parts. Maintain the original fit, wearing position, contact points, coverage, chain thickness, component dimensions and body-to-product size ratio. Keep the original camera distance, zoom, angle and framing. Never enlarge, shrink, stretch, shorten or reposition the product for aesthetic improvement. In the default fixed-pose edit, lock the original product's exact absolute position AND width/height in the image frame, not just its relative body-to-product size: the product center, top, bottom, and left/right edge coordinates stay fixed. Never zoom the photo or move the product down, up or sideways. A larger ear with a proportionally larger earring is still incorrect. Changes to the model's appearance must not alter the product's scale or fit.
+Preserve the product's exact apparent size, proportions and scale relative to the model's body and relevant body parts. Maintain the original fit, wearing position, contact points, coverage, chain thickness, component dimensions and body-to-product size ratio. Keep the original camera distance, zoom and framing${slot.posing ? "" : " and angle"}. Never enlarge, shrink, stretch, shorten or reposition the product for aesthetic improvement. ${slot.posing ? "A new pose is requested: the product's frame coordinates may shift with the body, but its size relative to the body and the spot where it is worn must not change." : "In the default fixed-pose edit, lock the original product's exact absolute position AND width/height in the image frame, not just its relative body-to-product size: the product center, top, bottom, and left/right edge coordinates stay fixed. Never zoom the photo or move the product down, up or sideways."} A larger ear with a proportionally larger earring is still incorrect. Changes to the model's appearance must not alter the product's scale or fit.
 
 COMPOSITION:
 ${slot.composition}
@@ -53,7 +53,7 @@ VISIBLE ANATOMY LOCK — Never add any hand, finger, arm, shoulder, head, face, 
 
 MODEL REPLACEMENT — REQUIRED (not a beauty retouch):
 ${slot.model}
-The first photo is a reference for the product, pose, crop and wearing scale, not a template for the original model’s facial features or hair. Redesign the visible non-product face and freely editable hair; preserve the product and its contact area exactly. A face or hairstyle that is merely retouched or recolored is not acceptable.
+The first photo is a reference for the product, ${slot.posing ? "" : "pose, "}crop and wearing scale, not a template for the original model’s facial features or hair. Redesign the visible non-product face and freely editable hair; preserve the product and its contact area exactly. A face or hairstyle that is merely retouched or recolored is not acceptable.
 
 BACKGROUND:
 Replace all non-product surroundings and shooting props with a visibly new coordinated studio setting, not merely a recolored original background. Remove colored lettering, logos and patterns on unrelated props, or replace them with plain neutral white, ivory or gray objects. Keep genuine product details and all contact points. Maintain clear separation between clothing and the background through natural directional lighting and soft physically plausible shadows, creating them when absent. Keep the model and jewelry unobstructed.
@@ -186,7 +186,7 @@ function productPrompt({ body, recolorTarget }: EditPromptInput) {
   ]);
 }
 
-type Look = { clothing?: string; garment?: string; hair?: string; hairstyle?: string; background?: string; face?: string; skin?: string };
+type Look = { clothing?: string; garment?: string; hair?: string; hairstyle?: string; background?: string; face?: string; skin?: string; faceType?: string };
 
 function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromptInput) {
   const color = colorOption(body, recolorTarget, true);
@@ -203,12 +203,13 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   const poseOverride = Boolean(modelNote) && poseRequested;
   // 2026-12-28 '포즈 약간 바꾸기'를 켜면 기준(모델) 사진이 있거나 얼굴이 안 보여도 적용한다. 예전에는 두 경우 모두 조용히 무시돼 켜도 달라지지 않았다.
   const poseVary = body.poseVary === true && !poseOverride;
+  const poseIdea = noFace ? "bend and spread the fingers differently and rotate the hand and forearm" : String(((body.look || {}) as { pose?: string }).pose || "");
   const varyParts = noFace ? "the finger shapes, hand angle, arm angle and body posture" : "the finger shapes, arm angle, gaze, head tilt and body posture";
 
   const composition = poseOverride
     ? "Keep the original crop, camera angle, distance and body scale. Follow the head direction, gaze, expression or hand position asked in the model request; keep the product fully visible and unchanged, moving a hand away rather than the product. The product moves only as the body naturally carries it, at the same size relative to the body."
     : poseVary
-      ? `POSE VARIATION — REQUIRED: do not copy the original pose. Change ${varyParts} a little (about 10 to 20 degrees), so the difference is clearly noticeable side by side. Keep the same crop, camera distance and body scale, and do not move things far from where they were. The product keeps exactly the same shape, size and amount visible; it moves or turns only as the body naturally carries it. This overrides any other line that says to keep the original pose, gaze, hand position or exact product coordinates. Never add a body part that is not in the FIRST photo.`
+      ? `POSE VARIATION — REQUIRED: do not copy the original pose. Change ${varyParts} by about 15 to 25 degrees, so anyone comparing the two photos side by side sees a different pose at once. An unchanged pose is a failed result.${poseIdea ? ` New pose (use only the body parts already visible): ${poseIdea}.` : ""} Keep the same crop, camera distance and body scale, and do not move things far from where they were. The product keeps exactly the same shape, size and amount visible; it moves or turns only as the body naturally carries it. This overrides any other line that says to keep the original pose, gaze, hand position or exact product coordinates. Never add a body part that is not in the FIRST photo.`
       : DEFAULT_COMPOSITION;
 
   const face = noFace
@@ -219,7 +220,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
         ? "Give the model the face of the person in the SECOND input image, a new model for this set, wherever the face is visible. Use its new facial features, not the original model’s. Pose, gaze, face size and crop come from the FIRST image."
         : anchorText && look.face
           ? `Give the model this face, used for every photo of the set: ${look.face}.`
-          : `Replace the visible face with a distinctly different natural face of ${person}; redesign the visible eye and eyebrow shapes, nose profile, lips, cheek and jaw/chin contours. Do not trace the original facial features.`;
+          : `Replace the visible face with a distinctly different natural face of ${person}; redesign the visible eye and eyebrow shapes, nose profile, lips, cheek and jaw/chin contours. Do not trace the original facial features.${look.faceType && !isMan && !modelNote ? ` The new face: ${look.faceType}.` : ""} If it could be mistaken for the same person as in the first photo, the result is wrong.`;
 
   const originalHair = String(body.originalHair || "");
   const shape = String(body.originalHairShape || "");
@@ -236,7 +237,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
     ? "match the reference model’s hair color and distinctive hairstyle in the SECOND input image instead of the original first image"
     : anchorText && (look.hair || look.hairstyle)
       ? `match the set model’s hair color and hairstyle: ${[look.hair, look.hairstyle].filter(Boolean).join("; ")}`
-      : `change the hair color to ${hairColor} and restyle the hair to ${freeHairStyle}`;
+      : `change the hair color to ${hairColor} (only natural black or natural brown) and restyle the hair to ${look.hairstyle && !isMan && shape !== "short" && shape !== "pinned" && !modelNote ? look.hairstyle : freeHairStyle}; the new hairstyle outline, parting and fringe must differ at a glance, not only the color`;
   const hair = protectedHair
     ? `Where hair is visible and freely editable, ${hairStyle}. Keep only the hair shape and strands necessary to hold the product and preserve its exact contact points, coverage and fit; never move, uncover or obscure the product. Do not add unseen hair outside the original frame.`
     : `Where hair is visible, ${hairStyle}. Make a visible styling change, not just a color adjustment. Preserve the original product visibility, contact points and coverage, and do not add unseen hair outside the original frame.`;
@@ -251,7 +252,8 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
       ? `${look.clothing} ${look.garment || "clothing"} matching the set reference`
       : outfitNote
         ? `clothing exactly as requested: "${outfitNote}"${season ? `, fitting ${season}` : ""}`
-        : season ? `elegant plain white ${men}${season}` : `elegant plain white ${men}clothing`;
+        // 2026-12-28 '자동'이 늘 '흰 옷'이라 흰 니트 원본은 옷이 그대로였다. 연하고 차분한 다른 색·다른 디자인으로 바꾼다.
+        : `${look.clothing || "soft warm beige"} matte ${isMan ? `men's ${season || "shirt"}` : season ? season : look.garment || "cotton button-up shirt with a collar"}, a DIFFERENT TYPE of garment from the original with a different neckline, fabric texture and color (never the same pale knit again; soft and calm so the jewelry stands out; sleeves never cover the product). Even if only a sleeve or cuff is visible, that sleeve and cuff must visibly be this new garment. An unchanged garment is a failed result`;
 
   const faceText = poseVary ? face.replace("Pose, gaze, crop and product come from the FIRST image.", "Crop and product come from the FIRST image.").replace("Pose, gaze, face size and crop come from the FIRST image.", "Face size and crop come from the FIRST image.") : face;
 
@@ -286,7 +288,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
     : "";
 
   return join([
-    wearCommon({ colors: color ? "original colors (except the color option below)" : "original colors", trueColors: color ? "original colors (apart from the color option below)" : "original colors", composition, model }),
+    wearCommon({ colors: color ? "original colors (except the color option below)" : "original colors", trueColors: color ? "original colors (apart from the color option below)" : "original colors", composition, model, posing: poseVary || poseOverride }),
     categoryLine(body.category, true),
     background,
     backgroundLine(String(body.style || "clean")),
