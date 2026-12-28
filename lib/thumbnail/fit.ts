@@ -171,14 +171,93 @@ export function maxZoomForQuality(sourceWidth: number, sourceHeight: number, siz
   return Math.max(1, maxScale / base);
 }
 
+type EdgeColors = { plain: boolean; top: number[][]; bottom: number[][]; left: number[][]; right: number[][] };
+const edgeCache = new WeakMap<DrawableImage, EdgeColors>();
+
+function medianColor(list: number[][]) {
+  return [0, 1, 2].map(c => { const v = list.map(p => p[c]).sort((a, b) => a - b); return v[v.length >> 1]; });
+}
+
+function colorDiff(a: number[], b: number[]) {
+  return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
+}
+
+function smoothLine(line: number[][], radius: number) {
+  return line.map((_, i) => {
+    const sum = [0, 0, 0];
+    for (let k = -radius; k <= radius; k += 1) {
+      const p = line[Math.max(0, Math.min(line.length - 1, i + k))];
+      sum[0] += p[0]; sum[1] += p[1]; sum[2] += p[2];
+    }
+    return sum.map(v => v / (radius * 2 + 1));
+  });
+}
+
+/** 단색 바탕 사진의 한쪽 가장자리에서 제품이 걸친 자리를 빼고, 양옆 배경색으로 잇는다. */
+function backgroundOnly(line: number[][], fallback: number[]) {
+  const median = medianColor(line);
+  const base = colorDiff(median, fallback) > 40 ? fallback : median;
+  const spread = Math.max(2, Math.round(line.length * 0.02));
+  const bad = line.map(p => colorDiff(p, base) > 12);
+  const skip = bad.map((_, i) => bad.slice(Math.max(0, i - spread), i + spread + 1).some(Boolean));
+  const good = line.map((_, i) => i).filter(i => !skip[i]);
+  if (good.length < line.length * 0.15) return line.map(() => base);
+  let next = 0;
+  return line.map((p, i) => {
+    if (!skip[i]) return p;
+    while (next < good.length && good[next] < i) next += 1;
+    const lo = good[next - 1] ?? good[next];
+    const hi = good[next] ?? lo;
+    const t = hi === lo ? 0 : (i - lo) / (hi - lo);
+    return [0, 1, 2].map(c => line[lo][c] + (line[hi][c] - line[lo][c]) * t);
+  });
+}
+
+/** 원본 사진 네 가장자리의 색 줄. 바탕이 단색에 가까운지도 함께 판단한다. */
+function edgeColors(img: DrawableImage): EdgeColors | null {
+  const cached = edgeCache.get(img);
+  if (cached) return cached;
+  const { w, h } = dims(img);
+  const ratio = Math.min(1, 400 / Math.max(w, h));
+  const sw = Math.max(4, Math.round(w * ratio));
+  const sh = Math.max(4, Math.round(h * ratio));
+  const canvas = document.createElement("canvas");
+  canvas.width = sw;
+  canvas.height = sh;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(0, 0, sw, sh);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(halveToward(img, sw), 0, 0, sw, sh);
+  const data = ctx.getImageData(0, 0, sw, sh).data;
+  const at = (x: number, y: number) => { const i = (y * sw + x) * 4; return [data[i], data[i + 1], data[i + 2]]; };
+  const mix = (a: number[], b: number[]) => [0, 1, 2].map(c => (a[c] + b[c]) / 2);
+  const sides = {
+    top: Array.from({ length: sw }, (_, x) => mix(at(x, 0), at(x, 1))),
+    bottom: Array.from({ length: sw }, (_, x) => mix(at(x, sh - 1), at(x, sh - 2))),
+    left: Array.from({ length: sh }, (_, y) => mix(at(0, y), at(1, y))),
+    right: Array.from({ length: sh }, (_, y) => mix(at(sw - 1, y), at(sw - 2, y))),
+  };
+  const all = [...sides.top, ...sides.bottom, ...sides.left, ...sides.right];
+  const median = medianColor(all);
+  // 가장자리의 70% 이상이 비슷한 색이면 단색 바탕(제품컷), 아니면 착용컷·무늬 배경.
+  const plain = all.filter(p => colorDiff(p, median) <= 32).length >= all.length * 0.7;
+  const clean = (line: number[][]) => smoothLine(plain ? backgroundOnly(line, median) : line, Math.max(1, Math.round(line.length * (plain ? 0.07 : 0.015))));
+  const result = { plain, top: clean(sides.top), bottom: clean(sides.bottom), left: clean(sides.left), right: clean(sides.right) };
+  edgeCache.set(img, result);
+  return result;
+}
+
 /**
- * 사진을 (dx,dy,dw,dh) 위치에 그리고, 캔버스에 남는 빈 곳은 사진 가장자리 색을
- * 그대로 이어 붙인 뒤 살짝 흐려 자연스럽게 채운다. 사진 자체는 그대로 둔다.
+ * 사진을 (dx,dy,dw,dh) 위치에 그리고, 캔버스에 남는 빈 곳은 원본 가장자리의 배경색으로 채운다.
+ * 2026-12-28 예전에는 사진을 통째로 조금 키워 흐리게 깐 바탕이라 가장자리 근처의 제품이 뿌옇게 비쳤다.
+ * 지금은 가장자리 색 줄만 쓰고, 단색 바탕이면 그 줄에서 제품 색도 뺀다. 사진 자체는 그대로 둔다.
  */
 function drawWithEdgeFill(ctx: CanvasRenderingContext2D, img: DrawableImage, dx: number, dy: number, dw: number, dh: number, size: number) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-  const strip = 4;
   const xl = Math.max(0, Math.round(dx));
   const xr = Math.min(size, Math.round(dx + dw));
   const yt = Math.max(0, Math.round(dy));
@@ -187,37 +266,41 @@ function drawWithEdgeFill(ctx: CanvasRenderingContext2D, img: DrawableImage, dx:
   if (!covers) {
     ctx.fillStyle = "#FFFFFF";
     ctx.fillRect(0, 0, size, size);
-    if (xr - xl > strip * 2 && yb - yt > strip * 2) {
-      const layer = document.createElement("canvas");
-      layer.width = size;
-      layer.height = size;
-      const lc = layer.getContext("2d");
-      if (lc) {
-        lc.imageSmoothingEnabled = true;
-        lc.imageSmoothingQuality = "high";
-        lc.drawImage(img, dx, dy, dw, dh);
-        const snapshot = () => {
-          const copy = document.createElement("canvas");
-          copy.width = size;
-          copy.height = size;
-          copy.getContext("2d")?.drawImage(layer, 0, 0);
-          return copy;
-        };
-        let copy = snapshot();
-        if (xl > 0) lc.drawImage(copy, xl, yt, strip, yb - yt, 0, yt, xl, yb - yt);
-        if (xr < size) lc.drawImage(copy, xr - strip, yt, strip, yb - yt, xr, yt, size - xr, yb - yt);
-        copy = snapshot();
-        if (yt > 0) lc.drawImage(copy, 0, yt, size, strip, 0, 0, size, yt);
-        if (yb < size) lc.drawImage(copy, 0, yb - strip, size, strip, 0, yb, size, size - yb);
-        const pad = Math.round(size * 0.04);
-        ctx.save();
-        ctx.filter = `blur(${Math.max(1, Math.round(size * 0.015))}px)`;
-        ctx.drawImage(layer, -pad, -pad, size + pad * 2, size + pad * 2);
-        ctx.restore();
+    const colors = xr - xl > 8 && yb - yt > 8 ? edgeColors(img) : null;
+    if (colors) {
+      // 바탕은 매끈해서 1/4 크기로 만들어 늘린다.
+      const small = Math.max(2, Math.round(size / 4));
+      const fill = document.createElement("canvas");
+      fill.width = small;
+      fill.height = small;
+      const fc = fill.getContext("2d");
+      if (fc) {
+        const image = fc.createImageData(small, small);
+        const pick = (line: number[][], t: number) => line[Math.max(0, Math.min(line.length - 1, Math.floor(t * line.length)))];
+        for (let j = 0; j < small; j += 1) {
+          const y = ((j + 0.5) * size) / small;
+          const ty = (y - dy) / dh;
+          for (let i = 0; i < small; i += 1) {
+            const x = ((i + 0.5) * size) / small;
+            const tx = (x - dx) / dw;
+            // 사진 밖이면 벗어난 쪽, 안이면 가장 가까운 쪽 가장자리 색. 모서리는 두 쪽의 평균.
+            const overX = Math.max(dx - x, x - (dx + dw));
+            const overY = Math.max(dy - y, y - (dy + dh));
+            const sideX = pick(x < dx + dw / 2 ? colors.left : colors.right, ty);
+            const sideY = pick(y < dy + dh / 2 ? colors.top : colors.bottom, tx);
+            const weight = overX > 0 && overY > 0 ? 0.5 : overX > overY ? 1 : 0;
+            const o = (j * small + i) * 4;
+            for (let c = 0; c < 3; c += 1) image.data[o + c] = sideX[c] * weight + sideY[c] * (1 - weight);
+            image.data[o + 3] = 255;
+          }
+        }
+        fc.putImageData(image, 0, 0);
+        ctx.drawImage(fill, 0, 0, size, size);
       }
     }
     // 축소했을 때 사진 가장자리와 채운 배경 사이에 선이 보이지 않게, 사진 테두리를 배경 쪽으로 부드럽게 녹여 그린다.
-    const feather = Math.max(2, Math.round(size * 0.035));
+    // 단색 바탕은 색이 이미 같아서 아주 좁게만 녹인다(가장자리 가까운 제품이 흐려지지 않게).
+    const feather = Math.max(2, Math.round(size * (colors?.plain ? 0.008 : 0.035)));
     if (xr - xl > feather * 3 && yb - yt > feather * 3) {
       const photo = document.createElement("canvas");
       photo.width = size;
