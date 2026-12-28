@@ -322,13 +322,13 @@ function promptFor(body: Record<string, unknown>) {
     const style = String(body.style || "clean");
     const sectionKind = String(body.sectionKind || "product");
     const mood = style === "ivory"
-      ? "warm ivory luxury jewelry editorial, soft daylight and refined neutral styling"
+      ? "very light off-white ivory jewelry studio, almost white, soft daylight and refined neutral styling; never beige, tan or cream-colored"
       : style === "modern"
         ? "modern pale-gray luxury studio, crisp restrained lighting and contemporary styling"
         : "bright clean white luxury jewelry studio, natural soft lighting";
     // 2026-12-16 제품컷도 분위기(ivory/modern)를 배경·소품 톤에 반영한다. 흰색·은색 상품이 묻히지 않게 아주 연하게. 'clean'은 예전 그대로.
     const studioSetting = style === "ivory"
-      ? "with a very pale cream-ivory studio setting (a soft warm ivory #F6F0E4 tone, only slightly off-white so white and silver products still stand out). Select at most two simple, subtle new props in the same pale cream-ivory tone: softly folded cream fabric, a plain ivory ceramic plate, a closed ivory book with absolutely no visible text, or an ivory pedestal. Props must stay behind or beside the product, never overlap it, and never introduce strong colors."
+      ? "with a barely-there ivory studio setting that is almost white (#FBF9F4, only a very faint warmth compared with pure white). It must NEVER look beige, tan, peach, yellow or cream-colored, including in shaded areas. Select at most two simple, subtle new props in the same almost-white ivory: softly folded off-white fabric, a plain off-white ceramic plate, a closed off-white book with absolutely no visible text, or an off-white pedestal. Props must stay behind or beside the product, never overlap it, and never introduce strong colors."
       : style === "modern"
         ? "with a very pale light-gray studio setting (a soft cool light gray #ECEEF0 tone, only slightly off-white so white and silver products still stand out). Select at most two simple, subtle new props in the same pale light-gray tone: softly folded light gray fabric, a plain light gray ceramic plate, a closed light gray book with absolutely no visible text, or a pale gray pedestal. Props must stay behind or beside the product, never overlap it, and never introduce strong colors."
         : "with a bright white-on-white studio setting (this replaces any gray, brown, colored or non-white background). Select at most two simple, subtle new props: sheer white curtain folds, a plain white ceramic plate, a closed white book with absolutely no visible text, a white pedestal, or softly folded white fabric. Props must stay behind or beside the product, never overlap it, and never introduce strong colors.";
