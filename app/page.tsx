@@ -222,6 +222,7 @@ function readPhotoSelectReturn(): string {
   } catch { return ""; }
 }
 const PRODUCT_DB_PATH_KEY = "noidb-product-db-path";
+const NO_EXTENSION_MESSAGE = "이 컴퓨터 크롬에서는 자동 입력 확장이 응답하지 않아 쿠팡에 아무것도 올리지 않았습니다. 확장이 있는 회사 PC에서 '대기목록 불러오기' → '쿠팡에 자동 입력'을 눌러 주세요(집에서는 크롬 원격 데스크톱으로 접속).";
 // 2026-12-17 연결한 폴더 이름이 '상품등록자동저장'이면 경로를 직접 입력하지 않아도 이 기본 경로를 쓴다(틀리면 확장이 알려 주고 그때만 입력).
 const DEFAULT_PRODUCT_DB_PATH = "G:\\내 드라이브\\전체제품사진\\상품등록자동저장";
 // 2026-12-17 자동 임시저장: 마지막으로 작업하던 모델명(새로고침하면 이어서 연다. '전체 초기화'를 누르면 지움).
@@ -981,6 +982,8 @@ export default function Home() {
   const [autoRegisterMessage, setAutoRegisterMessage] = useState("");
   /** 2026-12-17 묶음 자동 입력이 확장의 마지막 상태(done/error)를 기다리는 중이면 그 요청 번호와 결과 전달 함수 */
   const bundleWaitRef = useRef<{ requestId: string; resolve: (r: { status: string; message: string }) => void } | null>(null);
+  /** 확장이 10초 안에 첫 응답을 안 주면 이 컴퓨터에는 확장이 없는 것으로 보고 알려 준다. */
+  const registerAckTimerRef = useRef(0);
   const [dbStatus, setDbStatus] = useState("");
   const [dbSavedFiles, setDbSavedFiles] = useState<string[]>([]);
   const [registrationUploadReady, setRegistrationUploadReadyState] = useState<{ model: string; files: string[] } | null>(null);
@@ -996,6 +999,7 @@ export default function Home() {
   useEffect(() => {
     const onRegisterStatus = (event: MessageEvent) => {
       if (event.source !== window || event.origin !== window.location.origin || event.data?.type !== "NOIDB_REGISTER_STATUS") return;
+      window.clearTimeout(registerAckTimerRef.current);
       const lines = Array.isArray(event.data.lines) ? ` · ${event.data.lines.join(" / ")}` : "";
       const waiter = bundleWaitRef.current;
       if (waiter && event.data.requestId === waiter.requestId) {
@@ -2059,6 +2063,8 @@ export default function Home() {
     const requestId = `reg_${Date.now()}`;
     const names = registrationUploadReady.files.filter(path => !path.includes("/")).map(path => path.split("/").pop() || path);
     setAutoRegisterMessage("확장에 요청을 보냈습니다. 쿠팡 화면이 새 창으로 열립니다. 견적서를 자동으로 못 넣으면 쿠팡 화면 위 안내대로 직접 놓아 주세요...");
+    window.clearTimeout(registerAckTimerRef.current);
+    registerAckTimerRef.current = window.setTimeout(() => setAutoRegisterMessage(`오류: ${NO_EXTENSION_MESSAGE}`), 10000);
     window.postMessage({ type: "NOIDB_REGISTER_REQUEST", requestId, folder: `${base.replace(/[\\/]+$/, "")}\\${product.category}\\${model}`, model, files: names }, window.location.origin);
   };
 
@@ -2415,6 +2421,13 @@ export default function Home() {
           const requestId = `reg_${Date.now()}`;
           const timer = window.setTimeout(() => { if (bundleWaitRef.current?.requestId === requestId) { bundleWaitRef.current = null; resolve({ status: "error", message: "40분 안에 끝나지 않아 기다리기를 멈췄습니다. 쿠팡 창 상태를 확인해 주세요." }); } }, 40 * 60 * 1000);
           bundleWaitRef.current = { requestId, resolve: r => { window.clearTimeout(timer); resolve(r); } };
+          window.clearTimeout(registerAckTimerRef.current);
+          registerAckTimerRef.current = window.setTimeout(() => {
+            if (bundleWaitRef.current?.requestId !== requestId) return;
+            window.clearTimeout(timer);
+            bundleWaitRef.current = null;
+            resolve({ status: "error", message: NO_EXTENSION_MESSAGE });
+          }, 10000);
           window.postMessage({ type: "NOIDB_REGISTER_REQUEST", requestId, ...request }, window.location.origin);
         }),
       });
