@@ -250,7 +250,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   const bareWanted = outfit === "summer" || /나시|민소매|슬리브리스|캐미솔|오프\s?숄더|탑|sleeveless|camisole|tank|off.?shoulder/i.test(outfitNote);
   if (!bareWanted && /sleeveless|camisole|tank|strap|tube|off.?shoulder/i.test(look.garment || "")) look.garment = "";
   if (/gather|ruffle|frill|puff|chunky|blouse/i.test(look.garment || "")) look.garment = "";
-  const neat = outfitNote ? "" : "CLOTHING STYLE: a neat, modern, minimal outfit as in a Korean jewelry shop photo: smooth, well-fitted, clean lines. No gathers, pleats, ruffles, puffed or balloon sleeves, baggy, pajama-like or peasant styles. Exactly one clean neckline: no leftover edge of the original clothing and no odd second layer.";
+  const neat = outfitNote ? "" : "CLOTHING STYLE: elegant quiet-luxury clothing as in a high-end jewelry brand lookbook: refined premium fabric, precise tailoring, smooth, well-fitted, clean lines, minimal or hidden buttons. Never dull muddy greige or khaki, washed-out linen, henley plackets or homewear looks. No gathers, pleats, ruffles, puffed or balloon sleeves, baggy, pajama-like or peasant styles. Exactly one clean neckline: no leftover edge of the original clothing and no odd second layer.";
   const sleeves = bareWanted || isMan ? "" : "SLEEVES REQUIRED (not a summer set): the top has sleeves and covers both shoulders. Never a tank top, camisole, sleeveless, strappy, tube or off-shoulder top, even if the original or a reference photo shows one; in that case use a sleeved top in the same color. Sleeves never cover the product.";
   // 2026-12-29 사용자: '자동'은 원본 옷 종류·소매 길이를 그대로 두고 디자인·색·소재만 바꾼다.
   const auto = !season && !outfitNote;

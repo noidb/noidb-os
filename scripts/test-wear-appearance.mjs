@@ -240,7 +240,7 @@ try {
   assert.match(auto, /Even if only a sleeve or cuff is visible/);
   assert.doesNotMatch(auto, /elegant plain white/);
   assert.match(prompt({ outfitNote: "검정 코트" }), /exactly as requested: "검정 코트"/);
-  assert.match(prompt(), /CLOTHING STYLE: a neat, modern, minimal outfit/);
+  assert.match(prompt(), /CLOTHING STYLE: elegant quiet-luxury/);
   assert.doesNotMatch(prompt({ look: { garment: "blouse with loose gathered cuffs" } }), /gathered cuffs/);
   // 나시·탑은 '여름'(또는 직접 요청)일 때만.
   for (const extra of [{}, { outfit: "auto" }, { outfit: "winter" }, { hasLookReference: true }]) assert.match(prompt(extra), /SLEEVES REQUIRED/);
