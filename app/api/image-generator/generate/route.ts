@@ -440,7 +440,6 @@ export async function POST(request: NextRequest) {
     let mainInputs = 0;
     let productOnlyInWearSlot = false;
     let protection: ProtectedPhoto | null = null;
-    let locatedProduct: ProductBox | undefined;
     delete body.detailCropIndex;
     if (kind === "model-template") {
       response = await fetch("https://api.openai.com/v1/images/generations", {
@@ -487,7 +486,6 @@ export async function POST(request: NextRequest) {
           else sendRefs = [references[0], faceRef];
         }
         body.faceVisibleRead = read.faceVisible;
-        locatedProduct = read.productBox;
         body.headPose = read.pose;
         body.originalHair = read.hair || "";
         body.originalHairShape = read.hairShape || "";
@@ -512,15 +510,15 @@ export async function POST(request: NextRequest) {
         }
         }
       }
-      // Preserve actual input pixels when original color and fixed composition are requested.
+      // Product protection is opt-in per photo: no saved mask means the normal AI edit flow.
       // Explicit product recolor / pose change uses the existing workflow, not the fixed-position composite.
       const poseChange = body.sectionKind === "wear" && (wantsPoseChange(body) || (body.poseVary === true && body.faceVisibleRead !== false && body.anchorUsed !== true));
       const protectEligible = kind === "quick-detail" && (!body.color || body.color === "original") && body.matchProductColor !== true && !poseChange;
       const manualMask = typeof body.productProtectionMask === "string" && body.productProtectionMask ? body.productProtectionMask : undefined;
       if (kind === "quick-detail" && manualMask && !protectEligible) return NextResponse.json({ error: "상품 보호 영역을 적용하려면 제품 컬러를 원본 유지로 선택하고 포즈 변경·같은 상품 색 맞춤을 꺼 주세요." }, { status: 422 });
-      if (protectEligible) {
-        try { protection = await makeProductProtection(references[0].dataUrl!, manualMask, recolorTargetNoun(body.category), apiKey, locatedProduct); } catch { protection = null; }
-        if (!protection) return NextResponse.json({ error: "상품 윤곽을 안전하게 찾지 못했습니다. '상품 보호'에서 원본 상품을 대략 칠하고 자동 윤곽을 확인한 다음 다시 편집해 주세요. 이 사진의 유료 이미지 편집은 시작하지 않았습니다.", needsProtectionMask: true }, { status: 422 });
+      if (protectEligible && manualMask) {
+        try { protection = await makeProductProtection(references[0].dataUrl!, manualMask, recolorTargetNoun(body.category), apiKey); } catch { protection = null; }
+        if (!protection) return NextResponse.json({ error: "저장한 상품 보호 영역을 적용하지 못했습니다. '상품 보호'에서 영역을 다시 저장하거나 보호 해제 후 편집해 주세요. 이 사진의 유료 이미지 편집은 시작하지 않았습니다.", needsProtectionMask: true }, { status: 422 });
         // Extra crop reference is no longer needed when the true product is supplied by a mask.
         sendRefs = sendRefs.filter(item => item.role !== "original-detail-crop");
         delete body.detailCropIndex;
