@@ -1,7 +1,6 @@
 "use client";
 
 import { copyImageToClipboard, isCopyKey } from "@/lib/copy-image";
-import { enhanceClarity } from "@/lib/enhance-clarity";
 import DomeggookBulkPanel from "./DomeggookBulkPanel";
 import { createPortal } from "react-dom";
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -6392,26 +6391,20 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost, patch }: 
     commit(clamped);
   };
 
-  // 2026-12-24 대비·선명도 자동 보정 켜기/끄기(브라우저에서만 계산, AI 비용 0원). 켜면 보정 전 사진을 preEnhance에 보관해 되돌릴 수 있다.
-  const [enhanceBusy, setEnhanceBusy] = useState(false);
-  const toggleEnhance = async () => {
-    if (enhanceBusy) return;
-    setEnhanceBusy(true);
-    try {
+  // 2026-12-28 ✦ 자동 선명 보정은 없앰(배경이 모자이크처럼 깨짐). 이미 보정된 칸은 보정 전 사진으로 자동으로 되돌린다.
+  // 보정 뒤에 잡티를 지운 칸(preEraseSource)은 지운 작업이 사라지지 않게 그대로 둔다.
+  useEffect(() => {
+    if (!value.preEnhance || value.preEraseSource || value.locked) return;
+    let alive = true;
+    void renderSquareCrop(value.preEnhance, viewRef.current).then(dataUrl => {
       const current = valueRef.current;
-      if (current.preEnhance) {
-        const dataUrl = await renderSquareCrop(current.preEnhance, viewRef.current);
-        const { preEnhance: _drop, ...rest } = current;
-        onChange({ ...rest, dataUrl, source: current.preEnhance, crop: viewRef.current });
-      } else {
-        const before = sourceRef.current;
-        let sparkleOn = true; try { sparkleOn = localStorage.getItem("noidb-ai-sparkle") !== "0"; } catch { /* 저장소 사용 불가 */ }
-        const after = await enhanceClarity(before, { sparkle: sparkleOn });
-        const dataUrl = await renderSquareCrop(after, viewRef.current);
-        onChange({ ...current, dataUrl, source: after, crop: viewRef.current, preEnhance: before });
-      }
-    } finally { setEnhanceBusy(false); }
-  };
+      if (!alive || !current.preEnhance) return;
+      const { preEnhance, ...rest } = current;
+      onChange({ ...rest, dataUrl, source: preEnhance, crop: viewRef.current });
+    }).catch(() => { /* 되돌리지 못하면 지금 사진을 둔다 */ });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value.preEnhance]);
 
   // 2026-12-24 AI 편집 결과가 별로면 ↻ 자리의 ↩ 버튼으로 AI 편집 전 원본으로 되돌리고(보정·확대도 초기화), 다시 누르면(↪) AI 결과(돈 낸 것)를 되살린다.
   const toggleAiOriginal = async () => {
@@ -6589,7 +6582,6 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost, patch }: 
               {value?.beforeAi || value?.aiResult
                 ? <button type="button" className={value?.aiResult ? "slotEnhanceOn" : ""} onClick={() => void toggleAiOriginal()} title={value?.aiResult ? "지금은 AI 편집 전 원본입니다. 누르면 AI 편집 결과를 다시 살립니다." : "AI 편집 결과가 별로면 눌러서 AI 편집 전 원본으로 되돌립니다(보정·확대도 초기화). 다시 누르면 AI 결과가 돌아옵니다."}>{value?.aiResult ? "↪" : "↩"}</button>
                 : <button type="button" onClick={() => update({ zoom: 1, x: 0, y: 0, brightness: 0, sharpness: 0, angle: 0 })} title="처음 상태로 되돌리기(확대·위치·밝기·선명도·각도)">↻</button>}
-              <button type="button" disabled={enhanceBusy} onClick={() => void toggleEnhance()} className={valueRef.current.preEnhance ? "slotEnhanceOn" : ""} title={valueRef.current.preEnhance ? "대비·선명도 보정을 되돌립니다(보정 전 사진으로)." : "대비·선명도를 자동으로 올립니다(검정은 깊게, 흰 배경·밝은 하이라이트는 보호, AI 비용 없음). 다시 누르면 되돌립니다."}>✦</button>
               <button type="button" onClick={() => setTuneOpen(open => !open)} title="밝기·선명도·각도·잡티 지우기">☀</button>
             </>}
           </div>
