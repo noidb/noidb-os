@@ -99,7 +99,7 @@ try {
     let maskCalls = 0, compositeCalls = 0;
     globalThis.__mockProtection = async (_source, mask) => { maskCalls++; assert.equal(Boolean(mask), manual); return maskFailure ? null : { source: Buffer.from([1,2,3]), apiMask: Buffer.from([4,5,6]), alpha: Buffer.from([255]), side: 1, method: manual ? "manual" : "automatic" }; };
     globalThis.__mockComposite = async (_photo,_generated,_side,tone) => { assert.equal(tone, sectionKind === "wear" && human !== "no" ? undefined : slotRole === "thumbnail" ? "clean" : style); compositeCalls++; if (compositeFailure) throw new Error("mock composite failure"); return Buffer.from([9,8,7]); };
-    const shouldProtect = color === "original" && !(sectionKind === "wear" && human !== "no" && poseVary && !anchor && !noFace);
+    const shouldProtect = manual && color === "original" && !(sectionKind === "wear" && human !== "no" && poseVary && !anchor && !noFace);
     globalThis.fetch = async (url, options) => {
       calls.push(url);
       if (url.endsWith("/images/edits")) {
@@ -227,10 +227,8 @@ try {
   assert.equal((await simulate({ appearance: matcher, productBox: "600,400,650,470" })).approved, true);
   assert.equal((await simulate({ appearance: matcher, productBox: "600,400,650,470", saveMode: true })).approved, true);
   assert.equal((await simulate({ appearance: matcher, productBox: "0,0,900,900" })).approved, true);
-  assert.equal((await simulate({ sectionKind: "product", maskFailure: true })).needsProtectionMask,true, "uncertain automatic product mask stops before paid generation");
-  assert.equal((await simulate({ appearance: matcher, maskFailure: true })).needsProtectionMask,true, "uncertain wearing mask stops before paid generation");
-  assert.equal((await simulate({sectionKind:"product"})).protectionMethod,"automatic");
-  assert.equal((await simulate({appearance:matcher})).protectionMethod,"automatic");
+  assert.equal((await simulate({ sectionKind: "product", maskFailure: true })).productProtected,false, "no saved mask: edit proceeds without automatic protection");
+  assert.equal((await simulate({ appearance: matcher, maskFailure: true })).productProtected,false, "no saved mask: wearing edit proceeds");
   assert.equal((await simulate({appearance:matcher,anatomy:"added",poseVary:true})).approved,false);
   assert.equal((await simulate({appearance:matcher,anatomy:"unknown"})).approved,false);
   assert.ok((await simulate({appearance:matcher,anatomy:"added"})).warnings.some(w=>w.includes("손·신체 부위")));

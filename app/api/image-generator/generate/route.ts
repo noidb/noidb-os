@@ -544,15 +544,15 @@ export async function POST(request: NextRequest) {
         }
         }
       }
-      // Original-color fixed-position edits use the verified automatic mask unless a saved manual mask overrides it.
+      // 2026-12-28 상품 보호는 선택 기능: 사용자가 '상품 보호'에서 저장한 영역이 있는 사진만 고정한다. 저장하지 않으면 바로 편집한다(자동 윤곽 확인 실패로 멈추지 않는다).
       // Explicit product recolor / pose change uses the existing workflow, not the fixed-position composite.
       const poseChange = body.sectionKind === "wear" && (wantsPoseChange(body) || (body.poseVary === true && body.faceVisibleRead !== false && body.anchorUsed !== true));
       const protectEligible = kind === "quick-detail" && (!body.color || body.color === "original") && body.matchProductColor !== true && !poseChange;
       const manualMask = typeof body.productProtectionMask === "string" && body.productProtectionMask ? body.productProtectionMask : undefined;
       if (kind === "quick-detail" && manualMask && !protectEligible) return NextResponse.json({ error: "상품 보호 영역을 적용하려면 제품 컬러를 원본 유지로 선택하고 포즈 변경·같은 상품 색 맞춤을 꺼 주세요." }, { status: 422 });
-      if (protectEligible) {
+      if (protectEligible && manualMask) {
         try { protection = await makeProductProtection(references[0].dataUrl!, manualMask, recolorTargetNoun(body.category), apiKey, locatedProduct); } catch { protection = null; }
-        if (!protection) return NextResponse.json({ error: manualMask ? "저장한 상품 보호 영역을 적용하지 못했습니다. '상품 보호'에서 다시 지정해 주세요. 유료 이미지 편집은 시작하지 않았습니다." : "자동으로 상품 영역을 정확히 확인하지 못했습니다. 이 사진만 '상품 보호'에서 대략 칠한 뒤 윤곽을 확인하고 다시 편집해 주세요. 유료 이미지 편집은 시작하지 않았습니다.", needsProtectionMask: true }, { status: 422 });
+        if (!protection) return NextResponse.json({ error: "저장한 상품 보호 영역을 적용하지 못했습니다. '상품 보호'에서 다시 저장하거나 보호를 해제한 뒤 편집해 주세요. 유료 이미지 편집은 시작하지 않았습니다.", needsProtectionMask: true }, { status: 422 });
         // Extra crop reference is no longer needed when the true product is supplied by a mask.
         sendRefs = sendRefs.filter(item => item.role !== "original-detail-crop");
         delete body.detailCropIndex;
