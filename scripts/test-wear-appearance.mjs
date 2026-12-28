@@ -95,7 +95,7 @@ try {
     let maskCalls = 0, compositeCalls = 0;
     globalThis.__mockProtection = async (_source, mask) => { maskCalls++; assert.equal(Boolean(mask), manual); return maskFailure ? null : { source: Buffer.from([1,2,3]), apiMask: Buffer.from([4,5,6]), alpha: Buffer.from([255]), side: 1, method: manual ? "manual" : "automatic" }; };
     globalThis.__mockComposite = async () => { compositeCalls++; if (compositeFailure) throw new Error("mock composite failure"); return Buffer.from([9,8,7]); };
-    const shouldProtect = color === "original" && !(sectionKind === "wear" && human !== "no" && poseVary && !anchor && !noFace);
+    const shouldProtect = manual && color === "original" && !(sectionKind === "wear" && human !== "no" && poseVary && !anchor && !noFace);
     globalThis.fetch = async (url, options) => {
       calls.push(url);
       if (url.endsWith("/images/edits")) {
@@ -107,7 +107,8 @@ try {
           if (!anchorFace && !noFace) assert.match(options.body.get("prompt"), /Replace the visible face/);
         }
         if (shouldProtect) { assert.ok(options.body.get("mask")); assert.match(options.body.get("prompt"), /PRODUCT PROTECTION MASK/); assert.doesNotMatch(options.body.get("prompt"), /is an enlarged crop/); assert.equal(options.body.getAll("image[]")[0].type,"image/png"); }
-        else if (productBox !== "none" && human !== "no") {
+        else { assert.equal(options.body.get("mask"), null); assert.doesNotMatch(options.body.get("prompt"), /PRODUCT PROTECTION MASK/); }
+        if (!shouldProtect && productBox !== "none" && human !== "no") {
           if (saveMode || productBox === "0,0,900,900") assert.doesNotMatch(options.body.get("prompt"), /is an enlarged crop/);
           else { assert.match(options.body.get("prompt"), /INPUT IMAGE 2 is an enlarged crop/); assert.equal(options.body.getAll("image[]").length, 2); }
         }
@@ -212,9 +213,13 @@ try {
   assert.equal((await simulate({ appearance: matcher, productBox: "600,400,650,470" })).approved, true);
   assert.equal((await simulate({ appearance: matcher, productBox: "600,400,650,470", saveMode: true })).approved, true);
   assert.equal((await simulate({ appearance: matcher, productBox: "0,0,900,900" })).approved, true);
-  assert.equal((await simulate({ sectionKind: "product", maskFailure: true })).needsProtectionMask,true);
+  assert.equal((await simulate({ sectionKind: "product", maskFailure: true })).productProtected,false, "unselected product skips masking entirely");
+  assert.equal((await simulate({ appearance: matcher, maskFailure: true })).productProtected,false, "unselected wearing shot skips masking entirely");
+  assert.equal((await simulate({ sectionKind: "product", manual: true, maskFailure: true })).needsProtectionMask,true);
   assert.equal((await simulate({ sectionKind: "product", manual: true })).protectionMethod,"manual");
-  assert.equal((await simulate({ sectionKind: "product", compositeFailure: true })).approved,false);
+  assert.equal((await simulate({ appearance: matcher, manual: true })).productProtected,true);
+  assert.equal((await simulate({ appearance: matcher, manual: true, productBox: "600,400,650,470" })).productProtected,true);
+  assert.equal((await simulate({ sectionKind: "product", manual: true, compositeFailure: true })).approved,false);
   assert.equal((await simulate({ sectionKind: "product", color: "gold" })).productProtected,false);
   const yellow = await simulate({ appearance: matcher, skinTone: "yellow" });
   assert.equal(yellow.approved, false);
