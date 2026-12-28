@@ -234,10 +234,14 @@ try {
   assert.match(auto, /SAME TYPE of garment/);
   assert.match(auto, /SAME SLEEVE LENGTH/);
   assert.match(auto, /in plain ivory/);
+  assert.match(auto, /plain round crew neckline/);
+  // 견본이 있으면 얼굴 없는 컷(글로만 전달)도 같은 옷 디자인.
+  const faceless = prompt({ lookFromReference: true, look: { clothing: "light gray", garment: "fine knit sweater with a V neckline" } });
+  assert.match(faceless, /exact same garment as the set reference: light gray fine knit sweater with a V neckline/);
+  assert.match(prompt({ hasLookReference: true }), /exact same non-product garment/);
   assert.doesNotMatch(auto, /pale sage green/);
   assert.match(prompt({ look: { clothing: "light gray" } }), /in plain light gray/);
   assert.doesNotMatch(auto, /DIFFERENT TYPE|matte button-up shirt/);
-  assert.match(prompt({ hasLookReference: true }), /SAME TYPE of garment/);
   assert.match(prompt({ outfit: "winter" }), /DIFFERENT TYPE of garment/);
   assert.match(auto, /Even if only a sleeve or cuff is visible/);
   assert.doesNotMatch(auto, /elegant plain white/);

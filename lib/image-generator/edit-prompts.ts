@@ -186,7 +186,7 @@ function productPrompt({ body, recolorTarget }: EditPromptInput) {
   ]);
 }
 
-type Look = { clothing?: string; garment?: string; hair?: string; hairstyle?: string; background?: string; face?: string; skin?: string; faceType?: string };
+type Look = { clothing?: string; garment?: string; hair?: string; hairstyle?: string; background?: string; face?: string; skin?: string; faceType?: string; neck?: string };
 
 function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromptInput) {
   const color = colorOption(body, recolorTarget, true);
@@ -257,14 +257,18 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   const sameType = `the SAME TYPE of garment as in the FIRST input photo (shirt stays a shirt, knit stays a knit, T-shirt stays a T-shirt, jacket stays a jacket) with the SAME SLEEVE LENGTH (long sleeves stay long, short sleeves stay short${bareWanted ? "" : "; a sleeveless original gets short sleeves"})`;
   // 2026-12-29 사용자: 옷은 화이트·연베이지·연크림·아이보리·연그레이의 심플한 것만. 블랙·레드 등은 추가 요청에 적을 때만.
   const tone = ["white", "light beige", "light cream", "ivory", "light gray"].includes(look.clothing || "") ? look.clothing : "ivory";
+  // 2026-12-29 같은 상품의 착용컷은 같은 옷: 견본(앞 착용컷)이 있으면 그 옷 그대로, 없으면 상품마다 정해진 목선 하나로 고정.
+  const neck = look.neck || "a plain round crew neckline";
+  const setSleeve = "same neckline or collar, fabric texture, color and details, so every photo of this product looks like one shoot (only if this photo's original sleeve length is visibly different, keep this photo's sleeve length)";
+  const refGarment = look.garment ? ` (${[look.clothing, look.garment].filter(Boolean).join(" ")})` : "";
   const garment = anchor
-    ? auto ? `${sameType}; match the reference model's clothing color, and copy its design and fabric only if it is that same type` : "the exact same non-product clothing design, fabric and color as worn by the reference model"
+    ? `the exact same non-product garment as worn by the reference model${body.lookFromReference === true ? refGarment : ""}: ${setSleeve}`
     : anchorText && look.clothing
-      ? auto ? `${sameType}, in ${look.clothing} matching the set reference` : `${look.clothing} ${look.garment || "clothing"} matching the set reference`
+      ? `the exact same garment as the set reference: ${look.clothing} ${look.garment || "clothing"}, ${setSleeve}`
       : outfitNote
         ? `clothing exactly as requested: "${outfitNote}"${season ? `, fitting ${season}` : ""}`
-        // 2026-12-28 '자동'이 늘 '흰 옷'이라 흰 니트 원본은 옷이 그대로였다. 연하고 차분한 다른 색으로 바꾼다.
-        : `${auto ? `${sameType}, but clearly changed: a different simple neckline or collar and a different matte fabric texture, in plain ${tone}` : `plain ${tone} matte ${isMan ? `men's ${season}` : season}, a DIFFERENT TYPE of garment from the original with a different neckline and fabric texture`} (only white, light beige, light cream, ivory or light gray, never a stronger color; if the original already has this color, use another one of these; very simple with no decoration so the jewelry stands out; sleeves never cover the product). Even if only a sleeve or cuff is visible, that sleeve and cuff must visibly be this new garment. An unchanged garment is a failed result`;
+        // 2026-12-28 '자동'이 늘 '흰 옷'이라 흰 니트 원본은 옷이 그대로였다. 연하고 차분한 색으로 바꾼다.
+        : `${auto ? `${sameType}, restyled as one fixed outfit for this product: a knit or T-shirt has ${neck} in fine smooth matte fabric with no ribbed pattern, buttons or front slit; a shirt has a simple pointed collar with a hidden placket; a jacket has slim notch lapels; all in plain ${tone}` : `plain ${tone} matte ${isMan ? `men's ${season}` : season} with ${neck}, a DIFFERENT TYPE of garment from the original`} (only white, light beige, light cream, ivory or light gray, never a stronger color; very simple with no decoration so the jewelry stands out; sleeves never cover the product). Even if only a sleeve or cuff is visible, that sleeve and cuff must visibly be this garment. An unchanged garment is a failed result`;
 
   const faceText = poseVary ? face.replace("Pose, gaze, crop and product come from the FIRST image.", "Crop and product come from the FIRST image.").replace("Pose, gaze, face size and crop come from the FIRST image.", "Face size and crop come from the FIRST image.") : face;
 

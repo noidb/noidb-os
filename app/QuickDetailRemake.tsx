@@ -251,7 +251,7 @@ function newDraftId() {
 /** 아직 제품컷·착용컷을 구분하지 않은 사진의 표시. AI 편집을 시작할 때 이 표시가 있는 사진만 자동으로 구분한다. */
 const UNSORTED_REASON = "직접 확인해주세요.";
 
-type WearLook = { skin: string; eyes: string; hair: string; hairstyle: string; clothing: string; garment: string; background: string; faceType: string; pose: string };
+type WearLook = { skin: string; eyes: string; hair: string; hairstyle: string; clothing: string; garment: string; background: string; faceType: string; pose: string; neck?: string };
 
 const WEAR_LOOK_OPTIONS: { skin: string[]; eyes: string[]; hair: string[]; hairstyle: string[]; clothing: string[]; garment: string[]; background: string[]; faceType: string[]; pose: string[] } = {
   skin: ["light warm-ivory skin tone with a soft peach undertone", "fair neutral skin tone with a faint rosy undertone", "light beige skin tone with a gentle golden undertone"],
@@ -306,14 +306,19 @@ function pickOne<T>(items: T[]): T {
   return items[Math.floor(Math.random() * items.length)];
 }
 
-function makeWearLook(style: QuickDetailStyle = "clean"): WearLook {
+// 2026-12-29 옷 색·목선은 상품(모델명·설정)마다 하나로 정해, 따로 돌리거나 새로고침해도 같은 옷이 나오게 한다.
+const WEAR_NECKS = ["a plain round crew neckline", "a shallow V neckline", "a soft wide boat neckline"];
+
+function makeWearLook(style: QuickDetailStyle = "clean", key = ""): WearLook {
+  const seed = Array.from(key).reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7);
   const options = style === "clean" ? CLEAN_WEAR_LOOK_OPTIONS : WEAR_LOOK_OPTIONS;
   return {
     skin: pickOne(options.skin),
     eyes: pickOne(options.eyes),
     hair: pickOne(options.hair),
     hairstyle: pickOne(options.hairstyle),
-    clothing: pickOne(options.clothing),
+    clothing: options.clothing[seed % options.clothing.length],
+    neck: WEAR_NECKS[Math.floor(seed / 7) % WEAR_NECKS.length],
     garment: pickOne(options.garment),
     background: pickOne(options.background),
     faceType: pickOne(options.faceType),
@@ -1271,7 +1276,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const roleForSection = (id: string) => resolveShotRole(slotKeyBySection.current[id], slotRoleRef.current[slotKeyBySection.current[id]]);
   async function editSection(section: QuickDetailSection, lookAnchor?: QuickDetailSection, signal?: AbortSignal, styleAnchor?: QuickDetailSection, explicitStyleAnchor = false): Promise<QuickDetailSection | null> {
     const isWear = section.kind === "wear";
-    if (isWear && (!wearLookRef.current || wearLookKeyRef.current !== faceAnchorKey())) { wearLookRef.current = makeWearLook(style); wearLookKeyRef.current = faceAnchorKey(); }
+    if (isWear && (!wearLookRef.current || wearLookKeyRef.current !== faceAnchorKey())) { wearLookRef.current = makeWearLook(style, faceAnchorKey()); wearLookKeyRef.current = faceAnchorKey(); }
     // 서버가 한 번에 받는 용량(약 4.5MB)을 넘지 않도록 보내기 전에 사진을 줄인다.
     const references: Array<{ dataUrl: string; role: string }> = [{ dataUrl: await shrinkForUpload(section.dataUrl), role: section.kind || "detail-section" }];
     // 먼저 완성된 착용컷이 있으면 두 번째 참고 사진으로 보내 같은 모델·같은 분위기로 맞춘다.
