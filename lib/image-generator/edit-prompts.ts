@@ -123,6 +123,27 @@ function colorOption(body: Record<string, unknown>, target: string, wear: boolea
 const SQUARE_RULE = "The output is square: if the input is not square, extend only the background; never stretch, rescale or crop the product.";
 const WATERMARK_RULE = "These are shop-owned photos: remove watermarks and overlaid text completely, including very faint semi-transparent ones, and remove all decorative prop lettering and logos, including text physically printed on a cup, display card or backdrop; preserve genuine lettering on the actual product and integral labels or packaging explicitly sold with it.";
 
+// 2026-12-28 사용자: 흰 바탕만 반복돼 밋밋하고 재미없다. 옵션 대표 썸네일(흰 배경 필수)을 뺀 제품컷은 사진마다 다른 무광 연출을 돌려 쓴다.
+export const PRODUCT_SCENES = [
+  "WINDOW LIGHT AND LEAF SHADOW: a fine-grained matte plaster surface with a clearly visible soft shadow of leaves or a branch falling diagonally across the empty area (shadow only, never over the product).",
+  "STONE SLAB: a pale matte stone slab with natural grain and speckle; its edge crosses one corner as a clear diagonal step, with a crisp directional side light and a defined soft shadow.",
+  "LAYERED PAPER: two or three sheets of textured matte paper overlapping at angles, with clearly visible paper grain, edges and thin layered shadows.",
+  "CERAMIC TRAY: a matte unglazed ceramic tray or dish with its curved rim sweeping through the free space, showing depth and a soft shadow inside the rim.",
+  "ARCHITECTURAL BLOCKS: one or two matte plaster blocks or an arch shape at the edge of the frame, with strong but soft-edged geometric light and shadow.",
+  "FLOWER ACCENT: a textured matte surface with one small dried white flower sprig or a few petals near a far corner, never touching or covering the product.",
+  "SUNLIT STRIPES: a matte limewash surface crossed by two or three soft bands of window-frame sunlight and shadow.",
+];
+
+export function productSceneLine(index: unknown) {
+  const i = Number.isInteger(index) ? Math.abs(index as number) : 0;
+  return `SCENE DESIGN — THIS PHOTO ONLY (must be clearly visible, never a flat empty white or plain gray sweep): ${PRODUCT_SCENES[i % PRODUCT_SCENES.length]} The product stays the clear main subject with its original position, angle, size and true color; place every accent only in free space. If the crop is too tight for objects, show this scene through the surface texture and the light and shadow pattern.`;
+}
+
+function sceneToneLine(style: string) {
+  const tone = style === "ivory" ? "near-white ivory with no yellow or beige cast" : style === "modern" ? "very pale neutral gray to white, without blue or dark tones" : "bright neutral white to very pale gray, with no yellow, cream, beige or brown tint";
+  return `Keep the overall palette ${tone}. Do not flatten it to pure #FFFFFF: surface texture, depth, light and shadow must stay clearly visible. Use daylight-neutral white balance; the backdrop color must not tint the product.`;
+}
+
 function productPrompt({ body, recolorTarget }: EditPromptInput) {
   const color = colorOption(body, recolorTarget, false);
   const hasStyleReference = body.hasStyleReference === true;
@@ -133,6 +154,8 @@ function productPrompt({ body, recolorTarget }: EditPromptInput) {
   const note = oneLine(body.outfitNote);
   // 착용컷용 의상·모델 글이 칸에 남아 있으면 제품컷에는 보내지 않는다.
   const productNote = WEAR_ONLY_WORDS.test(note) ? "" : note;
+  // 사용자가 '기준'을 눌렀으면 그 사진을 따르고, 아니면 사진마다 다른 연출.
+  const varied = !thumbnail && !hasStyleReference && body.styleTextOnly !== true;
   return join([
     productCommon(color ? "original colors (except the color option below)" : "original colors", color ? "true product colors (apart from the color option below)" : "true product colors"),
     body.slotRole === "all" ? "ALL-OPTIONS SHOT: keep every item with its own color option and keep the exact number of items; never unify, swap, add or drop a color." : "",
@@ -142,15 +165,15 @@ function productPrompt({ body, recolorTarget }: EditPromptInput) {
       ? `THUMBNAIL: pure neutral white seamless background (#FFFFFF), no decorative props or loose display tags; if a product physically needs support to retain its original shape and placement, replace it with the least visible plain white unprinted support that maintains the exact contact geometry. Soft realistic contact shadow. ${hasStyleReference ? "Match the reference lighting direction only; the selected neutral white balance overrides the reference; never copy its background, props, product or color." : ""}`
       : hasStyleReference
         ? `STYLE REFERENCE — SAME PRODUCT PHOTO SET: the SECOND input image is a finished photo from this shop. Match its backdrop tone, surface material, restrained NEW prop theme (not the original scene), light direction, brightness, white balance and natural shadow softness${measured?.bg ? ` (clean backdrop color about ${measured.bg})` : ""}. Keep the studio set visually consistent across photos, never copy its product, arrangement, angle, crop or option color. If an older style reference contains original props, use its neutral tone and lighting only; substitute a visibly new unprinted prop design rather than copying those old props.`
-        : backgroundLine(String(body.style || "clean")),
-    thumbnail ? backgroundLine("clean") : backgroundLine(String(body.style || "clean")),
+        : varied ? productSceneLine(body.sceneIndex) : backgroundLine(String(body.style || "clean")),
+    thumbnail ? backgroundLine("clean") : varied ? sceneToneLine(String(body.style || "clean")) : backgroundLine(String(body.style || "clean")),
     NO_GLOSSY_FABRIC,
     textStyle ? (thumbnail ? `STYLE REFERENCE (TEXT ONLY): match only the light direction and shadow softness from ${textStyle}; ignore other styling attributes. Keep pure white and no decorative props.` : `STYLE REFERENCE — SAME PRODUCT PHOTO SET (TEXT ONLY): match these studio attributes only: ${textStyle}. Never recreate a previously generated product or placement. Selected backdrop tone takes precedence. Use a new support fitted to the original product geometry.`) : "",
-    thumbnail ? "" : detail
+    thumbnail ? "" : varied
+      ? "RESTYLING REQUIRED: the finished background must look obviously different from the original and follow the SCENE DESIGN above, not just a white balance change. Keep the exact original magnification, angle and crop. Never use bouquets, dense flowers, multiple competing props, busy patterns or vivid colors."
+      : detail
       ? "RESTYLING REQUIRED: make the non-product backdrop visibly different from the original, not merely a white balance change. Keep exact original magnification and angle. Where there is empty space, introduce a clearly visible restrained white or ivory matte ceramic dish edge or matte stone slab edge, matching the same set’s style reference if supplied. For tight crops, visibly change the background surface texture and directional lighting without covering or moving the product."
-      : (hasStyleReference || body.styleTextOnly === true)
-        ? "RESTYLING REQUIRED: make the background visibly different from the first input while matching the reference set’s tasteful minimal styling. In empty space use the same subtle white or ivory matte ceramic dish or matte stone theme. Preserve every original product position and angle; never copy the reference’s product arrangement or introduce clutter."
-        : "RESTYLING: give the photo a visibly new premium studio setting instead of merely erasing or recoloring the source background. In free background space, always use one restrained white or ivory matte accent (a simple matte ceramic dish or tray, a matte stone slab, or a sheet of matte paper). A tiny white flower or petal is allowed only at the far edge if it cannot compete with or cover the product. Keep most of the background clean and spacious. Never use bouquets, dense flowers, multiple competing props, busy patterns, colorful decor or foreground obstructions. If space is too tight, use only subtle clean surface texture and natural shadows.",
+      : "RESTYLING REQUIRED: make the background visibly different from the first input while matching the reference set’s tasteful minimal styling. In empty space use the same subtle white or ivory matte ceramic dish or matte stone theme. Preserve every original product position and angle; never copy the reference’s product arrangement or introduce clutter.",
     color,
     [
       "Preserve genuine product branding, engraving, integral labels and packaging explicitly sold with the item. Loose photo display cards, decorative tags, background text and prop labels are NOT part of the product; remove or replace them.",

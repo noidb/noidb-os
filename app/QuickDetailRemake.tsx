@@ -1245,6 +1245,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     return { id: "face-anchor", dataUrl: saved.dataUrl, kind: "wear", reason: "" };
   }
 
+  // 2026-12-28 제품컷 배경 연출 번호: 편집할 때마다 다음 연출을 써서 사진마다 다르게 나온다(다시 편집해도 바뀜).
+  const sceneCounterRef = useRef(Math.floor(Math.random() * 1000));
   const roleForSection = (id: string) => resolveShotRole(slotKeyBySection.current[id], slotRoleRef.current[slotKeyBySection.current[id]]);
   async function editSection(section: QuickDetailSection, lookAnchor?: QuickDetailSection, signal?: AbortSignal, styleAnchor?: QuickDetailSection, explicitStyleAnchor = false): Promise<QuickDetailSection | null> {
     const isWear = section.kind === "wear";
@@ -1266,7 +1268,8 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     if (!isWear && styleAnchor) references.push({ dataUrl: await shrinkForUpload(styleAnchor.dataUrl), role: "style-reference" });
     const colorRefSection = color === "reference" ? originalSections.find(item => item.id === colorRefId) : undefined;
     if (colorRefSection) references.push({ dataUrl: await shrinkForUpload(colorRefSection.dataUrl), role: "color-reference" });
-const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.stringify({ kind: "quick-detail", ...(sectionProtection[section.id]?.source === section.dataUrl ? { productProtectionMask: sectionProtection[section.id].mask } : {}), style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode: saveMode && !hiRes, hiRes, category, productGender, sectionKind: section.kind, slotRole: roleForSection(section.id), look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && explicitStyleAnchor && matchProductColor && (!color || color === "original"), references: refs });
+    const sceneIndex = !isWear && roleForSection(section.id) !== "thumbnail" ? sceneCounterRef.current++ : undefined;
+    const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.stringify({ kind: "quick-detail", ...(sectionProtection[section.id]?.source === section.dataUrl ? { productProtectionMask: sectionProtection[section.id].mask } : {}), style, color, outfit, outfitNote: outfitNote.trim(), modelNote: modelNote.trim(), poseVary, saveMode: saveMode && !hiRes, hiRes, category, productGender, sectionKind: section.kind, slotRole: roleForSection(section.id), sceneIndex, look: isWear ? wearLookRef.current : undefined, hasLookReference: isWear && Boolean(lookAnchor), hasStyleReference: !isWear && Boolean(styleAnchor), matchProductColor: !isWear && Boolean(styleAnchor) && explicitStyleAnchor && matchProductColor && (!color || color === "original"), references: refs });
     // 2026-12-24 서버는 요청이 약 4.5MB를 넘으면 받지 못한다(원본+기준+색 견본 3장이 함께 가면 넘을 수 있다). 크면 참고 사진을 더 줄여 다시 만든다.
     let bodyText = buildBody(references);
     for (const side of [1152, 896]) {
@@ -1389,8 +1392,8 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
             : undefined;
           const chosenStyle = effStyleId && effStyleId !== section.id ? (unreviewed(byId.get(effStyleId)) ?? workingSections.find(item => item.id === effStyleId)) : undefined;
           const explicitStyle = section.kind !== "wear" && chosenStyle && chosenStyle.kind !== "wear" ? chosenStyle : undefined;
-          const automaticStyle = orderedSections.map(item => unreviewed(byId.get(item.id))).find((item): item is QuickDetailSection => Boolean(item) && item!.id !== section.id && item!.kind !== "wear" && (color !== "reference" || item!.id !== colorRefId));
-          const styleAnchor = section.kind === "wear" ? undefined : explicitStyle ?? automaticStyle;
+          // 2026-12-28 앞 사진을 자동 배경 기준으로 삼지 않는다(모든 제품컷이 같은 흰 바탕이 됨). 사용자가 '기준'을 누른 사진만 따른다.
+          const styleAnchor = section.kind === "wear" ? undefined : explicitStyle;
           setWorkingId(section.id);
           const generated = await editSection(section, lookAnchor, controller.signal, styleAnchor, Boolean(explicitStyle));
           if (!generated) {
