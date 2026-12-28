@@ -258,7 +258,7 @@ const WEAR_LOOK_OPTIONS: { skin: string[]; eyes: string[]; hair: string[]; hairs
   eyes: ["soft dark-brown eyes with a natural almond shape", "warm hazel-brown eyes with a gentle natural shape"],
   hair: ["soft chestnut brown", "natural dark brown", "warm medium brown", "soft espresso brown"],
   // 2026-12-28 연하고 차분한 색만(액세서리를 살림). 원본이 흰·크림 니트라 흰색 계열은 뺀다(바뀐 것이 안 보임). 하늘색은 사용자가 거부.
-  clothing: ["soft warm beige", "light oatmeal tan", "muted dusty pink", "pale sage green", "soft light taupe"],
+  clothing: ["white", "light beige", "light cream", "ivory", "light gray"],
   // 원본과 확실히 다른 머리 모양·옷 디자인. 한 세트에서 한 번만 정해 같은 모델로 쓴다.
   hairstyle: [
     "a low loose ponytail with a few soft face-framing strands and no fringe",

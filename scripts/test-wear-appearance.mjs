@@ -233,14 +233,16 @@ try {
   // '자동'은 원본 옷 종류·소매 길이 유지, 디자인·색·소재만 변경.
   assert.match(auto, /SAME TYPE of garment/);
   assert.match(auto, /SAME SLEEVE LENGTH/);
-  assert.match(auto, /matte pale sage green/);
+  assert.match(auto, /in plain ivory/);
+  assert.doesNotMatch(auto, /pale sage green/);
+  assert.match(prompt({ look: { clothing: "light gray" } }), /in plain light gray/);
   assert.doesNotMatch(auto, /DIFFERENT TYPE|matte button-up shirt/);
   assert.match(prompt({ hasLookReference: true }), /SAME TYPE of garment/);
   assert.match(prompt({ outfit: "winter" }), /DIFFERENT TYPE of garment/);
   assert.match(auto, /Even if only a sleeve or cuff is visible/);
   assert.doesNotMatch(auto, /elegant plain white/);
   assert.match(prompt({ outfitNote: "검정 코트" }), /exactly as requested: "검정 코트"/);
-  assert.match(prompt(), /CLOTHING STYLE: elegant quiet-luxury/);
+  assert.match(prompt(), /CLOTHING STYLE: very simple, elegant quiet-luxury/);
   assert.doesNotMatch(prompt({ look: { garment: "blouse with loose gathered cuffs" } }), /gathered cuffs/);
   // 나시·탑은 '여름'(또는 직접 요청)일 때만.
   for (const extra of [{}, { outfit: "auto" }, { outfit: "winter" }, { hasLookReference: true }]) assert.match(prompt(extra), /SLEEVES REQUIRED/);
