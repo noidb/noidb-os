@@ -29,7 +29,7 @@ Never remove a paper tag or display card: keep it exactly as in the input, with 
 OUTPUT:
 Professional e-commerce photography, sharp and realistic, without haze, added text, decorative effects or borders. Preserve the original framing.`;
 
-const DEFAULT_COMPOSITION = "Keep the original crop, camera angle, distance, body pose, head orientation, gaze, expression, hand position and anatomy. Preserve the original product visibility and occlusion. Do not reveal hidden product or body parts.";
+const DEFAULT_COMPOSITION = "Keep the original crop, camera angle, distance, body pose, head orientation, gaze, expression and hand position. Preserve body scale and product contact, visibility and occlusion, not the original facial anatomy or hairstyle. Do not reveal hidden product or body parts.";
 
 const wearCommon = (slot: { colors: string; trueColors: string; composition: string; model: string }) => `Edit the input wear photograph while preserving the exact product.
 
@@ -42,8 +42,9 @@ Preserve the product's exact apparent size, proportions and scale relative to th
 COMPOSITION:
 ${slot.composition}
 
-MODEL:
+MODEL REPLACEMENT — REQUIRED (not a beauty retouch):
 ${slot.model}
+The first photo is a reference for the product, pose, crop and wearing scale, not a template for the original model’s facial features or hair. Redesign the visible non-product face and freely editable hair; preserve the product and its contact area exactly. A face or hairstyle that is merely retouched or recolored is not acceptable.
 
 BACKGROUND:
 Remove unrelated room objects and clutter. Maintain clear separation between clothing and the background through natural lighting and subtle shadows.
@@ -140,7 +141,7 @@ function productPrompt({ body, recolorTarget }: EditPromptInput) {
   ]);
 }
 
-type Look = { clothing?: string; garment?: string; hair?: string; background?: string; face?: string };
+type Look = { clothing?: string; garment?: string; hair?: string; hairstyle?: string; background?: string; face?: string };
 
 function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromptInput) {
   const color = colorOption(body, recolorTarget, true);
@@ -158,34 +159,40 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   const poseVary = body.poseVary === true && !anchored && !poseOverride;
 
   const composition = poseOverride
-    ? "Keep the original crop, camera angle, distance and anatomy. Follow the head direction, gaze, expression or hand position asked in the model request; keep the product fully visible and unchanged, moving a hand away rather than the product. The product moves only as the body naturally carries it, at the same size relative to the body."
+    ? "Keep the original crop, camera angle, distance and body scale. Follow the head direction, gaze, expression or hand position asked in the model request; keep the product fully visible and unchanged, moving a hand away rather than the product. The product moves only as the body naturally carries it, at the same size relative to the body."
     : poseVary
-      ? "Keep the original crop, camera angle, distance and anatomy. Change the head angle, gaze and hand position only slightly (about 10 to 20 degrees) while keeping the product fully visible and unchanged. The product moves only as the body naturally carries it, at the same size relative to the body."
+      ? "Keep the original crop, camera angle, distance and body scale. Change the head angle, gaze and hand position only slightly (about 10 to 20 degrees) while keeping the product fully visible and unchanged. The product moves only as the body naturally carries it, at the same size relative to the body."
       : DEFAULT_COMPOSITION;
 
   const face = noFace
     ? `The face is not in this photo: keep the same close crop and never add a face, head, shoulders or any body part outside the frame.${isMan ? " The visible hands, neck and chest stay clearly masculine." : ""}`
     : anchor
-      ? "Give the model the face of the person in the SECOND input image wherever the face is visible. That image defines identity only: pose, gaze, crop and product come from the FIRST image."
+      ? "Give the model the face of the person in the SECOND input image wherever the face is visible. Use its new facial features, not the original model’s. Pose, gaze, crop and product come from the FIRST image."
       : faceRef
-        ? "Give the model the face of the person in the SECOND input image, a new model for this set, wherever the face is visible. It defines identity only: pose, gaze, face size and crop come from the FIRST image."
+        ? "Give the model the face of the person in the SECOND input image, a new model for this set, wherever the face is visible. Use its new facial features, not the original model’s. Pose, gaze, face size and crop come from the FIRST image."
         : anchorText && look.face
           ? `Give the model this face, used for every photo of the set: ${look.face}.`
-          : `Create a distinctly different natural face of ${person} wherever the face is visible.`;
+          : `Replace the visible face with a distinctly different natural face of ${person}; redesign the visible eye and eyebrow shapes, nose profile, lips, cheek and jaw/chin contours. Do not trace the original facial features.`;
 
   const originalHair = String(body.originalHair || "");
-  const hairColor = anchor ? "the hair color of the reference model" : anchorText && look.hair ? look.hair
-    : originalHair === "dark" ? "a deep dark chocolate brown" : originalHair === "light" ? "a natural deep black" : "";
-  // 긴 머리를 푼 경우에만 결을 반대로(사용자 확정). 기준 착용컷, 남성, 헤어 액세서리, 올림·짧은 머리는 그대로. 웨이브는 강하지 않게.
   const shape = String(body.originalHairShape || "");
-  const flip = anchor || anchorText || isMan || noFace || /헤어|머리띠|머리핀|집게/.test(String(body.category || "")) ? ""
-    : shape === "straight" ? "a soft, subtle, natural wave (gentle loose bends from mid-length to the ends, never tight or strong curls)"
-      : shape === "wavy" ? "smooth straight hair"
-        : "";
-  const hairChange = hairColor ? `Change hair color to ${hairColor}` : "Change hair color naturally";
-  const hair = noFace ? ""
-    : flip ? `${hairChange} and restyle the loose hair to ${flip}, keeping the same length, never covering the product.`
-      : `${hairChange} while preserving hair length, shape and product contact.`;
+  const hairColor = originalHair === "dark" ? "a visibly different natural brown tone (e.g. medium chestnut)"
+    : originalHair === "light" ? "a natural deep black" : "a visibly different natural hair color";
+  const protectedHair = /헤어|머리띠|머리핀|집게|머리끈|모자|버킷|비니|캡|베레|햇|벙거지/.test(String(body.category || ""));
+  const freeHairStyle = isMan || shape === "short"
+    ? "a noticeably different natural cut, parting, fringe or texture"
+    : shape === "straight" ? "a visibly different soft, natural wavy style with a new parting and fringe arrangement"
+      : shape === "wavy" ? "a visibly different smooth straight style with a new parting and fringe arrangement"
+        : shape === "pinned" ? "a noticeably different tied or swept-back arrangement, parting and fringe"
+          : "a noticeably different natural hairstyle, parting, fringe and texture";
+  const hairStyle = anchor
+    ? "match the reference model’s hair color and distinctive hairstyle in the SECOND input image instead of the original first image"
+    : anchorText && (look.hair || look.hairstyle)
+      ? `match the set model’s hair color and hairstyle: ${[look.hair, look.hairstyle].filter(Boolean).join("; ")}`
+      : `change the hair color to ${hairColor} and restyle the hair to ${freeHairStyle}`;
+  const hair = protectedHair
+    ? `Where hair is visible and freely editable, ${hairStyle}. Keep only the hair shape and strands necessary to hold the product and preserve its exact contact points, coverage and fit; never move, uncover or obscure the product. Do not add unseen hair outside the original frame.`
+    : `Where hair is visible, ${hairStyle}. Make a visible styling change, not just a color adjustment. Preserve the original product visibility, contact points and coverage, and do not add unseen hair outside the original frame.`;
 
   const outfit = String(body.outfit || "auto");
   const outfitNote = oneLine(body.outfitNote);
@@ -218,7 +225,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   const request = modelNote
     ? anchored
       ? `MODEL REQUEST: follow only the pose, gaze, expression or hand position in "${modelNote}".`
-      : `MODEL REQUEST (applies to the person only, never to the product): "${modelNote}". Where it names face features or hair, it replaces the defaults above, but the model stays ${person}.`
+      : `MODEL REQUEST (applies to the person only, never to the product): "${modelNote}". Where it names face features or hair, it replaces the default styling above, but the model stays ${person} and visible facial features and freely editable hair must still be clearly changed from the original.`
     : "";
 
   const shapeReference = body.hasShapeReference === true
