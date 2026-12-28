@@ -15,6 +15,9 @@ export type EditPromptInput = {
   poseRequested: boolean;
 };
 
+export const NATURAL_FAIR_SKIN = "Use naturally fair, bright neutral skin with a very subtle cool-neutral undertone, not yellow, orange, peach, muddy beige or pink-filtered. Correct the warm lighting cast locally on visible skin, including ears, neck and hands, keeping realistic pores, fine skin texture, subtle natural cheek and lip color, and soft dimensional shadows. Do not bleach the skin to pure white, desaturate it to gray, clip highlights, apply whitening filters, blur pores or create a plastic or makeup-mask look. Keep the jewelry’s exact color and lighting independent of the skin correction.";
+export const NATURAL_MALE_SKIN = "Use clean, bright natural neutral skin without yellow or orange studio-light cast. Preserve real pores and natural complexion, subtle color and dimensional shadows; no whitening filter, plastic smoothing or clipped highlights. Keep product color independent of skin correction.";
+
 const retouchProduct = (colors: string) => `Actively retouch the product as premium studio photography, not a near-copy of the source: improve local sharpness, edge definition, microcontrast, clarity, dimensional lighting and color richness without changing ${colors} or the true material. Remove dust, fingerprints, smudges, temporary surface debris and photographic haze while retaining actual construction, grain, seams and engraving. Preserve clean dark outlines, black inlays and dark metal reflections. Restore existing natural sparkle; on genuinely polished metal or gemstones add a few tiny, physically plausible optical glints with subtle short light rays at bright reflection points if missing. Keep the original highlight glints and natural shine, never add glitter, floating stars, fake stones, broad glow, clipped whites or an artificial filter. Matte metal and fabric retain their true finish and texture; never make matte surfaces glossy. Keep hues accurate and improve natural tonal separation.`;
 
 const productCommon = (colors: string, trueColors: string) => `Edit the input photograph, not the product design.
@@ -165,7 +168,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   const noFace = body.faceVisibleRead === false;
   const isMan = String(body.modelGender || "") === "male";
   // 사용자 확정(2026-12-28): 모델은 무조건 20대 한국인. 원본(또는 상품)이 남성일 때만 남성.
-  const person = isMan ? "a young Korean man in his 20s" : "a young Korean woman in her 20s";
+  const person = isMan ? "a young Korean man in his 20s" : "a young adult Korean woman in her early 20s";
   const poseOverride = Boolean(modelNote) && poseRequested;
   const poseVary = body.poseVary === true && !anchored && !poseOverride;
 
@@ -222,15 +225,17 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
     noFace ? "" : `The model is always ${person}.`,
     isMan && !noFace ? "The model is a man: keep a clearly masculine face, neck and hair, with no makeup or feminine styling." : "",
     anchor || anchorText
-      ? `Match the set model’s skin tone, undertone, brightness and natural skin texture${look.skin ? ` (${look.skin})` : ""}; do not create a different complexion. Remove temporary skin blemishes and tattoos naturally, preserving realistic skin detail.`
-      : "Retouch skin to a clean, luminous neutral tone with realistic texture, removing temporary skin blemishes without plastic smoothing. Remove tattoos and authorized photographic text overlays.",
+      ? `Match the set model’s complexion, brightness and natural skin texture${look.skin ? ` (${look.skin})` : ""} after correcting any unwanted warm color cast consistently across the set. Do not create a different complexion.`
+      : "",
+    isMan ? NATURAL_MALE_SKIN : NATURAL_FAIR_SKIN,
+    "Remove temporary skin blemishes, tattoos and authorized photographic text overlays naturally, without removing real skin texture.",
     hair,
     "If the person holds an object that is not the product (such as a phone, cup or card), replace it with a clearly different everyday object of similar size, with the same grip, position and angle, never covering the product.",
     `Replace existing non-product clothing with ${garment} within its original visible area. Do not add clothing or accessories where none existed.`,
   ].filter(Boolean).join(" ");
 
   const background = anchor
-    ? "Use the same backdrop color, tone, lighting direction, shadow softness and studio atmosphere as in the SECOND input image. Keep the same model’s face, hairstyle, hair color, skin and clothing wherever visible; never copy the reference pose or crop."
+    ? "Use the same backdrop color, tone, lighting direction, shadow softness and studio atmosphere as in the SECOND input image. Keep the same model’s face, hairstyle, hair color, naturally neutralized complexion and clothing wherever visible; never copy the reference pose or crop."
     : anchorText && look.background
       ? `Use this studio backdrop, the same as the rest of the set: ${look.background}.`
       : backgroundLine(String(body.style || "clean"));

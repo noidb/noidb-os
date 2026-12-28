@@ -10,6 +10,14 @@ const prompt = (body = {}, modelNote = "", poseRequested = false) =>
 
 const original = prompt({ originalHair: "dark", originalHairShape: "pinned" });
 assert.match(original, /MODEL REPLACEMENT — REQUIRED/);
+assert.match(original, /Korean woman in her early 20s/);
+assert.match(original, /naturally fair, bright neutral skin/);
+assert.match(original, /not yellow, orange, peach/);
+assert.match(original, /Do not bleach the skin to pure white/);
+assert.match(original, /realistic pores, fine skin texture/);
+assert.match(prompt({ faceVisibleRead: false }), /including ears, neck and hands/);
+assert.match(prompt({ hasLookReference: true, look: { skin: "warm beige" } }), /correcting any unwanted warm color cast consistently/);
+assert.match(prompt({ modelGender: "male" }), /young Korean man in his 20s/);
 assert.match(original, /redesign the visible eye and eyebrow shapes, nose profile, lips, cheek and jaw/);
 assert.match(original, /visibly different natural brown tone/);
 assert.match(original, /different tied or swept-back arrangement/);
@@ -80,7 +88,7 @@ const originalFetch = globalThis.fetch;
 const previousKey = process.env.OPENAI_API_KEY;
 process.env.OPENAI_API_KEY = "local-test-only";
 try {
-  async function simulate({ appearance, failReview = false, noFace = false, poseVary = false, sectionKind = "wear", anchor = false, anchorFace = true, setLook = "same", slotRole = "" }) {
+  async function simulate({ appearance, failReview = false, noFace = false, poseVary = false, sectionKind = "wear", anchor = false, anchorFace = true, setLook = "same", slotRole = "", skinTone = "natural" }) {
     const calls = [];
     globalThis.fetch = async (url, options) => {
       calls.push(url);
@@ -105,12 +113,13 @@ try {
         if (instruction.startsWith("Image 1 is the ORIGINAL")) {
           if (failReview) return new Response(null, { status: 502 });
           if (sectionKind === "wear") {
-            assert.match(instruction, anchor ? /Answer exactly eight lines/ : /Answer exactly seven lines/);
+            assert.match(instruction, anchor ? /Answer exactly nine lines/ : /Answer exactly eight lines/);
+            assert.match(instruction, /SKIN_TONE/);
             if (anchor) assert.match(instruction, /SET_LOOK/);
             assert.match(instruction, /FACE_APPEARANCE/);
             assert.match(instruction, /HAIR_APPEARANCE/);
           }
-          return Response.json({ output: [{ content: [{ text: "WATERMARK: no\nPRODUCT: same\nPOSE: same\nGENDER: same\nTATTOO: no\n" + (appearance || "") + (anchor ? "\nSET_LOOK: " + setLook + "\nBACKGROUND: same" : "") }] }] });
+          return Response.json({ output: [{ content: [{ text: "WATERMARK: no\nPRODUCT: same\nPOSE: same\nGENDER: same\nTATTOO: no\n" + (appearance || "") + (anchor ? "\nSET_LOOK: " + setLook + "\nBACKGROUND: same" : "") + (sectionKind === "wear" ? "\nSKIN_TONE: " + skinTone : "") }] }] });
         }
       }
       throw new Error("Unexpected external request: " + url);
@@ -147,9 +156,17 @@ try {
   assert.equal((await simulate({ appearance: matcher, anchor: true, anchorFace: false })).lookReferenceFaceVisible, false);
   assert.equal((await simulate({ sectionKind: "product", anchor: true })).approved, true);
   assert.equal((await simulate({ sectionKind: "product", anchor: true, slotRole: "thumbnail" })).approved, true);
+  const yellow = await simulate({ appearance: matcher, skinTone: "yellow" });
+  assert.equal(yellow.approved, false);
+  assert.equal(yellow.faceReusable, false);
+  assert.ok(yellow.warnings.some(w => w.includes("노란색")));
+  const bleached = await simulate({ appearance: matcher, skinTone: "overprocessed" });
+  assert.equal(bleached.approved, false);
+  assert.equal(bleached.faceReusable, false);
+  assert.ok(bleached.warnings.some(w => w.includes("지나치게 하얗거나")));
 } finally {
   globalThis.fetch = originalFetch;
   if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
   else process.env.OPENAI_API_KEY = previousKey;
 }
-console.log("상품 보정·촬영 세트·착용컷 회귀 테스트 및 모의 API 12개 시나리오 통과 (실제 API 호출 없음)");
+console.log("상품 보정·촬영 세트·착용컷 회귀 테스트 및 모의 API 14개 시나리오 통과 (실제 API 호출 없음)");
