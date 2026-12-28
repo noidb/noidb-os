@@ -285,6 +285,10 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
     hair,
     "If the person holds an object that is not the product (such as a phone, cup or card), replace it with a clearly different everyday object of similar size, with the same grip, position and angle, never covering the product.",
     `Replace existing non-product clothing with ${garment} within its original visible area. Do not add clothing or accessories where none existed.`,
+    // 2026-12-29 "옷은 원래 보이던 범위 안에서"·"가려진 몸을 드러내지 않기" 때문에 둥근 목 원본은 브이넥이 될 수 없었다.
+    "The neckline shape and depth belong to the new garment: a V or deeper neckline may show more neck, collarbone and upper chest skin than the FIRST photo. This is allowed and overrides the lines about the original clothing area and hidden body parts.",
+    // 추가 요청은 기준 사진보다 우선한다.
+    (anchor || anchorText) && outfitNote ? `The shop owner's clothing request overrides the reference garment wherever they differ: "${outfitNote}".` : "",
     sleeves,
     neat,
   ].filter(Boolean).join(" ");
