@@ -184,15 +184,15 @@ async function describeStudioStyle(imageUrl:string,apiKey:string):Promise<string
     const response=await fetch("https://api.openai.com/v1/responses",{
       method:"POST",headers:{Authorization:`Bearer ${apiKey}`,"Content-Type":"application/json"},
       body:JSON.stringify({model:"gpt-4.1-mini",max_output_tokens:80,input:[{role:"user",content:[
-        {type:"input_text",text:"Describe only the non-product studio styling. Ignore all jewelry, products, layout, placement, angles and option colors. Return exactly four lines with one of the listed values: SURFACE: matte|satin|linen|stone|paper; ACCENT: fabric|ceramic|plain-support|none; LIGHT: left|right|top|diffuse; SHADOW: soft|medium. Do not describe the color cast, product, object count, crop or composition."},
+        {type:"input_text",text:"Describe only the non-product studio styling. Ignore all jewelry, products, layout, placement, angles and option colors. Return exactly four lines with one of the listed values: SURFACE: matte|stone|paper; ACCENT: ceramic|plain-support|none; LIGHT: left|right|top|diffuse; SHADOW: soft|medium. Do not describe the color cast, product, object count, crop or composition."},
         {type:"input_image",image_url:imageUrl,detail:"low"}]}]}),
       signal:AbortSignal.timeout(15000)
     });
     if(!response.ok)return "";
     const data=await response.json() as {output?:Array<{content?:Array<{text?:string}>}>};
     const t=data.output?.flatMap(i=>i.content||[]).map(p=>p.text||"").join("\n")||"";
-    const surface=t.match(/^SURFACE:\s*(matte|satin|linen|stone|paper)\s*$/mi)?.[1]?.toLowerCase();
-    const accent=t.match(/^ACCENT:\s*(fabric|ceramic|plain-support|none)\s*$/mi)?.[1]?.toLowerCase();
+    const surface=t.match(/^SURFACE:\s*(matte|stone|paper)\s*$/mi)?.[1]?.toLowerCase();
+    const accent=t.match(/^ACCENT:\s*(ceramic|plain-support|none)\s*$/mi)?.[1]?.toLowerCase();
     const light=t.match(/^LIGHT:\s*(left|right|top|diffuse)\s*$/mi)?.[1]?.toLowerCase();
     const shadow=t.match(/^SHADOW:\s*(soft|medium)\s*$/mi)?.[1]?.toLowerCase();
     return [surface&&`surface material: ${surface}`,accent&&`accent theme: ${accent}`,light&&`lighting direction: ${light}`,shadow&&`shadow softness: ${shadow}`].filter(Boolean).join("; ");
@@ -583,7 +583,7 @@ export async function POST(request: NextRequest) {
         retry.append("size", editSize);
         retry.append("quality", "medium");
         retry.append("output_format", "jpeg");
-        retry.append("prompt", promptFor(retryBody) + (body.sectionKind === "wear" ? "\n\nSECOND ATTEMPT: the previous result changed the product or the framing, or missed a model rule. Keep the product and the composition of the FIRST input photo exactly (same angle, gaze, crop and zoom), and still apply every model change described above (face, hair, clothing, background)." + (lookPhoto ? " The SECOND input image is only the model identity reference: never copy its pose, crop or product." : "") : "\n\nSECOND ATTEMPT: the previous result changed the product, the framing, or failed to match the style reference. Copy the product from the FIRST input photo pixel for pixel: the same number of pearls, the same size of every pearl, the same post length, engraving, metal color and angles. If a SECOND input is present, copy its backdrop material, fabric texture, brightness and lighting only. Never replace it with a generic white studio backdrop and never copy its product. Replace original photography props, even supports, with different unprinted neutral props that keep the product contact geometry; preserve only the actual sale items. Change the background, brightness and (if requested) product color."));
+        retry.append("prompt", promptFor(retryBody) + (body.sectionKind === "wear" ? "\n\nSECOND ATTEMPT: the previous result changed the product or the framing, or missed a model rule. Keep the product and the composition of the FIRST input photo exactly (same angle, gaze, crop and zoom), and still apply every model change described above (face, hair, clothing, background)." + (lookPhoto ? " The SECOND input image is only the model identity reference: never copy its pose, crop or product." : "") : "\n\nSECOND ATTEMPT: the previous result changed the product, the framing, or failed to match the style reference. Copy the product from the FIRST input photo pixel for pixel: the same number of pearls, the same size of every pearl, the same post length, engraving, metal color and angles. If a SECOND input is present, copy its backdrop material, brightness and lighting only (never glossy or draped fabric). Never replace it with a generic white studio backdrop and never copy its product. Replace original photography props, even supports, with different unprinted neutral props that keep the product contact geometry; preserve only the actual sale items. Change the background, brightness and (if requested) product color."));
         const parsed = parseDataUrl(sendRefs[0].dataUrl!);
         retry.append("image[]", new Blob([parsed.buffer], { type: parsed.mime }), "reference-1.jpg");
         if (lookPhoto) {

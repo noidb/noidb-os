@@ -46,11 +46,11 @@ const productPrompt = prompt({ sectionKind: "product" });
 assert.match(productPrompt, /Restore existing natural sparkle/);
 assert.match(productPrompt, /physically plausible optical glints/);
 assert.match(productPrompt, /Remove dust, fingerprints, smudges/);
-assert.match(productPrompt, /one restrained white or ivory accent/);
+assert.match(productPrompt, /one restrained white or ivory matte accent/);
 assert.match(productPrompt, /Never use bouquets/);
 assert.match(productPrompt, /contact shadows.*even when absent/);
 assert.match(prompt({ sectionKind: "product", slotRole: "thumbnail", hasStyleReference: true }), /THUMBNAIL: pure neutral white seamless background/);
-assert.doesNotMatch(prompt({ sectionKind: "product", slotRole: "thumbnail" }), /one restrained white or ivory accent/);
+assert.doesNotMatch(prompt({ sectionKind: "product", slotRole: "thumbnail" }), /one restrained white or ivory matte accent/);
 assert.match(prompt({ sectionKind: "product", slotRole: "detail" }), /same magnification/);
 assert.match(prompt({ sectionKind: "product", hasStyleReference: true }), /SAME PRODUCT PHOTO SET/);
 assert.match(prompt({ hasLookReference: true, look: {skin: "fair neutral skin"} }), /fair neutral skin/);
@@ -122,7 +122,7 @@ try {
       if (url.endsWith("/responses")) {
         const payload = JSON.parse(options.body);
         const instruction = payload.input[0].content[0].text;
-        if (instruction.startsWith("Describe only the non-product studio styling")) { if(styleReadFailure)return new Response(null,{status:502}); return Response.json({output:[{content:[{text:"SURFACE: satin\nACCENT: ceramic\nLIGHT: left\nSHADOW: soft"}]}]}); }
+        if (instruction.startsWith("Describe only the non-product studio styling")) { if(styleReadFailure)return new Response(null,{status:502}); return Response.json({output:[{content:[{text:"SURFACE: stone\nACCENT: ceramic\nLIGHT: left\nSHADOW: soft"}]}]}); }
         if (instruction.startsWith("Look at this photo.")) {
           return Response.json({ output: [{ content: [{ text: `FACE: ${noFace ? "no" : "yes"}\nHAIR: ${noFace ? "none" : "dark"}\nBODY: upper\nGENDER: female\nTATTOO: no\nFacing left.\nHAIRSHAPE: pinned\nHUMAN_VISIBLE: ${human}\nPRODUCT_BOX: ${productBox}` }] }] });
         }
@@ -222,6 +222,11 @@ try {
   assert.equal(mislabeled.faceVisible, false);
   assert.equal((await simulate({ sectionKind: "product", failReview: true })).approved, false);
   assert.match(productPrompt, /Never straighten, line up, rotate/);
+  // 광택 있는 천은 제품컷·착용컷·썸네일 어디에도 배경·소품으로 권하지 않는다.
+  for (const body of [{sectionKind:"product"},{sectionKind:"product",slotRole:"detail"},{sectionKind:"product",slotRole:"thumbnail"},{sectionKind:"product",hasStyleReference:true},{sectionKind:"wear"},{sectionKind:"wear",hasLookReference:true}]) {
+    assert.match(prompt(body), /NO GLOSSY FABRIC/);
+    assert.doesNotMatch(prompt(body), /silk or linen folds|silk folds|cloth fold/);
+  }
   assert.match(prompt({ sectionKind: "product", slotRole: "detail" }), /RESTYLING REQUIRED/);
   assert.match(prompt({ detailCropIndex: 3 }), /INPUT IMAGE 3 is an enlarged crop/);
   assert.equal((await simulate({ appearance: matcher, productBox: "600,400,650,470" })).approved, true);

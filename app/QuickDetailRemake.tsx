@@ -267,7 +267,7 @@ const WEAR_LOOK_OPTIONS: { skin: string[]; eyes: string[]; hair: string[]; hairs
   garment: [
     "a plain sleeveless top with a smooth round neckline, no ruffles, frills, lace or straps",
     "a ribbed-knit top with a wide scoop neckline and short fitted sleeves, no ruffles or frills",
-    "a smooth satin camisole with thin straps and a soft V neckline, no ruffles or frills",
+    "a smooth matte cotton camisole with thin straps and a soft V neckline, no ruffles or frills",
   ],
   background: ["soft cream", "pale ivory", "light warm gray", "pale pink-beige"],
 };
