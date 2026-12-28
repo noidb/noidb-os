@@ -46,6 +46,7 @@ Preserve the product's exact apparent size, proportions and scale relative to th
 
 COMPOSITION:
 ${slot.composition}
+VISIBLE ANATOMY LOCK — Never add any hand, finger, arm, shoulder, head, face, limb or other body part that is not visible in the FIRST original photo, even INSIDE the existing crop. If no hand is visible, there must be zero hands or fingers in the result: never add a hand holding the collar, touching the chest or presenting jewelry. Preserve the original visible body-part count and coverage. Do not reveal hidden anatomy or product links. This overrides styling, clothing, pose and reference-model instructions.
 
 MODEL REPLACEMENT — REQUIRED (not a beauty retouch):
 ${slot.model}
@@ -63,7 +64,7 @@ Crisp, realistic premium e-commerce photography. No added text, borders or decor
 /** 카테고리 추가 문장. product는 제품컷용(착용 조건 제외), wear는 착용컷용. 위에서부터 먼저 맞는 것 하나만 쓴다. */
 const CATEGORY_LINES: Array<{ match: RegExp; product: string; wear: string }> = [
   { match: /귀걸이|이어링|이어커프|피어싱/, product: "Preserve the exact post, clasp, hoop thickness, drop length, stone count and spacing.", wear: "Preserve the exact post, clasp, hoop thickness, drop length, stone count, spacing and original wearing position." },
-  { match: /목걸이|네크리스/, product: "Preserve the exact chain thickness, link pattern, drape, pendant size, bail shape, dark outlines and pendant details.", wear: "Preserve the exact chain thickness, link pattern, drape, pendant size, bail shape, dark outlines and pendant details." },
+  { match: /목걸이|네크리스/, product: "Preserve every individual visible link, connector, gap, clasp and end point at its original frame coordinates, exact chain thickness, link count, drape, length, pendant size, bail shape, dark outlines and pendant details. For multiple gold/silver/options, preserve each separate chain, original color, trajectory, connections, overlaps and ends; never merge, join, split, cross, reroute, shorten or rearrange chains. Replace support objects around the existing trajectories instead of moving the product to a new support.", wear: "Preserve every visible individual chain link, connector and gap at its original image coordinates, exact chain thickness, link count, length, drape, pendant size, bail shape, dark outlines and pendant details. Fit the new neckline and clothing around the original necklace; never shorten, tighten, flatten or raise the chain or expose previously hidden links." },
   { match: /반지/, product: "Preserve the exact band width, thickness, profile, stone setting and engravings.", wear: "Preserve the exact band width, thickness, profile, stone setting, engravings and fit." },
   { match: /발찌/, product: "Preserve the exact chain structure, thickness, charm count, spacing and drape.", wear: "Preserve the exact chain structure, thickness, charm count, spacing, drape and fit." },
   { match: /팔찌/, product: "Preserve the exact link count, chain thickness, clasp, charm placement and curvature.", wear: "Preserve the exact link count, chain thickness, clasp, charm placement, curvature and fit." },
@@ -82,11 +83,11 @@ export function categoryLine(category: unknown, wear: boolean) {
 
 export function backgroundLine(style: string) {
   const tone = style === "ivory"
-    ? "Use a very pale, near-white luxury ivory studio backdrop (#FFFEF8), without strong yellow or beige tones."
+    ? "Use a luxurious almost-white ivory studio backdrop (#FAFAF8), visually very close to neutral white. Absolutely no visible yellow, cream, beige, orange, brown or warm vintage cast; only imperceptible ivory warmth."
     : style === "modern"
       ? "Use a very pale, neutral light gray studio backdrop (#ECEEF0), without blue or dark tones."
-      : "Use a bright, clean, neutral white studio backdrop (#FFFFFF).";
-  return `${tone} The backdrop color must not tint the product.`;
+      : "Use a bright, clean, neutral white studio backdrop (#FFFFFF), with zero visible yellow, cream, beige, orange or brown tint.";
+  return `${tone} Use daylight-neutral white balance on all non-product surfaces, cloth, supports and shadows; preserve natural soft dimensional shadows without warm color cast. The selected theme overrides any conflicting backdrop color in the input or reference. The backdrop color must not tint the product.`;
 }
 
 const METALS: Record<string, string> = {
@@ -122,6 +123,7 @@ const WATERMARK_RULE = "These are shop-owned photos: remove watermarks and overl
 function productPrompt({ body, recolorTarget }: EditPromptInput) {
   const color = colorOption(body, recolorTarget, false);
   const hasStyleReference = body.hasStyleReference === true;
+  const textStyle = body.styleTextOnly === true ? oneLine(body.studioStyleText) : "";
   const thumbnail = body.slotRole === "thumbnail";
   const detail = body.slotRole === "detail";
   const measured = body.matchHex as ColorTarget | undefined;
@@ -134,13 +136,15 @@ function productPrompt({ body, recolorTarget }: EditPromptInput) {
     body.slotRole === "detail" ? "DETAIL SHOT: keep the same magnification, angle and crop; never zoom out or draw parts that are outside the frame." : "",
     categoryLine(body.category, false),
     thumbnail
-      ? `THUMBNAIL: pure neutral white seamless background (#FFFFFF), no decorative props or loose display tags; if a product physically needs support to retain its original shape and placement, replace it with the least visible plain white unprinted support that maintains the exact contact geometry. Soft realistic contact shadow. ${hasStyleReference ? "Match the reference lighting and white balance only; never copy its background, props, product or color." : ""}`
+      ? `THUMBNAIL: pure neutral white seamless background (#FFFFFF), no decorative props or loose display tags; if a product physically needs support to retain its original shape and placement, replace it with the least visible plain white unprinted support that maintains the exact contact geometry. Soft realistic contact shadow. ${hasStyleReference ? "Match the reference lighting direction only; the selected neutral white balance overrides the reference; never copy its background, props, product or color." : ""}`
       : hasStyleReference
         ? `STYLE REFERENCE — SAME PRODUCT PHOTO SET: the SECOND input image is a finished photo from this shop. Match its backdrop tone, surface material, restrained NEW prop theme (not the original scene), light direction, brightness, white balance and natural shadow softness${measured?.bg ? ` (clean backdrop color about ${measured.bg})` : ""}. Keep the studio set visually consistent across photos, never copy its product, arrangement, angle, crop or option color. If an older style reference contains original props, use its neutral tone and lighting only; substitute a visibly new unprinted prop design rather than copying those old props.`
         : backgroundLine(String(body.style || "clean")),
+    thumbnail ? backgroundLine("clean") : backgroundLine(String(body.style || "clean")),
+    textStyle ? (thumbnail ? `STYLE REFERENCE (TEXT ONLY): match only the light direction and shadow softness from ${textStyle}; ignore other styling attributes. Keep pure white and no decorative props.` : `STYLE REFERENCE — SAME PRODUCT PHOTO SET (TEXT ONLY): match these studio attributes only: ${textStyle}. Never recreate a previously generated product or placement. Selected backdrop tone takes precedence. Use a new support fitted to the original product geometry.`) : "",
     thumbnail ? "" : detail
       ? "RESTYLING REQUIRED: make the non-product backdrop visibly different from the original, not merely a white balance change. Keep exact original magnification and angle. Where there is empty space, introduce a clearly visible restrained white or ivory cloth fold or simple dish edge, matching the same set’s style reference if supplied. For tight crops, visibly change the background surface texture and directional lighting without covering or moving the product."
-      : hasStyleReference
+      : (hasStyleReference || body.styleTextOnly === true)
         ? "RESTYLING REQUIRED: make the background visibly different from the first input while matching the reference set’s tasteful minimal styling. In empty space use the same subtle white or ivory silk folds or simple ceramic dish theme. Preserve every original product position and angle; never copy the reference’s product arrangement or introduce clutter."
         : "RESTYLING: give the photo a visibly new premium studio setting instead of merely erasing or recoloring the source background. In free background space, always use one restrained white or ivory accent (subtle silk or linen folds, or a simple ceramic dish or tray). A tiny white flower or petal is allowed only at the far edge if it cannot compete with or cover the product. Keep most of the background clean and spacious. Never use bouquets, dense flowers, multiple competing props, busy patterns, colorful decor or foreground obstructions. If space is too tight, use only subtle clean surface texture and natural shadows.",
     color,
@@ -179,7 +183,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
       : DEFAULT_COMPOSITION;
 
   const face = noFace
-    ? `The face is not in this photo: keep the same close crop and never add a face, head, shoulders or any body part outside the frame. This is still a NEW model, not a retouch or zoom of the original: recreate the visible skin and exposed ear or other body part with natural new anatomy and a coordinated fair complexion, while holding the product and the exact local contact points fixed in the frame. For an ear close-up, preserve the original earring position, size, attachment and head angle, but make the surrounding hair visibly different in strand direction, sweep, parting, texture or arrangement, following the set hairstyle where provided. Do not merely tint the original hair, smooth the ear or enlarge the ear and jewelry together.${isMan ? " The visible hands, neck and chest stay clearly masculine." : ""}`
+    ? `The face is not in this photo: keep the same close crop and never add a face, head, shoulders or any body part that was not visible in the FIRST photo, even inside the frame. This is still a NEW model, not a retouch or zoom of the original: recreate the visible skin and exposed ear or other body part with natural new anatomy and a coordinated fair complexion, while holding the product and the exact local contact points fixed in the frame. For an ear close-up, preserve the original earring position, size, attachment and head angle, but make the surrounding hair visibly different in strand direction, sweep, parting, texture or arrangement, following the set hairstyle where provided. Do not merely tint the original hair, smooth the ear or enlarge the ear and jewelry together.${isMan ? " The visible hands, neck and chest stay clearly masculine." : ""}`
     : anchor && body.lookReferenceFaceVisible !== false
       ? "Give the model the face of the person in the SECOND input image wherever the face is visible. Use its new facial features, not the original model’s. Pose, gaze, crop and product come from the FIRST image."
       : faceRef
@@ -254,6 +258,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
     wearCommon({ colors: color ? "original colors (except the color option below)" : "original colors", trueColors: color ? "original colors (apart from the color option below)" : "original colors", composition, model }),
     categoryLine(body.category, true),
     background,
+    backgroundLine(String(body.style || "clean")),
     color,
     request,
     shapeReference,
