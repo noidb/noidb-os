@@ -47,6 +47,7 @@ import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { assertFolderExists, loadPreparedDetail, loadPreparedPhotos, recordedPhotoPaths, type PreparedDetail } from "@/lib/image-search/browser-folder";
 import { brushToSourceFrac, canvasToSource, cropQuality, defaultFitAdjust, extendToSquareCanvas, fitToWhiteCanvas, drawSquareCrop, makePreviewSource, maxZoomForQuality, removeBlemishes, renderSquareCrop, sharpenAmount, sourceToCanvas, type BlemishStroke, type FitAdjust, type SquareCrop } from "@/lib/thumbnail/fit";
 import { deleteDraftBackup, deleteAllDraftBackups, getDraftBackup, listDraftBackups, archiveQuotePrevious, deleteProductDraft, deleteQuoteSnapshots, getQuotePrevious, getQuoteSnapshot, getProductDraft, listProductDrafts, listQuotePreviousModels, saveProductDraft, saveQuoteSnapshot, getPhotoReturnDraft, savePhotoReturnDraft, type ProductDraftRecord } from "@/lib/drafts/idb";
+import { DRIVE_DRAFT_FOLDER, rememberDraftDelete, syncDraftsWithDrive, uploadDraftToDrive } from "@/lib/drafts/drive";
 import { mergeProductDrafts, readDraftResponse, type ListedProductDraft } from "@/lib/drafts/records";
 import { ensureNoidbActionSession } from "@/lib/wms/noidb-action-session-client";
 import { submitReview } from "@/lib/review/client";
@@ -3115,6 +3116,40 @@ export default function Home() {
   };
   };
 
+  /** 임시저장 사본을 두는 구글드라이브 폴더. ask=true는 버튼을 누른 순간에만(크롬이 허용 창을 띄운다). */
+  const openDraftDriveDir = async (ask: boolean): Promise<FileSystemDirectoryHandle | null> => {
+    if (!supportsDirectoryPicker()) return null;
+    const saved = dbHandle || await loadDirectoryHandle();
+    if (!saved) return null;
+    const granted = ask ? await ensureReadWritePermission(saved) : await saved.queryPermission({ mode: "readwrite" }) === "granted";
+    if (!granted) return null;
+    const root = await resolveProductDbRoot(saved);
+    if (root.name !== "상품등록자동저장") return null;
+    if (!dbHandle) { setDbHandle(root); setDbFolderName(root.name); setDbStatus(`저장폴더 연결 완료: ${root.name}`); }
+    return root.getDirectoryHandle(DRIVE_DRAFT_FOLDER, { create: true });
+  };
+  const DRIVE_NOT_CONNECTED = "다른 컴퓨터에서 사진까지 열려면 '상품등록자동저장' 폴더를 연결(허용)해 주세요.";
+
+  const syncDrafts = async (ask: boolean) => {
+    try {
+      const dir = await openDraftDriveDir(ask);
+      if (!dir) { if (ask) setDraftStatus(DRIVE_NOT_CONNECTED); return; }
+      const { pulled, pushed, waiting, failed } = await syncDraftsWithDrive(dir, setDraftStatus);
+      if (pulled || pushed) await refreshDrafts();
+      const notes = [
+        pulled ? `다른 컴퓨터 저장본 ${pulled}개를 가져왔습니다.` : "",
+        pushed ? `${pushed}개를 구글드라이브에 올렸습니다. 드라이브 동기화가 끝날 때까지 컴퓨터를 켜 두세요.` : "",
+        waiting ? `${waiting}개는 드라이브 동기화가 덜 끝났습니다. 잠시 뒤 '임시저장 목록'을 다시 눌러 주세요.` : "",
+        failed ? `${failed}개는 옮기지 못했습니다. 다시 눌러 주세요(이 컴퓨터 저장본은 그대로입니다).` : "",
+      ].filter(Boolean).join(" ");
+      if (notes) setDraftStatus(notes); else if (ask) setDraftStatus("임시저장이 구글드라이브와 맞춰져 있습니다.");
+    } catch (error) {
+      if (ask) setDraftStatus(`구글드라이브 임시저장 확인 실패: ${error instanceof Error ? error.message : "폴더 연결을 확인해주세요."}`);
+    }
+  };
+  // 폴더 허용이 남아 있으면 화면을 열기만 해도 주고받는다(허용 창은 띄우지 않는다).
+  useEffect(() => { void syncDrafts(false); }, []);
+
   const refreshDrafts = async () => {
     const revision = ++draftRefreshRef.current;
     const results = await Promise.allSettled([
@@ -3165,11 +3200,13 @@ export default function Home() {
         const response = await postGoogleSheet({ action: "cloudDraftDelete", model: record.model });
         await readDraftResponse(response);
         await deleteProductDraft(record.model);
+        rememberDraftDelete([record.model]);
         return null;
       } catch (error) {
         return { record, message: error instanceof Error ? error.message : "다시 시도해주세요." };
       }
     }));
+    void syncDrafts(false);
     const failed = results.filter((item): item is { record: ListedProductDraft; message: string } => item !== null);
     if (failed.length) {
       setDrafts(current => mergeProductDrafts(current, failed.map(item => item.record)));
@@ -3209,6 +3246,8 @@ export default function Home() {
     draftSavingRef.current = true;
     setDraftSaving(true);
     setDraftStatus("이 기기에 임시저장 중...");
+    // 크롬의 폴더 허용 창은 버튼을 누른 직후에만 뜨므로 저장보다 먼저 연다.
+    const driveDir = await openDraftDriveDir(revealList).catch(() => null);
     const record = buildDraftRecord(revealList ? "임시저장 버튼" : "전체 파일 저장 끝");
     try {
       await saveProductDraft(record);
@@ -3225,6 +3264,17 @@ export default function Home() {
     }).catch(() => undefined);
     if (revealList) setShowDrafts(true);
     setDraftStatus(`${record.model} · 이 기기에 이미지와 입력내용을 저장했습니다. 다른 기기 동기화 중...`);
+    let driveNote = DRIVE_NOT_CONNECTED;
+    if (driveDir) {
+      setDraftStatus(`${record.model} · 이 기기에 저장했습니다. 사진을 구글드라이브에 올리는 중...`);
+      try {
+        driveNote = await uploadDraftToDrive(driveDir, record)
+          ? "사진까지 구글드라이브에 저장했습니다. 드라이브 동기화가 끝나면 다른 컴퓨터에서 열 수 있습니다."
+          : "구글드라이브에 더 새로운 저장본이 있어 덮지 않았습니다.";
+      } catch (error) {
+        driveNote = `구글드라이브 저장 실패: ${error instanceof Error ? error.message : "폴더 연결을 확인해주세요."}`;
+      }
+    }
     try {
       try {
         localStorage.removeItem(DRAFT_STORAGE_KEY);
@@ -3242,9 +3292,9 @@ export default function Home() {
       }, AbortSignal.timeout(15000));
       const cloudResult = await readDraftResponse(cloudResponse);
       if (cloudResult.ok !== true) throw new Error("동기화 저장 완료를 확인하지 못했습니다.");
-      setDraftStatus(`${record.model} 임시저장 완료 · 이 기기에는 이미지까지 저장했고, 다른 기기에는 기본정보를 동기화했습니다.`);
+      setDraftStatus(`${record.model} 임시저장 완료 · ${driveNote}`);
     } catch (error) {
-      setDraftStatus(`${record.model} · 이 기기에 임시저장 완료. 임시저장 목록에서 다시 불러올 수 있습니다. 다른 기기 동기화 실패: ${error instanceof Error ? error.message : "연결을 확인해주세요."}`);
+      setDraftStatus(`${record.model} · 이 기기에 임시저장 완료. 임시저장 목록에서 다시 불러올 수 있습니다. ${driveNote} 기본정보 동기화 실패: ${error instanceof Error ? error.message : "연결을 확인해주세요."}`);
     } finally {
       draftSavingRef.current = false;
       setDraftSaving(false);
@@ -3382,7 +3432,7 @@ export default function Home() {
     restoreRegistrationReady(data.registrationUploadReady, String(data.product?.category || ""), String(data.product?.modelName || record.model || ""));
     setShowDrafts(false);
     setDraftStatus(data.cloudOnly
-      ? `${record.model} 기본정보를 불러왔습니다. 다른 기기의 이미지는 다시 올려주세요.`
+      ? `${record.model} 기본정보만 불러왔습니다. 사진은 저장한 컴퓨터에서 '임시저장 목록'을 한 번 연 뒤, 드라이브 동기화가 끝나면 여기서 '임시저장 목록'을 다시 눌러 주세요.`
       : `${record.model} 임시저장을 불러왔습니다.`);
   };
 
@@ -4746,6 +4796,7 @@ export default function Home() {
   const openDraftsAndScroll = () => {
     setShowDrafts(true);
     void refreshDrafts();
+    void syncDrafts(true);
     refreshReviewItems();
     window.setTimeout(() => document.getElementById("product-draft-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
   };
@@ -4771,7 +4822,7 @@ export default function Home() {
             <Link className="imageGeneratorLink" href={photoSelectHref} onClick={event => void openPhotoSelect(event, photoSelectHref)}>제품사진선택</Link>
             <button className="draftLoadButton" type="button" onClick={() => {
               setShowDrafts(value => !value);
-              if (!showDrafts) { void refreshDrafts(); refreshReviewItems(); }
+              if (!showDrafts) { void refreshDrafts(); void syncDrafts(true); refreshReviewItems(); }
             }}>임시저장 불러오기</button>
             <button className="resetAllButton" type="button" onClick={resetAll}>전체 초기화</button>
             <a className="imageGeneratorLink" style={{ gridColumn: "1 / -1" }} href={`/shoot-3d?model=${encodeURIComponent(model.trim())}&category=${encodeURIComponent(product.category)}`} target="_blank" rel="noreferrer">3D 촬영 · 세트 썸네일 맡기기</a>
