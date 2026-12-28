@@ -60,11 +60,31 @@ assert.ok(Math.abs(after[(150*side+132)*3]-152)<5,"protected source stays at ori
 assert.ok(Math.abs(after[(150*side+110)*3]-233)<5,"hole uses new background");
 assert.ok(Math.abs(after[(0)*3]-233)<5,"unprotected scene uses generated photo");
 await assert.rejects(()=>compositeProtectedProduct(photo,generated,512),/크기/);
-const auto=await makeProductProtection("data:image/png;base64,"+png.toString("base64"),undefined,"earrings","not-called",[75/256*1000,104/256*1000,145/256*1000,184/256*1000]);
-assert.equal(auto?.method,"automatic");
-assert.equal(auto?.alpha[150*side+110],0);
-const blank=await sharp({create:{width:side,height:side,channels:3,background:"#eeeeee"}}).png().toBuffer();
-assert.equal(await makeProductProtection("data:image/png;base64,"+blank.toString("base64"),undefined,"earrings","not-called",[250,250,500,500]),null);
+const originalFetch=globalThis.fetch;
+let verification="MASK: exact", verifyCalls=0;
+try {
+  globalThis.fetch=async (url,options)=>{
+    assert.equal(url,"https://api.openai.com/v1/responses");
+    const body=JSON.parse(options.body),content=body.input[0].content;
+    assert.match(content[0].text,/Validate the candidate protection mask/);
+    assert.equal(content.filter(x=>x.type==="input_image").length,2);
+    verifyCalls++;
+    return Response.json({output:[{content:[{text:verification}]}]});
+  };
+  const box=[75/256*1000,104/256*1000,145/256*1000,184/256*1000];
+  const url="data:image/png;base64,"+png.toString("base64");
+  const auto=await makeProductProtection(url,undefined,"earrings","not-called",box);
+  assert.equal(auto?.method,"automatic");
+  assert.equal(auto?.alpha[150*side+110],0);
+  assert.equal(verifyCalls,1);
+  verification="MASK: reject";
+  assert.equal(await makeProductProtection(url,undefined,"earrings","not-called",box),null);
+  verification="uncertain";
+  assert.equal(await makeProductProtection(url,undefined,"earrings","not-called",box),null);
+  const blank=await sharp({create:{width:side,height:side,channels:3,background:"#eeeeee"}}).png().toBuffer();
+  assert.equal(await makeProductProtection("data:image/png;base64,"+blank.toString("base64"),undefined,"earrings","not-called",[250,250,500,500]),null);
+  assert.equal(verifyCalls,3);
+} finally {globalThis.fetch=originalFetch;}
 const rect=await sharp({create:{width:160,height:320,channels:3,background:"#aa8866"}}).png().toBuffer();
 const rectMask=Buffer.alloc(160*320*4);
 for(let y=100;y<120;y++)for(let x=75;x<85;x++)rectMask[(y*160+x)*4+3]=255;
