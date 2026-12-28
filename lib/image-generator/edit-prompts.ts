@@ -1,0 +1,253 @@
+/**
+ * AI 편집(제품컷·착용컷) gpt-image-2 지시문.
+ * 2026-12-28 길고 서로 충돌하던 지시문을 사용자가 정한 사양으로 교체했다. 이전 원문: docs/prompt-backup-20261228/
+ * 조합 순서: 공통 → 카테고리 → 배경 → 사용자가 고른 옵션. 선택하지 않은 옵션 문장은 넣지 않는다.
+ * 소재·광택은 '자동'(원본 소재대로)이 기본이며 공통 지시문에 이미 들어 있어 따로 덧붙이지 않는다.
+ */
+
+export type EditPromptInput = {
+  body: Record<string, unknown>;
+  /** 색을 바꿀 대상 상품(영어). */
+  recolorTarget: string;
+  /** '모델 요청' 글(한 줄로 정리한 것). */
+  modelNote: string;
+  /** 모델 요청에 포즈를 직접 적었는지. */
+  poseRequested: boolean;
+};
+
+const productCommon = (colors: string) => `Edit the input photograph, not the product design.
+
+PRODUCT FIDELITY — Highest priority:
+Preserve the exact product geometry, size, count, proportions, position, camera angle, ${colors}, materials, textures, patterns, stitching, hardware, engravings and physical logos. Preserve the original crop and all visible product details. Never redesign or reconstruct intact product areas.
+
+SELECTIVE RETOUCH:
+Remove photographic haze, dust and temporary surface blemishes. Restore only clearly identifiable details obscured by glare or blur, following the original geometry. Preserve true product colors, dark outlines, recesses and lettering. Enhance existing natural reflections on glossy metal and gemstones; retain matte finishes and fabric texture. Maintain natural contrast and crisp detail without overexposure, artificial sparkle or color shifts.
+
+BACKGROUND:
+Remove unrelated objects and authorized photographic text overlays. Preserve all objects physically supporting the product, including their shape, position and contact points. Keep existing white, transparent and ivory supports unchanged in color; recolor other supports to white while preserving their material and texture. Keep every visible prop rim and outline continuous and natural. Use soft, realistic contact shadows. Never reposition the product to fit the background.
+
+OUTPUT:
+Professional e-commerce photography, sharp and realistic, without haze, added text, decorative effects or borders. Preserve the original framing.`;
+
+const DEFAULT_COMPOSITION = "Keep the original crop, camera angle, distance, body pose, head orientation, gaze, expression, hand position and anatomy. Preserve the original product visibility and occlusion. Do not reveal hidden product or body parts.";
+
+const wearCommon = (slot: { colors: string; composition: string; model: string }) => `Edit the input wear photograph while preserving the exact product.
+
+PRODUCT FIDELITY — Highest priority:
+Preserve the product's exact shape, size, count, thickness, proportions, position, wearing angle, ${slot.colors}, materials, finish, patterns, hardware, engravings and physical logos. Preserve all original coverage and contact points. Never move, resize, redesign or redraw intact product areas.
+
+PRODUCT SCALE AND FIT LOCK:
+Preserve the product's exact apparent size, proportions and scale relative to the model's body and relevant body parts. Maintain the original fit, wearing position, contact points, coverage, chain thickness, component dimensions and body-to-product size ratio. Keep the original camera distance, zoom, angle and framing. Never enlarge, shrink, stretch, shorten or reposition the product for aesthetic improvement. Changes to the model's appearance must not alter the product's scale or fit.
+
+COMPOSITION:
+${slot.composition}
+
+MODEL:
+${slot.model}
+
+BACKGROUND:
+Remove unrelated room objects and clutter. Maintain clear separation between clothing and the background through natural lighting and subtle shadows.
+
+PRODUCT RETOUCH:
+Restore only clearly identifiable details obscured by glare or blur. Preserve original colors, black details, lettering, chain thickness, material texture and natural contrast. Enhance existing reflections on glossy surfaces without artificial sparkle. Retain matte finishes. Avoid haze, whitening, color casts and overexposure.
+
+OUTPUT:
+Crisp, realistic premium e-commerce photography. No added text, borders or decorative effects. Product accuracy takes precedence over every aesthetic change.`;
+
+/** 카테고리 추가 문장. product는 제품컷용(착용 조건 제외), wear는 착용컷용. 위에서부터 먼저 맞는 것 하나만 쓴다. */
+const CATEGORY_LINES: Array<{ match: RegExp; product: string; wear: string }> = [
+  { match: /귀걸이|이어링|이어커프|피어싱/, product: "Preserve the exact post, clasp, hoop thickness, drop length, stone count and spacing.", wear: "Preserve the exact post, clasp, hoop thickness, drop length, stone count, spacing and original wearing position." },
+  { match: /목걸이|네크리스/, product: "Preserve the exact chain thickness, link pattern, drape, pendant size, bail shape, dark outlines and pendant details.", wear: "Preserve the exact chain thickness, link pattern, drape, pendant size, bail shape, dark outlines and pendant details." },
+  { match: /반지/, product: "Preserve the exact band width, thickness, profile, stone setting and engravings.", wear: "Preserve the exact band width, thickness, profile, stone setting, engravings and fit." },
+  { match: /발찌/, product: "Preserve the exact chain structure, thickness, charm count, spacing and drape.", wear: "Preserve the exact chain structure, thickness, charm count, spacing, drape and fit." },
+  { match: /팔찌/, product: "Preserve the exact link count, chain thickness, clasp, charm placement and curvature.", wear: "Preserve the exact link count, chain thickness, clasp, charm placement, curvature and fit." },
+  { match: /머플러|목도리|스카프|넥워머|숄/, product: "Preserve the exact fabric weave, thickness, pattern, folds, drape, fringe and visible length.", wear: "Preserve the exact fabric weave, thickness, pattern, folds, drape, fringe and visible length." },
+  { match: /장갑/, product: "Preserve the exact finger lengths, glove shape, cuff length, seams and knit texture.", wear: "Preserve the exact finger lengths, glove shape, cuff length, seams, knit texture and original fit." },
+  { match: /헤어|머리띠|머리핀|집게/, product: "Preserve the exact clip, pin or band geometry, teeth and hinge.", wear: "Preserve the exact clip, pin or band geometry, teeth, hinge, placement and supporting hairstyle." },
+  { match: /모자|버킷|비니|캡|베레|햇|벙거지/, product: "Preserve the exact crown shape, brim curvature, depth, seams and fabric texture.", wear: "Preserve the exact crown shape, brim curvature, depth, seams, fabric texture and original coverage." },
+  { match: /가방|백팩|숄더백|크로스백|토트|파우치/, product: "Preserve the exact bag silhouette, dimensions, strap width and length, stitching, hardware, closures and material grain.", wear: "Preserve the exact bag silhouette, dimensions, strap width and length, stitching, hardware, closures and material grain." },
+];
+
+export function categoryLine(category: unknown, wear: boolean) {
+  const value = String(category || "").trim();
+  const found = value ? CATEGORY_LINES.find(item => item.match.test(value)) : undefined;
+  return found ? (wear ? found.wear : found.product) : "";
+}
+
+export function backgroundLine(style: string) {
+  const tone = style === "ivory"
+    ? "Use a very pale, near-white luxury ivory studio backdrop (#FFFEF8), without strong yellow or beige tones."
+    : style === "modern"
+      ? "Use a very pale, neutral light gray studio backdrop (#ECEEF0), without blue or dark tones."
+      : "Use a bright, clean, neutral white studio backdrop (#FFFFFF).";
+  return `${tone} The backdrop color must not tint the product.`;
+}
+
+const METALS: Record<string, string> = {
+  rosegold: "rose gold (warm pinkish copper-gold)",
+  silver: "polished silver (cool white-gray metal with darker gray reflections, never flat white)",
+  gold: "warm classic yellow gold",
+  black: "glossy jet-black plated metal",
+  white: "glossy pearl-white plated metal",
+};
+const FABRIC = /머플러|목도리|스카프|넥워머|모자|버킷|비니|캡|베레|장갑|가방/;
+
+type ColorTarget = { product: string; multi?: boolean; bg?: string };
+
+/** 색 관련 옵션(하나만 적용). 색을 바꾸지 않으면 null. */
+function colorOption(body: Record<string, unknown>, target: string, wear: boolean) {
+  const color = String(body.color || "original");
+  if (body.hasColorReference === true) {
+    const finish = FABRIC.test(String(body.category || "")) ? "" : " For jewelry metal, also match the sample's matte and polished balance, contrast and dark gaps between links.";
+    return `COLOR OPTION: recolor only the ${target} to match the product color in the LAST input image. That image is a color sample only: never copy its shape, items or composition.${finish} This is the only permitted color change.`;
+  }
+  if (METALS[color]) return `COLOR OPTION: recolor only the metal parts of the product to ${METALS[color]}, keeping every link and part shape, finish, reflections and dark gaps. Stones, pearls, enamel, leather and black decoration keep their own colors. This is the only permitted color change.`;
+  if (color === "navy") return `COLOR OPTION: recolor only the ${target} to a soft muted steel-blue navy (about #4F6A8F; not dark, royal or purple), keeping its texture, folds and shading. Other items keep their colors. This is the only permitted color change.`;
+  const measured = body.matchHex as ColorTarget | undefined;
+  const hex = measured && !measured.multi ? ` The measured product body color is about ${measured.product}.` : "";
+  if (body.matchProductColor === true && !wear) return `COLOR OPTION: the SECOND input image shows the same product in better light. Match each part's true color, brightness and gloss to it; which part has which color, and all geometry, come from the FIRST image.${hex}`;
+  if (body.hexOnly === true && measured && !wear) return `COLOR OPTION: recolor the product body to about ${measured.product}; metal parts keep their own color.`;
+  return "";
+}
+
+const SQUARE_RULE = "The output is square: if the input is not square, extend only the background; never stretch, rescale or crop the product.";
+const WATERMARK_RULE = "These are shop-owned photos: remove watermarks and overlaid text completely, including very faint semi-transparent ones, but never lettering that is physically on the product.";
+
+function productPrompt({ body, recolorTarget }: EditPromptInput) {
+  const color = colorOption(body, recolorTarget, false);
+  const hasStyleReference = body.hasStyleReference === true;
+  const measured = body.matchHex as ColorTarget | undefined;
+  const note = oneLine(body.outfitNote);
+  // 착용컷용 의상·모델 글이 칸에 남아 있으면 제품컷에는 보내지 않는다.
+  const productNote = WEAR_ONLY_WORDS.test(note) ? "" : note;
+  return join([
+    productCommon(color ? "original colors (except the color option below)" : "original colors"),
+    categoryLine(body.category, false),
+    hasStyleReference
+      ? `STYLE REFERENCE: the SECOND input image is a finished photo from this shop. Copy only its backdrop and surface material, color, lighting direction, brightness and white balance${measured?.bg ? ` (clean backdrop color about ${measured.bg})` : ""}. Never copy its product, arrangement, angle or crop.`
+      : backgroundLine(String(body.style || "clean")),
+    color,
+    [
+      "Also remove paper tags, display cards, price labels, loose decorations and other products beside this one; several colors or copies of this product arranged together as one set all stay.",
+      "If removing a tag leaves a post, clasp or link cut off, complete only that hidden part by copying the matching visible piece in this photo.",
+      WATERMARK_RULE,
+      SQUARE_RULE,
+    ].join("\n"),
+    productNote ? `USER REQUEST (never overrides product fidelity or framing): "${productNote}"` : "",
+  ]);
+}
+
+type Look = { clothing?: string; garment?: string; hair?: string; background?: string; face?: string };
+
+function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromptInput) {
+  const color = colorOption(body, recolorTarget, true);
+  const look = (body.look || {}) as Look;
+  // 기준 착용컷을 두 번째 사진으로 보내는 경우 / 사진은 못 보내고 읽어 둔 글만 쓰는 경우.
+  const anchor = body.hasLookReference === true;
+  const anchorText = !anchor && body.lookFromReference === true;
+  const faceRef = body.hasFaceReference === true && !anchor;
+  const anchored = anchor || anchorText || body.anchorUsed === true;
+  const noFace = body.faceVisibleRead === false;
+  const isMan = String(body.modelGender || "") === "male";
+  // 사용자 확정(2026-12-28): 모델은 무조건 20대 한국인. 원본(또는 상품)이 남성일 때만 남성.
+  const person = isMan ? "a young Korean man in his 20s" : "a young Korean woman in her 20s";
+  const poseOverride = Boolean(modelNote) && poseRequested;
+  const poseVary = body.poseVary === true && !anchored && !poseOverride;
+
+  const composition = poseOverride
+    ? "Keep the original crop, camera angle, distance and anatomy. Follow the head direction, gaze, expression or hand position asked in the model request; keep the product fully visible and unchanged, moving a hand away rather than the product."
+    : poseVary
+      ? "Keep the original crop, camera angle, distance and anatomy. Change the head angle, gaze and hand position only slightly (about 10 to 20 degrees) while keeping the product fully visible and unchanged."
+      : DEFAULT_COMPOSITION;
+
+  const face = noFace
+    ? `The face is not in this photo: keep the same close crop and never add a face, head, shoulders or any body part outside the frame.${isMan ? " The visible hands, neck and chest stay clearly masculine." : ""}`
+    : anchor
+      ? "Give the model the face of the person in the SECOND input image wherever the face is visible. That image defines identity only: pose, gaze, crop and product come from the FIRST image."
+      : faceRef
+        ? "Give the model the face of the person in the SECOND input image, a new model for this set, wherever the face is visible. It defines identity only: pose, gaze, face size and crop come from the FIRST image."
+        : anchorText && look.face
+          ? `Give the model this face, used for every photo of the set: ${look.face}.`
+          : `Create a distinctly different natural face of ${person} wherever the face is visible.`;
+
+  const originalHair = String(body.originalHair || "");
+  const hairColor = anchor ? "the hair color of the reference model" : anchorText && look.hair ? look.hair
+    : originalHair === "dark" ? "a deep dark chocolate brown" : originalHair === "light" ? "a natural deep black" : "";
+  // 긴 머리를 푼 경우에만 결을 반대로(사용자 확정). 기준 착용컷, 남성, 헤어 액세서리, 올림·짧은 머리는 그대로. 웨이브는 강하지 않게.
+  const shape = String(body.originalHairShape || "");
+  const flip = anchor || anchorText || isMan || noFace || /헤어|머리띠|머리핀|집게/.test(String(body.category || "")) ? ""
+    : shape === "straight" ? "a soft, subtle, natural wave (gentle loose bends from mid-length to the ends, never tight or strong curls)"
+      : shape === "wavy" ? "smooth straight hair"
+        : "";
+  const hairChange = hairColor ? `Change hair color to ${hairColor}` : "Change hair color naturally";
+  const hair = noFace ? ""
+    : flip ? `${hairChange} and restyle the loose hair to ${flip}, keeping the same length, never covering the product.`
+      : `${hairChange} while preserving hair length, shape and product contact.`;
+
+  const outfit = String(body.outfit || "auto");
+  const outfitNote = oneLine(body.outfitNote);
+  const season = outfit === "winter" ? "winter clothing such as a knit, turtleneck or coat (no bare shoulders)" : outfit === "summer" ? "light summer clothing" : "";
+  const men = isMan ? "men's " : "";
+  const garment = outfitNote
+    ? `clothing exactly as requested: "${outfitNote}"${season ? `, fitting ${season}` : ""}`
+    : anchor
+      ? "the same clothing as worn by the reference model"
+      : anchorText && look.clothing
+        ? `${look.clothing} ${look.garment || "clothing"}`
+        : season ? `elegant plain white ${men}${season}` : `elegant plain white ${men}clothing`;
+
+  const model = [
+    face,
+    noFace ? "" : `The model is always ${person}.`,
+    isMan && !noFace ? "The model is a man: keep a clearly masculine face, neck and hair, with no makeup or feminine styling." : "",
+    "Retouch skin to a clean, luminous neutral tone with realistic texture. Remove tattoos and authorized photographic text overlays.",
+    hair,
+    "If the person holds an object that is not the product (such as a phone, cup or card), replace it with a clearly different everyday object of similar size, with the same grip, position and angle, never covering the product.",
+    `Replace existing non-product clothing with ${garment} within its original visible area. Do not add clothing or accessories where none existed.`,
+  ].filter(Boolean).join(" ");
+
+  const background = anchor
+    ? "Use the same backdrop color and lighting as in the SECOND input image."
+    : anchorText && look.background
+      ? `Use this studio backdrop, the same as the rest of the set: ${look.background}.`
+      : backgroundLine(String(body.style || "clean"));
+
+  const request = modelNote
+    ? anchored
+      ? `MODEL REQUEST: follow only the pose, gaze, expression or hand position in "${modelNote}".`
+      : `MODEL REQUEST (applies to the person only, never to the product): "${modelNote}". Where it names face features or hair, it replaces the defaults above, but the model stays ${person}.`
+    : "";
+
+  const shapeReference = body.hasShapeReference === true
+    ? `The ${body.shapeRefLast === false ? "second-to-last" : "LAST"} input image is a product-only photo of the same product: use it only to understand its true construction and part colors where the worn photo hides them. Angle, size and position stay as in the FIRST image.`
+    : "";
+
+  return join([
+    wearCommon({ colors: color ? "original colors (except the color option below)" : "original colors", composition, model }),
+    categoryLine(body.category, true),
+    background,
+    color,
+    request,
+    shapeReference,
+    [
+      body.fullBody === true ? "This is a full-body photo: keep the same head-to-hem framing." : "",
+      noFace ? "" : "If a phone or hand covers part of the face, draw every uncovered feature completely.",
+      WATERMARK_RULE,
+      SQUARE_RULE,
+    ].filter(Boolean).join("\n"),
+  ]);
+}
+
+const WEAR_ONLY_WORDS = /셔츠|블라우스|니트|스웨터|가디건|원피스|드레스|코트|자켓|재킷|점퍼|패딩|티셔츠|맨투맨|후드|스카프|목도리|머플러|치마|스커트|바지|팬츠|청바지|데님|정장|수트|의상|옷|착용|모델|머리|헤어|얼굴|포즈|shirt|blouse|knit|sweater|cardigan|dress|coat|jacket|hoodie|scarf|skirt|pants|jeans|suit|outfit|wearing|model|hair|face|pose/i;
+
+function oneLine(value: unknown) {
+  return String(value || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+}
+
+function join(parts: string[]) {
+  return parts.filter(Boolean).join("\n\n");
+}
+
+export function buildEditPrompt(input: EditPromptInput) {
+  return String(input.body.sectionKind || "product") === "wear" ? wearPrompt(input) : productPrompt(input);
+}
