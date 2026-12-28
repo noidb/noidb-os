@@ -27,6 +27,7 @@ import { buildSkuRows, costWithVat, missingColorCodeMessage, missingColorCodes, 
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
+import { AI_RESULTS_CHANGED_EVENT, aiModelKey, deleteAiResults, listAiResults, type AiResult } from "@/lib/image-generator/ai-results";
 import { addKeptPhoto, deleteKeptPhotos, getKeptPhoto, getKeptPhotosForModel, listKeptPhotos } from "@/lib/image-generator/kept-photos";
 import ProductPatchModal, { type PatchCandidate } from "./ProductPatchModal";
 import { runBundleRegistration, readRegisteredModels, clearRegisteredModel } from "@/lib/supplier/bundle-register";
@@ -146,7 +147,7 @@ async function analysisPhotoDataUrl(photo: ProductPhoto): Promise<string> {
 }
 // originDataUrl: 위 이미지 목록에서 칸으로 끌어올 때의 "목록 모양" 그대로의 사진. 삭제하면 편집본이 아니라 이걸로 목록에 돌아간다.
 // kind: AI 사진편집에서 확인한 제품컷·착용컷 구분(빈 칸 자동 채우기에 쓴다).
-type SlotImage = { prePatch?: string; aiResult?: { dataUrl: string; source?: string; crop?: SquareCrop; preEnhance?: string; originDataUrl?: string; ai?: boolean }; beforeAi?: string; beforeAiCrop?: SquareCrop; preEnhance?: string; review?: string; ai?: boolean; keepDup?: boolean; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
+type SlotImage = { prePatch?: string; aiResult?: { dataUrl: string; source?: string; crop?: SquareCrop; preEnhance?: string; originDataUrl?: string; ai?: boolean }; beforeAi?: string; beforeAiCrop?: SquareCrop; preEnhance?: string; review?: string; ai?: boolean; keepDup?: boolean; aiAuto?: string; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
 // preEraseSource: 잡티 지우기를 처음 하기 직전의 원본 사진. 크게 보기(전/후)의 '보정 전'에 쓴다. 다른 사진으로 바꾸면 사라진다(임시저장에는 함께 저장).
 
 // 2026-11-10 칸 → 칸 복사. 칸 위에서 Ctrl+C 하면 그 칸 사진을(원본·확대 위치까지) 이 앱 안에 담아 두고,
@@ -3424,6 +3425,46 @@ export default function Home() {
     return set;
   }, [uploadPool, mainWear, allOptions, detailCut, wear01, wear02, extra01, extra02, extra03, customSlots, variantThumbs, optionThumbs]);
 
+  // 2026-12-28 이 모델에서 AI 편집한 사진은 칸에 들어가 있지 않는 한 4번 사진 목록에 항상 떠 있게 한다.
+  const [aiResults, setAiResults] = useState<AiResult[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => { void listAiResults(model).then(rows => { if (alive) setAiResults(rows); }).catch(() => undefined); };
+    load();
+    window.addEventListener(AI_RESULTS_CHANGED_EVENT, load);
+    return () => { alive = false; window.removeEventListener(AI_RESULTS_CHANGED_EVENT, load); };
+  }, [model]);
+  useEffect(() => {
+    const key = aiModelKey(model);
+    const inSlots = new Set<string>();
+    [mainWear, allOptions, detailCut, wear01, wear02, extra01, extra02, extra03, ...customSlots.map(item => item.slot), ...Object.values(variantThumbs), ...Object.values(optionThumbs)]
+      .forEach(image => { [image?.dataUrl, image?.source, image?.originDataUrl].forEach(value => { if (value) inSlots.add(value); }); });
+    // 다른 모델에서 자동으로 띄운 사진, 칸에 다시 들어간 사진은 목록에서 뺀다.
+    const stays = uploadPool.filter(item => !item.aiAuto || (item.aiAuto === key && !inSlots.has(item.dataUrl) && !(item.source && inSlots.has(item.source))));
+    const inPool = new Set<string>();
+    stays.forEach(item => { [item.dataUrl, item.source, item.originDataUrl].forEach(value => { if (value) inPool.add(value); }); });
+    const missing: SlotImage[] = aiResults
+      .filter(row => row.modelKey === key && ![row.dataUrl, row.source].some(value => inSlots.has(value) || inPool.has(value)))
+      .map(row => ({ fileName: row.fileName, dataUrl: row.dataUrl, source: row.source, kind: row.kind, ai: true, aiAuto: key }));
+    if (missing.length || stays.length !== uploadPool.length) setUploadPool([...missing, ...stays]);
+  }, [model, aiResults, uploadPool, mainWear, allOptions, detailCut, wear01, wear02, extra01, extra02, extra03, customSlots, variantThumbs, optionThumbs]);
+  const findAiResults = (image: { dataUrl: string; source?: string }) => aiResults.filter(row => [image.dataUrl, image.source].some(value => value && (value === row.dataUrl || value === row.source)));
+  const forgetAiResults = async (ids: string[]) => {
+    await deleteAiResults(ids);
+    setAiResults(prev => prev.filter(row => !ids.includes(row.id)));
+  };
+  const removePoolItem = async (index: number) => {
+    const item = uploadPool[index];
+    if (!item) return;
+    const rows = findAiResults(item);
+    if (rows.length) {
+      if (!window.confirm("AI 편집 사진입니다. 지우면 다시 불러올 수 없습니다. 지울까요?")) return;
+      try { await forgetAiResults(rows.map(row => row.id)); }
+      catch (e) { setPhotoMessage(`지우지 못했습니다: ${e instanceof Error ? e.message : "알 수 없는 오류"}`); return; }
+    }
+    setUploadPool(prev => prev.filter(other => other !== item && !(rows.length && rows.some(row => other.dataUrl === row.dataUrl || other.source === row.source))));
+  };
+
   const openPhotoSelect = async (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
     const hasWork = Boolean(product.modelNo?.trim() || product.modelName?.trim() || photos.length || uploadPool.length);
     if (!model || !hasWork) return;
@@ -4238,6 +4279,11 @@ export default function Home() {
               }
             }
             await deleteKeptPhotos(okIds);
+            // 2026-12-28 AI편집본에 저장한 사진은 자동 목록에서도 뺀다.
+            const savedImages = new Set(keptList.filter(item => okIds.includes(item.id)).flatMap(item => [item.dataUrl, item.source]).filter(Boolean));
+            const doneRows = (await listAiResults(model)).filter(row => savedImages.has(row.dataUrl) || savedImages.has(row.source));
+            await forgetAiResults(doneRows.map(row => row.id));
+            setUploadPool(prev => prev.filter(item => !savedImages.has(item.dataUrl) && !(item.source && savedImages.has(item.source))));
             keptNote = `AI편집본 ${okIds.length}장 저장 → ${product.category}/${model}/AI편집본/` + (failed.length ? ` · 저장 못한 ${failed.length}장은 보관 목록에 남겼습니다: ${failed.join(", ")}` : " · 보관 목록에서는 지웠습니다");
           }
         } catch (e) {
@@ -5008,7 +5054,7 @@ export default function Home() {
               <div className="uploadPoolItem" key={`${item.fileName}-${index}`} draggable style={flashPool.has(item.dataUrl) ? { outline: "3px solid #60766a", outlineOffset: 1, borderRadius: 8 } : undefined}
                 onDragStart={e => { e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("application/x-laura-pool-index", String(index)); }}
                 onDragEnd={e => { if (e.dataTransfer.dropEffect === "none") setPhotoMessage("사진이 칸에 놓이지 않았습니다. 사진 칸(큰 사진 그림 위)에서 마우스를 놓아 주세요."); }}>
-                <button type="button" className="poolRemoveButton" aria-label={`${item.fileName} 목록에서 삭제`} title="이 사진만 목록에서 삭제" onClick={event => { event.stopPropagation(); setUploadPool(prev => prev.filter((_, itemIndex) => itemIndex !== index)); }}>×</button>
+                <button type="button" className="poolRemoveButton" aria-label={`${item.fileName} 목록에서 삭제`} title="이 사진만 목록에서 삭제" onClick={event => { event.stopPropagation(); void removePoolItem(index); }}>×</button>
                 <PoolThumb src={item.dataUrl} alt={item.fileName} onOpen={() => { setLightboxList(uploadPool.map(pool => pool.dataUrl)); setLightboxInfo(""); setLightbox(item.dataUrl); }} />
                 {item.ai && <em className="poolAiBadge">AI</em>}
                 <span>{item.fileName}</span>
@@ -5218,10 +5264,14 @@ export default function Home() {
               const items: typeof incoming = [];
               const dupKeys = new Set<string>();
               const dupItems: typeof incoming = [];
+              // 2026-12-28 편집 중에 자동으로 먼저 뜬 같은 사진은 '이미 있음'으로 치지 않고, 이번에 들어오는 것으로 바꿔 넣는다.
+              const incomingImages = new Set(incoming.flatMap(item => [item.source, item.dataUrl]).filter(Boolean));
+              const isAutoCopy = (pool: SlotImage) => Boolean(pool.aiAuto) && (incomingImages.has(pool.dataUrl) || Boolean(pool.source && incomingImages.has(pool.source)));
+              const autoImages = new Set(uploadPool.filter(isAutoCopy).flatMap(pool => [pool.dataUrl, pool.source]).filter(Boolean));
               for (const item of incoming) {
                 if (item.slotKey || item.allowDup) { items.push(item); continue; }
                 const keys = [item.source, item.dataUrl].filter(Boolean) as string[];
-                if (keys.some(key => presentImages.has(key) || seenNew.has(key))) { keys.forEach(key => dupKeys.add(key)); dupItems.push(item); continue; }
+                if (keys.some(key => (presentImages.has(key) && !autoImages.has(key)) || seenNew.has(key))) { keys.forEach(key => dupKeys.add(key)); dupItems.push(item); continue; }
                 keys.forEach(key => seenNew.add(key));
                 items.push(item);
               }
@@ -5248,7 +5298,7 @@ export default function Home() {
               }
               // 2026-11-17 새로 넣은 사진을 바로 확인할 수 있게 목록 맨 앞에 넣는다.
               setUploadPool(prev => {
-                let next = [...toPool, ...prev];
+                let next = [...toPool, ...prev.filter(pool => !isAutoCopy(pool))];
                 for (const image of returned) next = insertIntoPool(next, image);
                 return next;
               });

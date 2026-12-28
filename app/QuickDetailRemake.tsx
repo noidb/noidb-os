@@ -7,6 +7,7 @@ import { extendToSquareCanvas } from "@/lib/thumbnail/fit";
 import { readImageFile, shrinkForUpload, splitDetailPage, type QuickDetailColor, type QuickDetailSection, type QuickDetailStyle } from "@/lib/image-generator/quick-detail";
 import { orderShotSet, resolveShotRole } from "@/lib/image-generator/shot-set";
 import { deleteQuickDraft, getQuickDraft, LATEST_DRAFT_ID, lightQuickDraft, listQuickDrafts, saveQuickDraft, type QuickDetailDraft } from "@/lib/image-generator/quick-drafts";
+import { addAiResult, migrateOldAiResults } from "@/lib/image-generator/ai-results";
 import { deleteKeptPhotos, getKeptPhoto, KEPT_CHANGED_EVENT, listKeptPhotos, type KeptPhoto } from "@/lib/image-generator/kept-photos";
 import styles from "./quick-detail.module.css";
 
@@ -802,6 +803,11 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
     void listQuickDrafts().then(items => { setDrafts(items); setDraftsReady(true); }).catch(() => setDraftsReady(true));
   }, []);
 
+  // 2026-12-28 예전에 만들어 아직 남아 있는 AI 편집본도 모델명별 저장소로 한 번 옮긴다.
+  useEffect(() => {
+    if (slotMode) void migrateOldAiResults(async source => extendToSquareCanvas(source, await listSquareSize(source))).catch(() => undefined);
+  }, [slotMode]);
+
   // 2026-12-24 AI 편집은 비용이 들기 때문에 '방금 작업' 1개만 이 PC에 임시 보관한다(계속 덮어씀, 목록이 쌓이지 않음). 필요한 사진은 사진 카드의 '보관' 버튼으로 따로 보관한다.
   useEffect(() => {
     if (!draftsReady || !originalSections.length) return;
@@ -1285,6 +1291,12 @@ const buildBody = (refs: Array<{ dataUrl: string; role: string }>) => JSON.strin
       if (lookAnchor && data.lookReferenceFaceVisible === false) facelessIdsRef.current.add(lookAnchor.id);
       if (data.faceVisible === false) facelessIdsRef.current.add(section.id);
       else if (data.faceReusable !== false && faceAnchorRef.current?.key !== faceAnchorKey()) faceAnchorRef.current = { key: faceAnchorKey(), sectionId: section.id, dataUrl: data.imageDataUrl, used: false };
+    }
+    // 2026-12-28 돈을 낸 결과는 만들어지는 즉시 모델명별로 남긴다(중단·오류·점검 불합격이어도 4번 사진 목록에 뜬다).
+    try {
+      await addAiResult({ modelName: modelName.trim() || "NOID-B", fileName: `${modelName.trim() || "NOID-B"}-${data.approved === false ? "검수확인필요" : "ai"}-${Date.now().toString(36).slice(-6)}.jpg`, dataUrl: await extendToSquareCanvas(data.imageDataUrl, await listSquareSize(data.imageDataUrl)), source: data.imageDataUrl, kind: section.kind === "wear" || section.kind === "product" ? section.kind : undefined });
+    } catch (error) {
+      editWarningsRef.current.push(`${editWarningsRef.current.length + 1}. 이 사진을 목록용으로 저장하지 못했습니다. 보이는 동안 '보관'을 눌러 주세요(${error instanceof Error ? error.message : "저장 실패"}).`);
     }
     if (data.approved === false) {
       rejectedResultsRef.current.push({ dataUrl: data.imageDataUrl, kind: section.kind, slotKey: slotKeyBySection.current[section.id], reason: data.warnings?.length ? data.warnings.join(" · ").slice(0, 120) : "제품·배경 점검 불합격", source: section.dataUrl });
