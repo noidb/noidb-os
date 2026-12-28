@@ -147,7 +147,7 @@ async function analysisPhotoDataUrl(photo: ProductPhoto): Promise<string> {
 }
 // originDataUrl: 위 이미지 목록에서 칸으로 끌어올 때의 "목록 모양" 그대로의 사진. 삭제하면 편집본이 아니라 이걸로 목록에 돌아간다.
 // kind: AI 사진편집에서 확인한 제품컷·착용컷 구분(빈 칸 자동 채우기에 쓴다).
-type SlotImage = { prePatch?: string; aiResult?: { dataUrl: string; source?: string; crop?: SquareCrop; preEnhance?: string; originDataUrl?: string; ai?: boolean }; beforeAi?: string; preEnhance?: string; review?: string; ai?: boolean; keepDup?: boolean; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
+type SlotImage = { prePatch?: string; aiResult?: { dataUrl: string; source?: string; crop?: SquareCrop; preEnhance?: string; originDataUrl?: string; ai?: boolean }; beforeAi?: string; beforeAiCrop?: SquareCrop; preEnhance?: string; review?: string; ai?: boolean; keepDup?: boolean; dataUrl: string; fileName: string; source?: string; crop?: SquareCrop; locked?: boolean; originDataUrl?: string; kind?: "product" | "wear"; preEraseSource?: string };
 // preEraseSource: 잡티 지우기를 처음 하기 직전의 원본 사진. 크게 보기(전/후)의 '보정 전'에 쓴다. 다른 사진으로 바꾸면 사라진다(임시저장에는 함께 저장).
 
 // 2026-11-10 칸 → 칸 복사. 칸 위에서 Ctrl+C 하면 그 칸 사진을(원본·확대 위치까지) 이 앱 안에 담아 두고,
@@ -5236,7 +5236,9 @@ export default function Home() {
                 const previous = getSlotValue(slotKey!);
                 // 2026-12-24 크게 보기 왼쪽에 'AI 편집 전 원본'을 보여 주려고 최초 원본을 보관한다(여러 번 편집해도 처음 것 유지).
                 const beforeAi = previous?.beforeAi || previous?.source || previous?.dataUrl;
-                setSlotValue(slotKey!, { ...(image.source && image.source !== image.dataUrl ? { ...image, originDataUrl: image.dataUrl } : image), ...(beforeAi && !image.review ? { beforeAi } : beforeAi ? { beforeAi } : {}) });
+                // 2026-12-28 전/후 비교의 왼쪽을 AI 편집 전에 칸에서 확대·이동해 둔 모습으로 보여 주려고 그 값도 보관한다.
+                const beforeAiCrop = previous?.beforeAi ? previous.beforeAiCrop : previous?.source ? previous.crop : undefined;
+                setSlotValue(slotKey!, { ...(image.source && image.source !== image.dataUrl ? { ...image, originDataUrl: image.dataUrl } : image), ...(beforeAi ? { beforeAi, ...(beforeAiCrop ? { beforeAiCrop } : {}) } : {}) });
                 if (previous?.dataUrl) returned.push(poolOriginal(previous));
               }
               // 2026-11-17 새로 넣은 사진을 바로 확인할 수 있게 목록 맨 앞에 넣는다.
@@ -6477,7 +6479,7 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost, patch }: 
       // 250ms 늦게 저장되는 값이 아니라, 지금 화면의 보정값으로 바로 만든다.
       const [after, before] = await Promise.all([
         renderSquareCrop(sourceRef.current, viewRef.current),
-        renderSquareCrop(valueRef.current.beforeAi || valueRef.current.preEraseSource || sourceRef.current, { zoom: 1, x: 0, y: 0 }),
+        renderSquareCrop(valueRef.current.beforeAi || valueRef.current.preEraseSource || sourceRef.current, (valueRef.current.beforeAi && valueRef.current.beforeAiCrop) || { zoom: 1, x: 0, y: 0 }),
       ]);
       setCompare({ before, after, ai: Boolean(valueRef.current.beforeAi) });
     } catch { /* 만들지 못하면 열지 않는다 */ }
