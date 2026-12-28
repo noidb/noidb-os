@@ -24,7 +24,7 @@ SELECTIVE RETOUCH:
 Remove photographic haze, dust and temporary surface blemishes. Restore only clearly identifiable details obscured by glare or blur, following the original geometry. Preserve true product colors, dark outlines, recesses and lettering. Enhance existing natural reflections on glossy metal and gemstones; retain matte finishes and fabric texture. Maintain natural contrast and crisp detail without overexposure, artificial sparkle or color shifts.
 
 BACKGROUND:
-Remove unrelated objects and authorized photographic text overlays. Preserve all objects physically supporting the product, including their shape, position and contact points. Keep existing white, transparent and ivory supports unchanged in color; recolor other supports to white while preserving their material and texture. Keep every visible prop rim and outline continuous and natural. Use soft, realistic contact shadows. Never reposition the product to fit the background.
+Never remove a paper tag or display card: keep it exactly as in the input, with its holes and printed brand text. Remove unrelated objects and authorized photographic text overlays. Preserve all objects physically supporting the product, including their shape, position and contact points. Keep existing white, transparent and ivory supports unchanged in color; recolor other supports to white while preserving their material and texture. Keep every visible prop rim and outline continuous and natural. Use soft, realistic contact shadows. Never reposition the product to fit the background.
 
 OUTPUT:
 Professional e-commerce photography, sharp and realistic, without haze, added text, decorative effects or borders. Preserve the original framing.`;
@@ -111,7 +111,7 @@ function colorOption(body: Record<string, unknown>, target: string, wear: boolea
 }
 
 const SQUARE_RULE = "The output is square: if the input is not square, extend only the background; never stretch, rescale or crop the product.";
-const WATERMARK_RULE = "These are shop-owned photos: remove watermarks and overlaid text completely, including very faint semi-transparent ones, but never lettering that is physically on the product.";
+const WATERMARK_RULE = "These are shop-owned photos: remove watermarks and overlaid text completely, including very faint semi-transparent ones, but never lettering that is physically printed on the product or on a tag, card or package in the photo.";
 
 function productPrompt({ body, recolorTarget }: EditPromptInput) {
   const color = colorOption(body, recolorTarget, false);
@@ -128,9 +128,9 @@ function productPrompt({ body, recolorTarget }: EditPromptInput) {
       : backgroundLine(String(body.style || "clean")),
     color,
     [
-      "Also remove paper tags, display cards, price labels, loose decorations and other products beside this one; several colors or copies of this product arranged together as one set all stay.",
-      "A clear glass, white or ivory dish or tray visible in the photo is part of this shot, not an unrelated object: keep it, even partly visible. Where its rim or edge was hidden behind a removed tag or card, continue it along the same curve until it leaves the frame or closes naturally; it must never stop abruptly.",
-      "If removing a tag leaves a post, clasp or link cut off, complete only that hidden part by copying the matching visible piece in this photo.",
+      "Keep every paper tag, display card and label in the photo exactly where it is, at the same size and angle, with its printed text unchanged: never erase, blank, crop away or redraw it.",
+      "Also remove loose decorations (such as dried flowers and branches) and other products beside this one; several colors or copies of this product arranged together as one set all stay.",
+      "A clear glass, white or ivory dish or tray visible in the photo is part of this shot, not an unrelated object: keep it, even partly visible. Where its rim or edge was hidden behind a removed decoration, continue it along the same curve until it leaves the frame or closes naturally; it must never stop abruptly.",
       WATERMARK_RULE,
       SQUARE_RULE,
     ].join("\n"),
