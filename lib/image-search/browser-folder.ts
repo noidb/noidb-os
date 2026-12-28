@@ -906,6 +906,11 @@ export async function savePreparedPhotos(model: string, photos: LocalPhoto[], an
   return skipped;
 }
 
+/** 마지막으로 '등록 준비'한 모델과 사진(3D·세트 맡기기 화면의 목록용). */
+export async function loadLastPreparedPhotos(): Promise<{ model: string; photos: PreparedPhoto[] } | null> {
+  return (await read<{ model: string; photos: PreparedPhoto[] }>("prepared")) || null;
+}
+
 export async function loadPreparedPhotos(model: string): Promise<PreparedPhoto[]> {
   const saved = await read<{ model: string; photos: PreparedPhoto[] }>("prepared");
   return saved?.model === model ? saved.photos : [];

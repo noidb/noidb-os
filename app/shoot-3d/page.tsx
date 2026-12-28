@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addAiResult } from "@/lib/image-generator/ai-results";
 import { announceAiResults } from "@/lib/image-generator/ai-results-tabs";
-import { loadPreparedPhotos } from "@/lib/image-search/browser-folder";
+import { loadLastPreparedPhotos } from "@/lib/image-search/browser-folder";
 import { askShoot3dSource, type Shoot3dSource } from "@/lib/shoot3d-handoff";
 import { categoryLetter, categoryNames } from "@/lib/product-options/defaults";
 import { useProductOptions } from "@/app/ProductOptionsPanel";
@@ -14,11 +14,11 @@ import ZoomPhoto, { cropRegion, FULL_VIEW, type Region, type View } from "./Zoom
 
 /**
  * 2026-12-29 '3D 촬영 맡기기'. 사진 2장을 맡기면 Claude가 직접 3D로 만들어 올린다(바로 나오지 않음).
- * 완성본은 이 화면을 열 때 이 PC의 AI 편집 사진 보관함에 넣어, 상품등록 등록 이미지 칸의 사진 목록에 같은 모델명으로 뜨게 한다.
+ * 완성본은 사용자가 골라 보낸 것만 이 PC의 AI 편집 사진 보관함에 넣어, 상품등록 3번 등록 이미지 목록에 같은 모델명으로 뜨게 한다.
  */
 const API = "/api/wms/shoot-3d";
 const CACHE_KEY = "noidb-shoot3d-cache";
-const IMPORTED_KEY = "noidb-shoot3d-imported";
+const SENT_KEY = "noidb-shoot3d-sent";
 /** "ruler" | "close"(3D 촬영), "item-1"~"item-6"(세트 구성품) */
 type SlotKey = string;
 type Target = SlotKey; // 참고 사진 칸은 "ref"
@@ -82,25 +82,23 @@ async function call(url: string, init?: RequestInit) {
 }
 const send = (method: string, body: unknown) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-const readImported = (): string[] => { try { const v = JSON.parse(localStorage.getItem(IMPORTED_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
-const importKey = (r: Shoot3dRequest) => `${r.id}@${r.updatedAt}`;
+const readSent = (): string[] => { try { const v = JSON.parse(localStorage.getItem(SENT_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+const resultKey = (r: Shoot3dRequest, file: string) => `${r.id}@${r.updatedAt}/${file}`;
 
-async function importResults(r: Shoot3dRequest) {
-  for (let index = r.results.length - 1; index >= 0; index -= 1) {
-    const result = r.results[index];
-    const response = await fetch(`${fileUrl(r.id, result.file)}&v=${encodeURIComponent(r.updatedAt)}`);
-    if (!response.ok) throw new Error("완성 사진을 받지 못했습니다.");
-    const blob = await response.blob();
-    const source = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error("완성 사진을 읽지 못했습니다."));
-      reader.readAsDataURL(blob);
-    });
-    const image = await readImage(source);
-    const size = Math.max(1000, Math.min(2000, Math.max(image.naturalWidth, image.naturalHeight)));
-    await addAiResult({ modelName: r.modelName, fileName: `${r.modelName}-${r.kind === "세트 썸네일" ? "set" : "3d"}-${index + 1}.jpg`, dataUrl: await extendToSquareCanvas(source, size), source, kind: result.shot });
-  }
+async function sendResult(r: Shoot3dRequest, index: number) {
+  const result = r.results[index];
+  const response = await fetch(`${fileUrl(r.id, result.file)}&v=${encodeURIComponent(r.updatedAt)}`);
+  if (!response.ok) throw new Error("완성 사진을 받지 못했습니다.");
+  const blob = await response.blob();
+  const source = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("완성 사진을 읽지 못했습니다."));
+    reader.readAsDataURL(blob);
+  });
+  const image = await readImage(source);
+  const size = Math.max(1000, Math.min(2000, Math.max(image.naturalWidth, image.naturalHeight)));
+  await addAiResult({ modelName: r.modelName, fileName: `${r.modelName}-${r.kind === "세트 썸네일" ? "set" : "3d"}-${index + 1}.jpg`, dataUrl: await extendToSquareCanvas(source, size), source, kind: result.shot });
 }
 
 export default function Shoot3dPage() {
@@ -119,12 +117,13 @@ export default function Shoot3dPage() {
   const [selectedRef, setSelectedRef] = useState("");
   const refBoxes = useRef(new Map<string, HTMLDivElement>());
   const [requests, setRequests] = useState<Shoot3dRequest[]>([]);
-  const [imported, setImported] = useState<string[]>([]);
+  const [sent, setSent] = useState<string[]>([]);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [sending, setSending] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [zoom, setZoom] = useState("");
   const [confirmDelete, setConfirmDelete] = useState("");
-  const importing = useRef(new Set<string>());
   const [picks, setPicks] = useState<Shoot3dSource["photos"]>([]);
   const [active, setActive] = useState<Target | null>(null);
   const [warned, setWarned] = useState("");
@@ -143,49 +142,77 @@ export default function Shoot3dPage() {
     ? `모델명 ${modelName.trim()}의 글자 '${letter}'는 ${letterName || "팔찌가 아닌 종류"}예요. 지금은 팔찌만 맡길 수 있어요.`
     : "";
 
+  const isSetRef = useRef(false);
+  isSetRef.current = isSet;
+
+  /** 상품등록 화면의 사진(없으면 마지막으로 '등록 준비'한 사진)을 가져온다. 세트는 여러 모델을 모아야 해서 이미 뜬 사진에 더한다. */
   const loadPicks = useCallback(async () => {
-    const query = new URLSearchParams(window.location.search);
-    const wanted = query.get("model") || "";
+    const set = isSetRef.current;
+    const wanted = set ? "" : new URLSearchParams(window.location.search).get("model") || "";
     const source = await askShoot3dSource(wanted);
     let list = source?.photos || [];
-    const name = source?.model || wanted;
-    if (!list.length && name) list = (await loadPreparedPhotos(name).catch(() => [])).map(photo => ({ fileName: photo.name, dataUrl: photo.dataUrl }));
-    setPicks(list);
+    let name = source?.model || wanted;
+    if (!list.length) {
+      const last = await loadLastPreparedPhotos().catch(() => null);
+      if (last && (set || !name || last.model.toLowerCase() === name.toLowerCase())) {
+        list = (last.photos || []).map(photo => ({ fileName: photo.name, dataUrl: photo.dataUrl }));
+        name = name || last.model;
+      }
+    }
+    setPicks(prev => {
+      if (!set) return list;
+      const known = new Set(prev.map(item => item.dataUrl));
+      return [...prev, ...list.filter(item => !known.has(item.dataUrl))];
+    });
     setModelName(prev => prev || name);
   }, []);
+  useEffect(() => { if (isSet) void loadPicks(); }, [isSet, loadPicks]);
+  // 다른 탭에서 사진을 고르고 이 화면으로 돌아오면 목록을 새로 가져온다.
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === "visible") void loadPicks(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [loadPicks]);
 
-  const put = useCallback(async (r: Shoot3dRequest) => {
-    const key = importKey(r);
-    if (importing.current.has(key)) return;
-    importing.current.add(key);
+  /** 체크한 완성 사진만 보낸다. 목록에 1번부터 차례로 뜨도록 뒤에서부터 넣는다. */
+  const sendChosen = async (r: Shoot3dRequest) => {
+    setSending(r.id);
+    const done: string[] = [];
+    let failed = "";
     try {
-      await importResults(r);
-      const next = [...readImported().filter(item => item !== key), key].slice(-200);
-      localStorage.setItem(IMPORTED_KEY, JSON.stringify(next));
-      setImported(next);
-      announceAiResults();
+      for (let index = r.results.length - 1; index >= 0; index -= 1) {
+        const key = resultKey(r, r.results[index].file);
+        if (!chosen.includes(key)) continue;
+        await sendResult(r, index);
+        done.push(key);
+      }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "상품 사진에 넣지 못했습니다.");
-    } finally {
-      importing.current.delete(key);
+      failed = error instanceof Error ? error.message : "등록 이미지 목록으로 보내지 못했습니다.";
     }
-  }, []);
+    if (done.length) {
+      const next = [...readSent().filter(item => !done.includes(item)), ...done].slice(-500);
+      localStorage.setItem(SENT_KEY, JSON.stringify(next));
+      setSent(next);
+      setChosen(prev => prev.filter(item => !done.includes(item)));
+      announceAiResults();
+    }
+    setMessage(failed || `${done.length}장을 상품등록 ${r.modelName}의 3번 등록 이미지 목록으로 보냈어요.`);
+    setSending("");
+  };
 
   const load = useCallback(async () => {
     try {
       const list = (await call(API)).requests || [];
       setRequests(list);
       try { localStorage.setItem(CACHE_KEY, JSON.stringify(list)); } catch { /* 저장 공간 부족은 무시 */ }
-      const done = readImported();
-      for (const r of list) if (r.status === "완성" && !done.includes(importKey(r))) await put(r);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "접수 목록을 불러오지 못했습니다.");
     }
-  }, [put]);
+  }, []);
 
   useEffect(() => {
     setModelName(new URLSearchParams(window.location.search).get("model") || "");
-    setImported(readImported());
+    setSent(readSent());
     void loadPicks();
     try { const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || "[]"); if (Array.isArray(cached)) setRequests(cached); } catch { /* 없음 */ }
     void load();
@@ -354,6 +381,18 @@ export default function Shoot3dPage() {
           {isSet && <input value={itemModels[slot.key] || ""} onChange={e => setItemModels(prev => ({ ...prev, [slot.key]: e.target.value }))} placeholder="구성품 모델명 (선택)" aria-label={`${slot.label} 모델명`} style={{ padding: 8, border: `1px solid ${wmsColors.borderStrong}`, borderRadius: 8, font: "inherit", fontSize: 13, width: "100%", boxSizing: "border-box" }} />}
         </div>)}
       </div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 13 }}>
+        <strong>고른 사진 {picks.length}장</strong>
+        <button type="button" className="softBeigeButton" style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }} onClick={() => void loadPicks()}>다시 가져오기</button>
+      </div>
+      {picks.length
+        ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(76px,1fr))", gap: 6, maxHeight: 260, overflowY: "auto" }}>
+          {picks.map((item, index) => <button key={`${item.fileName}-${index}`} type="button" title={item.fileName} draggable onDragStart={e => e.dataTransfer.setData(DRAG_TYPE, String(index))} onClick={() => void useListed(index)}
+            style={{ padding: 0, border: `1px solid ${wmsColors.border}`, borderRadius: 8, background: "#f7f3ee", aspectRatio: "1", overflow: "hidden", cursor: "grab" }}>
+            <img src={item.dataUrl} alt={item.fileName} draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "contain" }} />
+          </button>)}
+        </div>
+        : <span style={{ fontSize: 12, color: wmsColors.muted }}>상품등록 화면에 사진이 있으면 여기에 떠요. 끌어다 놓거나 눌러서 넣어요.</span>}
       {isSet && <>
         {itemCount < MAX_ITEMS && <button type="button" className="softBeigeButton" style={{ minHeight: 34, padding: "6px 8px", fontSize: 13 }} onClick={() => setItemCount(count => Math.min(MAX_ITEMS, count + 1))}>＋ 구성품 칸 추가</button>}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 6 }} role="group" aria-label="쓸 색">
@@ -385,18 +424,6 @@ export default function Shoot3dPage() {
         {isSet ? "참고 사진" : "③"} 파일에서 고르기
         <input type="file" accept="image/*" multiple hidden onChange={e => { void addRefs(Array.from(e.target.files || [])); e.target.value = ""; }} />
       </label>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 13 }}>
-        <strong>고른 사진 {picks.length}장</strong>
-        <button type="button" className="softBeigeButton" style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }} onClick={() => void loadPicks()}>다시 가져오기</button>
-      </div>
-      {picks.length
-        ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(76px,1fr))", gap: 6, maxHeight: 260, overflowY: "auto" }}>
-          {picks.map((item, index) => <button key={`${item.fileName}-${index}`} type="button" title={item.fileName} draggable onDragStart={e => e.dataTransfer.setData(DRAG_TYPE, String(index))} onClick={() => void useListed(index)}
-            style={{ padding: 0, border: `1px solid ${wmsColors.border}`, borderRadius: 8, background: "#f7f3ee", aspectRatio: "1", overflow: "hidden", cursor: "grab" }}>
-            <img src={item.dataUrl} alt={item.fileName} draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "contain" }} />
-          </button>)}
-        </div>
-        : <span style={{ fontSize: 12, color: wmsColors.muted }}>상품등록 화면에 사진이 있으면 여기에 떠요. 끌어다 놓거나 눌러서 넣어요.</span>}
       {mismatch && <p role="alert" style={{ margin: 0, padding: "8px 10px", borderRadius: 8, background: wmsColors.warnSoft, color: wmsColors.warnText, fontSize: 13, fontWeight: 700 }}>{mismatch}</p>}
       <button type="button" className="softPinkButton" disabled={busy} onClick={() => void submit()} style={{ width: "100%" }}>{busy ? "올리는 중…" : "맡기기"}</button>
     </section>
@@ -417,11 +444,27 @@ export default function Shoot3dPage() {
       </div>
       {r.status === "완성"
         ? <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 6 }}>{r.results.map((item, i) => thumb(`${fileUrl(r.id, item.file)}&v=${encodeURIComponent(r.updatedAt)}`, `완성 ${i + 1}`))}</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 13 }}>
-            <span>{imported.includes(importKey(r)) ? "✓ 상품등록 3번 등록 이미지 칸에 넣었어요 (모델명을 넣으면 보여요)" : "상품 사진에 넣는 중…"}</span>
-            <button type="button" className="softBeigeButton" style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }} onClick={() => void put(r)}>다시 넣기</button>
-          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 6 }}>{r.results.map((item, i) => {
+            const key = resultKey(r, item.file);
+            const picked = chosen.includes(key);
+            const src = `${fileUrl(r.id, item.file)}&v=${encodeURIComponent(r.updatedAt)}`;
+            return <div key={item.file} style={{ position: "relative" }}>
+              <button type="button" aria-pressed={picked} aria-label={`완성 ${i + 1} 고르기`} onClick={() => setChosen(prev => picked ? prev.filter(other => other !== key) : [...prev, key])}
+                style={{ display: "block", width: "100%", padding: 0, minHeight: 0, border: picked ? "3px solid #60766a" : `1px solid ${wmsColors.border}`, borderRadius: 8, background: "#f7f3ee", aspectRatio: "1", overflow: "hidden", cursor: "pointer" }}>
+                <img src={src} alt={`완성 ${i + 1}`} style={{ display: "block", width: "100%", height: "100%", objectFit: "contain" }} />
+              </button>
+              {(picked || sent.includes(key)) && <span style={{ position: "absolute", top: 6, left: 6, padding: "2px 8px", borderRadius: 999, fontSize: 12, fontWeight: 800, pointerEvents: "none", background: picked ? "#60766a" : "#fff", color: picked ? "#fff" : wmsColors.greenDark }}>{picked ? "✓ 선택" : "보냄"}</span>}
+              <button type="button" aria-label={`완성 ${i + 1} 크게 보기`} onClick={() => setZoom(src)} style={{ position: "absolute", right: 4, bottom: 4, width: 30, height: 30, minHeight: 0, padding: 0, borderRadius: 8, border: `1px solid ${wmsColors.border}`, background: "#fff", cursor: "zoom-in" }}>🔍</button>
+            </div>;
+          })}</div>
+          {(() => {
+            const keys = r.results.map(item => resultKey(r, item.file));
+            const count = keys.filter(key => chosen.includes(key)).length;
+            return <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 6 }}>
+              <button type="button" className="softApricotButton" style={{ minHeight: 40 }} onClick={() => setChosen(prev => count === keys.length ? prev.filter(key => !keys.includes(key)) : [...prev.filter(key => !keys.includes(key)), ...keys])}>{count === keys.length ? "전체 해제" : "전체 선택"}</button>
+              <button type="button" className="softPinkButton" style={{ minHeight: 40 }} disabled={!count || sending === r.id} onClick={() => void sendChosen(r)}>{sending === r.id ? "보내는 중…" : count ? `선택한 ${count}장 등록 이미지로 보내기` : "사진을 눌러 골라 주세요"}</button>
+            </div>;
+          })()}
         </>
         : <div style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 6 }}>{r.inputs.map(file => thumb(fileUrl(r.id, file), inputLabel(file)))}</div>}
     </article>)}
