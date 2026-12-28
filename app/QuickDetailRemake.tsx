@@ -267,11 +267,12 @@ const WEAR_LOOK_OPTIONS: { skin: string[]; eyes: string[]; hair: string[]; hairs
     "long sleek straight hair with a clean center part, forehead visible, tucked behind both ears",
   ],
   // 니트끼리는 바뀐 것처럼 안 보여서 옷 종류(셔츠·블라우스·가디건·재킷)를 바꾼다.
+  // 2026-12-29 주름 잡힌 블라우스는 사용자가 거부. 장식 없는 깔끔하고 몸에 맞는 옷만.
   garment: [
-    "crisp cotton poplin button-up shirt with a pointed collar and buttoned cuffs",
-    "soft matte cotton blouse with a small round collar and loose gathered cuffs",
-    "chunky-ribbed button cardigan with a deep V neckline and wide ribbed cuffs",
-    "thin tailored matte cotton jacket with notch lapels over a plain inner top",
+    "crisp fitted button-up shirt with a pointed collar, smooth and without gathers",
+    "fine-gauge fitted cardigan with a simple V neckline and small buttons",
+    "clean single-breasted tailored jacket with slim lapels over a plain round-neck inner top",
+    "fitted fine-knit polo top with a neat flat collar",
   ],
   background: ["soft cream", "pale ivory", "light warm gray", "pale pink-beige"],
   faceType: [

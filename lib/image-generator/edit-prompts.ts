@@ -249,6 +249,8 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   // 2026-12-29 사용자: 나시·탑은 '여름'을 골랐을 때만. 새로고침 전 화면이 보내는 옛 후보(민소매·캐미솔)도 서버에서 거른다.
   const bareWanted = outfit === "summer" || /나시|민소매|슬리브리스|캐미솔|오프\s?숄더|탑|sleeveless|camisole|tank|off.?shoulder/i.test(outfitNote);
   if (!bareWanted && /sleeveless|camisole|tank|strap|tube|off.?shoulder/i.test(look.garment || "")) look.garment = "";
+  if (/gather|ruffle|frill|puff|chunky|blouse/i.test(look.garment || "")) look.garment = "";
+  const neat = outfitNote ? "" : "CLOTHING STYLE: a neat, modern, minimal outfit as in a Korean jewelry shop photo: smooth, well-fitted, clean lines. No gathers, pleats, ruffles, puffed or balloon sleeves, baggy, pajama-like or peasant styles. Exactly one clean neckline: no leftover edge of the original clothing and no odd second layer.";
   const sleeves = bareWanted || isMan ? "" : "SLEEVES REQUIRED (not a summer set): the top has sleeves and covers both shoulders. Never a tank top, camisole, sleeveless, strappy, tube or off-shoulder top, even if the original or a reference photo shows one; in that case use a sleeved top in the same color. Sleeves never cover the product.";
   const garment = anchor
     ? "the exact same non-product clothing design, fabric and color as worn by the reference model"
@@ -274,6 +276,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
     "If the person holds an object that is not the product (such as a phone, cup or card), replace it with a clearly different everyday object of similar size, with the same grip, position and angle, never covering the product.",
     `Replace existing non-product clothing with ${garment} within its original visible area. Do not add clothing or accessories where none existed.`,
     sleeves,
+    neat,
   ].filter(Boolean).join(" ");
 
   const background = anchor
