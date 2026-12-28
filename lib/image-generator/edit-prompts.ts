@@ -34,15 +34,15 @@ Only the actual item(s) for sale, their integral labels, and any packaging expli
 OUTPUT:
 Professional e-commerce photography, sharp and realistic, without haze, added text, decorative effects or borders. Preserve the original framing.`;
 
-const DEFAULT_COMPOSITION = "Keep the original crop, camera angle, distance, body pose, head orientation, gaze, expression and hand position. Preserve body scale and product contact, visibility and occlusion, not the original facial anatomy or hairstyle. Do not reveal hidden product or body parts.";
+const DEFAULT_COMPOSITION = "Keep the original crop, camera angle, distance, body pose, head orientation, gaze, expression and hand position. Preserve body scale and product contact, visibility and occlusion, not the original facial anatomy or hairstyle. Lock the product position and projected dimensions in the original frame. Do not reveal hidden product or body parts.";
 
 const wearCommon = (slot: { colors: string; trueColors: string; composition: string; model: string }) => `Edit the input wear photograph while preserving the exact product.
 
 PRODUCT FIDELITY — Highest priority:
-Preserve the product's exact shape, size, count, thickness, proportions, position, wearing angle, ${slot.colors}, materials, finish, patterns, hardware, engravings and physical logos. Preserve all original coverage and contact points. Never move, resize, redesign or redraw intact product areas. Keep the product itself in sharp optical focus and preserve its crisp original edges, metal reflections and glints independently of soft model lighting. Never apply skin smoothing, whitening, diffusion or portrait blur to jewelry.
+Preserve the product's exact shape, size, count, thickness, proportions, position, wearing angle, ${slot.colors}, materials, finish, patterns, hardware, engravings and physical logos. Preserve all original coverage and contact points. Never move, resize, redesign or redraw intact product areas. Keep the product itself in tack-sharp optical focus and preserve its crisp original edges, metal reflections and glints independently of soft model lighting. Keep the source item's exact metal hue, saturation and depth (for example rose gold stays rich rose gold, yellow gold stays yellow gold, silver stays neutral silver, black inlay remains deep black), unless the explicit product-color option says otherwise. Do not turn rich warm metal pale beige, muddy, silver, or dull because the skin is made fairer. Restore edge contrast, engraving legibility and fine polished highlights at the same small actual dimensions; the jewelry must stand out, not blend into the skin. Localized true-metal sparkle must remain visible at normal viewing size, without enlarging the item. Never apply skin smoothing, whitening, diffusion or portrait blur to jewelry.
 
 PRODUCT SCALE AND FIT LOCK:
-Preserve the product's exact apparent size, proportions and scale relative to the model's body and relevant body parts. Maintain the original fit, wearing position, contact points, coverage, chain thickness, component dimensions and body-to-product size ratio. Keep the original camera distance, zoom, angle and framing. Never enlarge, shrink, stretch, shorten or reposition the product for aesthetic improvement. Changes to the model's appearance must not alter the product's scale or fit.
+Preserve the product's exact apparent size, proportions and scale relative to the model's body and relevant body parts. Maintain the original fit, wearing position, contact points, coverage, chain thickness, component dimensions and body-to-product size ratio. Keep the original camera distance, zoom, angle and framing. Never enlarge, shrink, stretch, shorten or reposition the product for aesthetic improvement. In the default fixed-pose edit, lock the original product's exact absolute position AND width/height in the image frame, not just its relative body-to-product size: the product center, top, bottom, and left/right edge coordinates stay fixed. Never zoom the photo or move the product down, up or sideways. A larger ear with a proportionally larger earring is still incorrect. Changes to the model's appearance must not alter the product's scale or fit.
 
 COMPOSITION:
 ${slot.composition}
@@ -170,7 +170,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   // 사용자 확정(2026-12-28): 모델은 무조건 20대 한국인. 원본(또는 상품)이 남성일 때만 남성.
   const person = isMan ? "a young Korean man in his 20s" : "a young adult Korean woman in her early 20s";
   const poseOverride = Boolean(modelNote) && poseRequested;
-  const poseVary = body.poseVary === true && !anchored && !poseOverride;
+  const poseVary = body.poseVary === true && !noFace && !anchored && !poseOverride;
 
   const composition = poseOverride
     ? "Keep the original crop, camera angle, distance and body scale. Follow the head direction, gaze, expression or hand position asked in the model request; keep the product fully visible and unchanged, moving a hand away rather than the product. The product moves only as the body naturally carries it, at the same size relative to the body."
@@ -179,7 +179,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
       : DEFAULT_COMPOSITION;
 
   const face = noFace
-    ? `The face is not in this photo: keep the same close crop and never add a face, head, shoulders or any body part outside the frame.${isMan ? " The visible hands, neck and chest stay clearly masculine." : ""}`
+    ? `The face is not in this photo: keep the same close crop and never add a face, head, shoulders or any body part outside the frame. This is still a NEW model, not a retouch or zoom of the original: recreate the visible skin and exposed ear or other body part with natural new anatomy and a coordinated fair complexion, while holding the product and the exact local contact points fixed in the frame. For an ear close-up, preserve the original earring position, size, attachment and head angle, but make the surrounding hair visibly different in strand direction, sweep, parting, texture or arrangement, following the set hairstyle where provided. Do not merely tint the original hair, smooth the ear or enlarge the ear and jewelry together.${isMan ? " The visible hands, neck and chest stay clearly masculine." : ""}`
     : anchor && body.lookReferenceFaceVisible !== false
       ? "Give the model the face of the person in the SECOND input image wherever the face is visible. Use its new facial features, not the original model’s. Pose, gaze, crop and product come from the FIRST image."
       : faceRef
