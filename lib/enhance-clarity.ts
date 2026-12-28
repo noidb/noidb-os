@@ -61,12 +61,14 @@ export async function enhanceClarity(dataUrl: string, options: EnhanceOptions = 
       const seen = new Uint8Array(w * h);
       const queue = new Int32Array(w * h);
       let head = 0, tail = 0;
-      const push = (n: number) => { if (near[n] && !seen[n]) { seen[n] = 1; queue[tail++] = n; } };
+      // 2026-12-28 배경에서 은색 금속 안으로 번져 하얗게 뜨던 문제: 밝기가 갑자기 바뀌는 곳(상품 가장자리)은 넘어가지 않는다.
+      const luma = (n: number) => 0.299 * px[n * 4] + 0.587 * px[n * 4 + 1] + 0.114 * px[n * 4 + 2];
+      const push = (n: number, from = -1) => { if (near[n] && !seen[n] && (from < 0 || Math.abs(luma(n) - luma(from)) <= 7)) { seen[n] = 1; queue[tail++] = n; } };
       for (let x = 0; x < w; x += 1) { push(x); push((h - 1) * w + x); }
       for (let y = 0; y < h; y += 1) { push(y * w); push(y * w + w - 1); }
       while (head < tail) {
         const n = queue[head++]; const x = n % w; const y = (n - x) / w;
-        if (x > 0) push(n - 1); if (x < w - 1) push(n + 1); if (y > 0) push(n - w); if (y < h - 1) push(n + w);
+        if (x > 0) push(n - 1, n); if (x < w - 1) push(n + 1, n); if (y > 0) push(n - w, n); if (y < h - 1) push(n + w, n);
       }
       // 배경이 사진의 일부(5%~99%)일 때만 쓴다(전체가 하얀 사진 등은 건드리지 않음)
       if (tail > w * h * 0.05 && tail < w * h * 0.99) bgMask = seen;
@@ -121,7 +123,7 @@ export async function enhanceClarity(dataUrl: string, options: EnhanceOptions = 
       }
     }
     ctx.putImageData(base, 0, 0);
-    if (options.sparkle !== false) addSparkles(ctx, base, w, h);
+    if (options.sparkle !== false) addSparkles(ctx, base, w, h, bgMask);
     return canvas.toDataURL("image/jpeg", 0.95);
   } catch {
     return dataUrl;
@@ -132,7 +134,7 @@ export async function enhanceClarity(dataUrl: string, options: EnhanceOptions = 
  * 큐빅·금속의 아주 밝고 작은 점(주변보다 훨씬 밝은 뾰족한 점)을 찾아 그 자리에만 작은 십자 반짝임을 얹는다.
  * 넓게 밝은 곳(흰 배경·천)은 '주변보다 밝은 점'이 아니라서 찾지 않는다. 최대 8곳, 점 크기에 맞춘 작은 크기만 쓴다.
  */
-function addSparkles(ctx: CanvasRenderingContext2D, data: ImageData, w: number, h: number) {
+function addSparkles(ctx: CanvasRenderingContext2D, data: ImageData, w: number, h: number, background: Uint8Array | null) {
   const px = data.data;
   const cell = Math.max(6, Math.round(w / 70));
   const lum = (i: number) => 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
@@ -147,7 +149,8 @@ function addSparkles(ctx: CanvasRenderingContext2D, data: ImageData, w: number, 
           if (v > best) { best = v; bx = x; by = y; }
         }
       }
-      if (best < 232 || bx < 0) continue;
+      // 2026-12-28 흰 배경 위 은색에도 반짝임이 보이도록: 배경이 아닌 점만 고르고 기준을 조금 낮춘다.
+      if (best < 228 || bx < 0 || background?.[by * w + bx]) continue;
       // 둘레(반지름 around*2) 평균과 비교: 주변이 어두울수록 '반짝이는 점'
       let sum = 0, count = 0;
       const rr = around * 2;
@@ -159,7 +162,7 @@ function addSparkles(ctx: CanvasRenderingContext2D, data: ImageData, w: number, 
       }
       if (!count) continue;
       const score = best - sum / count;
-      if (score > 55) peaks.push({ x: bx, y: by, score });
+      if (score > 40) peaks.push({ x: bx, y: by, score });
     }
   }
   peaks.sort((a, b) => b.score - a.score);
