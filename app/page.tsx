@@ -6594,6 +6594,7 @@ function SlotCropEditor({ value, title, onChange, tuneHost, toolsHost, patch }: 
               {value?.beforeAi || value?.aiResult
                 ? <button type="button" className={value?.aiResult ? "slotEnhanceOn" : ""} onClick={() => void toggleAiOriginal()} title={value?.aiResult ? "지금은 AI 편집 전 원본입니다. 누르면 AI 편집 결과를 다시 살립니다." : "AI 편집 결과가 별로면 눌러서 AI 편집 전 원본으로 되돌립니다(보정·확대도 초기화). 다시 누르면 AI 결과가 돌아옵니다."}>{value?.aiResult ? "↪" : "↩"}</button>
                 : <button type="button" onClick={() => update({ zoom: 1, x: 0, y: 0, brightness: 0, sharpness: 0, angle: 0 })} title="처음 상태로 되돌리기(확대·위치·밝기·선명도·각도)">↻</button>}
+              {(view.zoom !== 1 || view.x !== 0 || view.y !== 0) && <button type="button" style={{ width: "auto", padding: "0 7px", fontSize: 11, fontWeight: 800, whiteSpace: "nowrap" }} onClick={() => update({ ...viewRef.current, zoom: 1, x: 0, y: 0 })} title={value.beforeAi && !value.aiResult ? "확대·이동만 풉니다. 자르기 전 완전한 원본은 ↩를 누른 뒤 이 버튼을 누르세요." : "확대·이동을 풀어 사진 전체를 다시 보여 줍니다."}>확대 풀기</button>}
               <button type="button" onClick={() => setTuneOpen(open => !open)} title="밝기·선명도·각도·잡티 지우기">☀</button>
             </>}
           </div>
