@@ -2902,6 +2902,7 @@ function reregistrationEligibility_(db, model, options) {
   const fromTab = items.some(item => item.tab);
   const stopped = fromTab
     || items.some(item => String(item.values[columns['현재상태']] || '').trim() === '판매중지')
+    || items.some(item => isRejectedReregistrationState_(item.values[columns['현재상태']]))
     || pendingFromTab || Boolean(options && options.pulledFromTab);
   // 2026-10-23: 재등록 저장 때 옛 SKU ID 등을 비우지 않고 그대로 두므로(승인 때 덮어씀), 현재상태만으로 '다시 저장'을 판단한다.
   const retry = items.every(item => String(item.values[columns['현재상태']] || '').trim() === '재등록파일생성');
@@ -2914,10 +2915,12 @@ function reregistrationEligibility_(db, model, options) {
   const eligible = !data.casingMismatch && uniqueOptions && (stopped || retry)
     && items.every(item => skipPackageCheck || item.tab || !isReregistrationPackage_(item.values, columns));
   return { duplicate: true, reregisterable: eligible, rowCount: items.length,
-    reason: eligible ? (retry ? '재등록 파일 다시 저장 가능' : '모델 내 판매중지 옵션이 있어 전체 옵션 재등록 가능')
+    reason: eligible ? (retry ? '재등록 파일 다시 저장 가능'
+        : items.some(item => isRejectedReregistrationState_(item.values[columns['현재상태']])) ? '반려 옵션 재등록 가능 (' + keys.join(', ') + ')'
+        : '모델 내 판매중지 옵션이 있어 전체 옵션 재등록 가능')
       : data.casingMismatch ? '기존 모델명과 대소문자까지 정확히 같아야 재등록할 수 있습니다.'
       : !uniqueOptions ? '기존 모델SKU가 비어 있거나 중복되어 있습니다. 정확한 옵션 행을 먼저 확인해주세요.'
-      : '판매중지 기본 옵션만 재등록할 수 있습니다. 기존 상태와 패키지 행을 확인해주세요.' };
+      : '판매중지 기본 옵션만 재등록할 수 있습니다(반려 옵션 포함). 기존 상태와 패키지 행을 확인해주세요.' };
 }
 
 function reregistrationColorToken_(value) {
@@ -3359,8 +3362,14 @@ function scopeReregistrationItems_(items, columns) {
   const state = item => String(item.values[columns['현재상태']] || '').trim();
   const wholeModel = items.some(item => (item.tab && item.tab.name === '판매중지SKU') || state(item) === '판매중지');
   if (wholeModel) return items;
-  const targets = items.filter(item => item.tab || state(item) === '재등록대상' || state(item) === '재등록파일생성');
+  const targets = items.filter(item => item.tab || isRejectedReregistrationState_(state(item)) || state(item) === '재등록대상' || state(item) === '재등록파일생성');
   return targets.length ? targets : items;
+}
+
+/** 2026-12-28 사용자 요청: 쿠팡에서 반려된 줄('반려', 처리 결정 '재등록시도')도 다시 등록할 수 있다. 단종·비관리·등록불가가 같이 적힌 줄은 제외. */
+function isRejectedReregistrationState_(value) {
+  const text = String(value == null ? '' : value).replace(/\s+/g, '');
+  return /반려|재등록시도/.test(text) && !/단종|비관리|등록불가/.test(text);
 }
 
 // 2026-10-22: 제품DB에서 빠진 옛 SKU 탭. 같은 모델 줄은 재등록할 때 제품DB로 다시 가져온다.

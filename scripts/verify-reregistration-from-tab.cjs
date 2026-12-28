@@ -75,6 +75,19 @@ const second = sandbox.reregistrationEligibility_(fakeDb([row("정상", "we20240
 assert.equal(second.reregisterable, true, "옮긴 직후 재확인 통과");
 
 
+// 7) 2026-12-28 we011316: 제품DB의 '반려' 옵션만 재등록 대상, 같은 모델의 '정상' 옵션은 대상이 아니다.
+for (const state of ["반려", "재등록시도"]) {
+  const black = row(state, "we011316BK", { "모델명/품번": "we011316" });
+  const white = row("정상", "we011316WH", { "모델명/품번": "we011316" });
+  const db = fakeDb([black, white], {});
+  const data = sandbox.readReregistrationDb_(db, "we011316");
+  assert.deepEqual(data.items.map(item => item.values[data.columns["모델SKU"]]), ["we011316BK"]);
+  const result = sandbox.reregistrationEligibility_(db, "we011316");
+  assert.equal(result.reregisterable, true, `${state}: 재등록 가능 (${result.reason})`);
+  assert.equal(result.rowCount, 1);
+}
+assert.equal(check([row("반려 단종", "we20240406SI")], {}).reregisterable, false, "단종이 같이 적힌 줄은 차단");
+
 // 6) 2026-11-04 we011520: 실적저조 탭 줄을 제품DB로 옮길 때 현재상태를 '재등록대상'으로 표시해야 옮긴 뒤 두 번째 확인이 통과한다.
 {
   sandbox.ensureSheetSize_ = () => {};
