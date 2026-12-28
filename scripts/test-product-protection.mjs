@@ -60,6 +60,12 @@ assert.ok(Math.abs(after[(150*side+132)*3]-152)<5,"protected source stays at ori
 assert.ok(Math.abs(after[(150*side+110)*3]-233)<5,"hole uses new background");
 assert.ok(Math.abs(after[(0)*3]-233)<5,"unprotected scene uses generated photo");
 await assert.rejects(()=>compositeProtectedProduct(photo,generated,512),/크기/);
+const yellowBackdrop=await sharp({create:{width:side,height:side,channels:3,background:"#f6e4b9"}}).jpeg().toBuffer();
+const corrected=await compositeProtectedProduct(photo,yellowBackdrop,side,"ivory");
+const correctedRgb=await sharp(corrected).raw().toBuffer();
+assert.ok(Math.abs(correctedRgb[0]-correctedRgb[2])<=4,"strong yellow backdrop is neutralized");
+assert.ok(Math.abs(correctedRgb[(150*side+132)*3]-152)<5,"product gold remains original");
+assert.ok(Math.abs(correctedRgb[(150*side+132)*3+2]-46)<5,"gold hue is not neutralized");
 const originalFetch=globalThis.fetch;
 let verification="MASK: exact", verifyCalls=0;
 try {

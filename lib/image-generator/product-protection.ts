@@ -135,15 +135,28 @@ export function retouchProtected(rgb:Buffer, alpha:Buffer, w:number,h:number):Bu
 }
 
 /** Final output uses generated pixels outside and original coordinates inside the selected product. */
-export async function compositeProtectedProduct(photo:ProtectedPhoto, generated:Buffer, outputSide:number):Promise<Buffer> {
+export async function compositeProtectedProduct(photo:ProtectedPhoto, generated:Buffer, outputSide:number, studioTone?:string):Promise<Buffer> {
   const meta=await sharp(generated,{limitInputPixels:20_000_000}).metadata();
   if(meta.width!==outputSide||meta.height!==outputSide)throw new Error("AI 결과 크기가 달라 상품 영역을 안전하게 합성하지 못했습니다.");
-  const rgb=await sharp(photo.original).resize(outputSide,outputSide,{fit:"contain",background:"#ffffff",position:"centre"}).removeAlpha().raw().toBuffer();
+  const rgb=await sharp(photo.original).resize(outputSide,outputSide,{fit:"contain",background:"#ffffff",position:"centre"}).toColourspace("srgb").removeAlpha().raw().toBuffer();
   const alpha=await sharp(photo.alpha,{raw:{width:photo.side,height:photo.side,channels:1}}).resize(outputSide,outputSide,{fit:"fill",kernel:"nearest"}).extractChannel(0).raw().toBuffer();
   const product=retouchProtected(rgb,alpha,outputSide,outputSide);
   const layers=Buffer.alloc(outputSide*outputSide*4);
   for(let i=0;i<alpha.length;i++){
     layers[i*4]=product[i*3];layers[i*4+1]=product[i*3+1];layers[i*4+2]=product[i*3+2];layers[i*4+3]=alpha[i];
   }
-  return sharp(generated).composite([{input:layers,raw:{width:outputSide,height:outputSide,channels:4}}]).jpeg({quality:96,chromaSubsampling:"4:4:4"}).toBuffer();
+  // Only PRODUCT-ONLY photos with verified protection use this correction. Preserve
+  // background luminance/shadows; remove unwanted chroma outside the original product.
+  // Wearing photos are excluded so that skin, hair and clothing are never desaturated.
+  let scene=sharp(generated);
+  if(studioTone){
+    const backdrop=await sharp(generated).toColourspace("srgb").removeAlpha().raw().toBuffer();
+    for(let i=0;i<alpha.length;i++)if(alpha[i]<255){
+      const k=i*3,y=Math.round(.2126*backdrop[k]+.7152*backdrop[k+1]+.0722*backdrop[k+2]);
+      // Tiny ivory warmth, without a visible cream/yellow cast. Other tones neutral.
+      backdrop[k]=y;backdrop[k+1]=y;backdrop[k+2]=Math.max(0,y-(studioTone==="ivory"?2:0));
+    }
+    scene=sharp(backdrop,{raw:{width:outputSide,height:outputSide,channels:3}});
+  }
+  return scene.composite([{input:layers,raw:{width:outputSide,height:outputSide,channels:4}}]).jpeg({quality:96,chromaSubsampling:"4:4:4"}).toBuffer();
 }

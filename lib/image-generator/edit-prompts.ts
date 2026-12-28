@@ -83,11 +83,11 @@ export function categoryLine(category: unknown, wear: boolean) {
 
 export function backgroundLine(style: string) {
   const tone = style === "ivory"
-    ? "Use a very pale, near-white luxury ivory studio backdrop (#FFFEF8), without strong yellow or beige tones."
+    ? "Use a luxurious almost-white ivory studio backdrop (#FAFAF8), visually very close to neutral white. Absolutely no visible yellow, cream, beige, orange, brown or warm vintage cast; only imperceptible ivory warmth."
     : style === "modern"
       ? "Use a very pale, neutral light gray studio backdrop (#ECEEF0), without blue or dark tones."
-      : "Use a bright, clean, neutral white studio backdrop (#FFFFFF).";
-  return `${tone} The backdrop color must not tint the product.`;
+      : "Use a bright, clean, neutral white studio backdrop (#FFFFFF), with zero visible yellow, cream, beige, orange or brown tint.";
+  return `${tone} Use daylight-neutral white balance on all non-product surfaces, cloth, supports and shadows; preserve natural soft dimensional shadows without warm color cast. The selected theme overrides any conflicting backdrop color in the input or reference. The backdrop color must not tint the product.`;
 }
 
 const METALS: Record<string, string> = {
@@ -123,6 +123,7 @@ const WATERMARK_RULE = "These are shop-owned photos: remove watermarks and overl
 function productPrompt({ body, recolorTarget }: EditPromptInput) {
   const color = colorOption(body, recolorTarget, false);
   const hasStyleReference = body.hasStyleReference === true;
+  const textStyle = body.styleTextOnly === true ? oneLine(body.studioStyleText) : "";
   const thumbnail = body.slotRole === "thumbnail";
   const detail = body.slotRole === "detail";
   const measured = body.matchHex as ColorTarget | undefined;
@@ -135,13 +136,15 @@ function productPrompt({ body, recolorTarget }: EditPromptInput) {
     body.slotRole === "detail" ? "DETAIL SHOT: keep the same magnification, angle and crop; never zoom out or draw parts that are outside the frame." : "",
     categoryLine(body.category, false),
     thumbnail
-      ? `THUMBNAIL: pure neutral white seamless background (#FFFFFF), no decorative props or loose display tags; if a product physically needs support to retain its original shape and placement, replace it with the least visible plain white unprinted support that maintains the exact contact geometry. Soft realistic contact shadow. ${hasStyleReference ? "Match the reference lighting and white balance only; never copy its background, props, product or color." : ""}`
+      ? `THUMBNAIL: pure neutral white seamless background (#FFFFFF), no decorative props or loose display tags; if a product physically needs support to retain its original shape and placement, replace it with the least visible plain white unprinted support that maintains the exact contact geometry. Soft realistic contact shadow. ${hasStyleReference ? "Match the reference lighting direction only; the selected neutral white balance overrides the reference; never copy its background, props, product or color." : ""}`
       : hasStyleReference
         ? `STYLE REFERENCE — SAME PRODUCT PHOTO SET: the SECOND input image is a finished photo from this shop. Match its backdrop tone, surface material, restrained NEW prop theme (not the original scene), light direction, brightness, white balance and natural shadow softness${measured?.bg ? ` (clean backdrop color about ${measured.bg})` : ""}. Keep the studio set visually consistent across photos, never copy its product, arrangement, angle, crop or option color. If an older style reference contains original props, use its neutral tone and lighting only; substitute a visibly new unprinted prop design rather than copying those old props.`
         : backgroundLine(String(body.style || "clean")),
+    thumbnail ? backgroundLine("clean") : backgroundLine(String(body.style || "clean")),
+    textStyle ? (thumbnail ? `STYLE REFERENCE (TEXT ONLY): match only the light direction and shadow softness from ${textStyle}; ignore other styling attributes. Keep pure white and no decorative props.` : `STYLE REFERENCE — SAME PRODUCT PHOTO SET (TEXT ONLY): match these studio attributes only: ${textStyle}. Never recreate a previously generated product or placement. Selected backdrop tone takes precedence. Use a new support fitted to the original product geometry.`) : "",
     thumbnail ? "" : detail
       ? "RESTYLING REQUIRED: make the non-product backdrop visibly different from the original, not merely a white balance change. Keep exact original magnification and angle. Where there is empty space, introduce a clearly visible restrained white or ivory cloth fold or simple dish edge, matching the same set’s style reference if supplied. For tight crops, visibly change the background surface texture and directional lighting without covering or moving the product."
-      : hasStyleReference
+      : (hasStyleReference || body.styleTextOnly === true)
         ? "RESTYLING REQUIRED: make the background visibly different from the first input while matching the reference set’s tasteful minimal styling. In empty space use the same subtle white or ivory silk folds or simple ceramic dish theme. Preserve every original product position and angle; never copy the reference’s product arrangement or introduce clutter."
         : "RESTYLING: give the photo a visibly new premium studio setting instead of merely erasing or recoloring the source background. In free background space, always use one restrained white or ivory accent (subtle silk or linen folds, or a simple ceramic dish or tray). A tiny white flower or petal is allowed only at the far edge if it cannot compete with or cover the product. Keep most of the background clean and spacious. Never use bouquets, dense flowers, multiple competing props, busy patterns, colorful decor or foreground obstructions. If space is too tight, use only subtle clean surface texture and natural shadows.",
     color,
@@ -255,6 +258,7 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
     wearCommon({ colors: color ? "original colors (except the color option below)" : "original colors", trueColors: color ? "original colors (apart from the color option below)" : "original colors", composition, model }),
     categoryLine(body.category, true),
     background,
+    backgroundLine(String(body.style || "clean")),
     color,
     request,
     shapeReference,
