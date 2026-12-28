@@ -29,6 +29,7 @@ import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
 import { AI_RESULTS_CHANGED_EVENT, aiModelKey, deleteAiResults, listAiResults, type AiResult } from "@/lib/image-generator/ai-results";
+import { listenAiResultsFromOtherTabs } from "@/lib/image-generator/ai-results-tabs";
 import { addKeptPhoto, deleteKeptPhotos, getKeptPhoto, getKeptPhotosForModel, listKeptPhotos } from "@/lib/image-generator/kept-photos";
 import ProductPatchModal, { type PatchCandidate } from "./ProductPatchModal";
 import ProductProtectionModal from "@/lib/image-generator/ProductProtectionModal";
@@ -3490,7 +3491,8 @@ export default function Home() {
     const load = () => { void listAiResults(model).then(rows => { if (alive) setAiResults(rows); }).catch(() => undefined); };
     load();
     window.addEventListener(AI_RESULTS_CHANGED_EVENT, load);
-    return () => { alive = false; window.removeEventListener(AI_RESULTS_CHANGED_EVENT, load); };
+    const stopListening = listenAiResultsFromOtherTabs();
+    return () => { alive = false; stopListening(); window.removeEventListener(AI_RESULTS_CHANGED_EVENT, load); };
   }, [model]);
   useEffect(() => {
     const key = aiModelKey(model);
@@ -4750,6 +4752,7 @@ export default function Home() {
               if (!showDrafts) { void refreshDrafts(); refreshReviewItems(); }
             }}>임시저장 불러오기</button>
             <button className="resetAllButton" type="button" onClick={resetAll}>전체 초기화</button>
+            <a className="imageGeneratorLink" style={{ gridColumn: "1 / -1" }} href={`/shoot-3d?model=${encodeURIComponent(model.trim())}`} target="_blank" rel="noreferrer">3D 촬영 맡기기</a>
           </div>
         </div>
       </header>

@@ -1,0 +1,48 @@
+// 2026-12-29 '3D 촬영 맡기기' 접수를 Claude가 처리할 때 쓰는 도구.
+//   node scripts/shoot3d.mjs pending                      새 접수 목록
+//   node scripts/shoot3d.mjs get <id> <폴더>              맡긴 사진 2장 받기
+//   node scripts/shoot3d.mjs start <id>                   '만드는 중' 표시
+//   node scripts/shoot3d.mjs done <id> product:a.png ... wear:d.png ...   완성본 올리고 '완성' 표시
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+const SITE = process.env.SHOOT3D_SITE || "https://noidb-os.vercel.app";
+const API = `${SITE}/api/wms/shoot-3d`;
+
+async function call(url, { method = "GET", json, body, type } = {}) {
+  const response = await fetch(url, {
+    method,
+    headers: { "Sec-Fetch-Site": "same-origin", Origin: SITE, ...(json ? { "Content-Type": "application/json" } : type ? { "Content-Type": type } : {}) },
+    body: json ? JSON.stringify(json) : body,
+  });
+  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+  return response;
+}
+
+const [command, id, ...rest] = process.argv.slice(2);
+if (command === "pending") {
+  console.log(JSON.stringify((await (await call(`${API}?pending=1`)).json()).pending, null, 2));
+} else if (command === "get" && id && rest[0]) {
+  await mkdir(rest[0], { recursive: true });
+  for (const file of ["ruler", "close"]) {
+    const bytes = Buffer.from(await (await call(`${API}?id=${id}&file=${file}`)).arrayBuffer());
+    await writeFile(path.join(rest[0], `${file}.jpg`), bytes);
+  }
+  console.log("받음:", rest[0]);
+} else if (command === "start" && id) {
+  await call(API, { method: "PATCH", json: { id, status: "만드는 중" } });
+} else if (command === "done" && id && rest.length) {
+  const { default: sharp } = await import("sharp");
+  let number = 0;
+  for (const item of rest) {
+    const match = /^(product|wear):(.+)$/.exec(item);
+    if (!match) throw new Error(`product:파일 또는 wear:파일 로 적어 주세요: ${item}`);
+    const bytes = await sharp(match[2]).rotate().flatten({ background: "#ffffff" }).resize(2000, 2000, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer();
+    number += 1;
+    await call(`${API}?id=${id}&file=result-${number}&shot=${match[1]}`, { method: "PUT", body: bytes, type: "image/jpeg" });
+  }
+  await call(API, { method: "PATCH", json: { id, status: "완성" } });
+  console.log(`완성 ${number}장 올림`);
+} else {
+  console.log("사용법: pending | get <id> <폴더> | start <id> | done <id> product:파일 ... wear:파일 ...");
+}
