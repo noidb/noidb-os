@@ -28,7 +28,7 @@ import { splitList, buildSkuRows, costWithVat, missingColorCodeMessage, missingC
 import type { SkuRow } from "@/lib/excel/types";
 import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileExists, writeCategoryFile, writeProductDbFiles, writeRootFolderFile } from "@/lib/product-db/fs";
 import { dataUrlToBlob } from "@/lib/product-db/files";
-import { AI_RESULTS_CHANGED_EVENT, aiModelKey, deleteAiResults, listAiResults, type AiResult } from "@/lib/image-generator/ai-results";
+import { AI_RESULTS_CHANGED_EVENT, aiModelKey, deleteAiResults, listAiResults, UNNAMED_AI_KEY, type AiResult } from "@/lib/image-generator/ai-results";
 import { listenAiResultsFromOtherTabs } from "@/lib/image-generator/ai-results-tabs";
 import { answerShoot3dAsk } from "@/lib/shoot3d-handoff";
 import { addKeptPhoto, deleteKeptPhotos, getKeptPhoto, getKeptPhotosForModel, listKeptPhotos } from "@/lib/image-generator/kept-photos";
@@ -3558,19 +3558,20 @@ export default function Home() {
     return () => { alive = false; stopListening(); window.removeEventListener(AI_RESULTS_CHANGED_EVENT, load); };
   }, [model]);
   useEffect(() => {
-    const key = aiModelKey(model);
+    const key = aiModelKey(model) || UNNAMED_AI_KEY;
     const inSlots = new Set<string>();
-    [mainWear, allOptions, detailCut, wear01, wear02, extra01, extra02, extra03, ...customSlots.map(item => item.slot), ...Object.values(variantThumbs), ...Object.values(optionThumbs)]
+    // 2026-12-29 화면에 보이는 칸만 '칸에 있음'으로 친다. 예전 옵션 이름에 남은 숨은 칸·안 쓰는 칸의 AI 사진은 목록에 띄운다.
+    [mainWear, allOptions, detailCut, wear01, wear02, ...customSlots.map(item => item.slot), ...Object.values(slotThumbs), ...legacyColorThumbs.map(([, slot]) => slot)]
       .forEach(image => { [image?.dataUrl, image?.source, image?.originDataUrl].forEach(value => { if (value) inSlots.add(value); }); });
     // 다른 모델에서 자동으로 띄운 사진, 칸에 다시 들어간 사진은 목록에서 뺀다.
     const stays = uploadPool.filter(item => !item.aiAuto || (item.aiAuto === key && !inSlots.has(item.dataUrl) && !(item.source && inSlots.has(item.source))));
     const inPool = new Set<string>();
     stays.forEach(item => { [item.dataUrl, item.source, item.originDataUrl].forEach(value => { if (value) inPool.add(value); }); });
     const missing: SlotImage[] = aiResults
-      .filter(row => row.modelKey === key && ![row.dataUrl, row.source].some(value => inSlots.has(value) || inPool.has(value)))
+      .filter(row => (row.modelKey === key || row.modelKey === UNNAMED_AI_KEY) && ![row.dataUrl, row.source].some(value => inSlots.has(value) || inPool.has(value)))
       .map(row => ({ fileName: row.fileName, dataUrl: row.dataUrl, source: row.source, kind: row.kind, ai: true, aiAuto: key }));
     if (missing.length || stays.length !== uploadPool.length) setUploadPool([...missing, ...stays]);
-  }, [model, aiResults, uploadPool, mainWear, allOptions, detailCut, wear01, wear02, extra01, extra02, extra03, customSlots, variantThumbs, optionThumbs]);
+  }, [model, aiResults, uploadPool, mainWear, allOptions, detailCut, wear01, wear02, customSlots, variants, variantThumbs, optionThumbs]);
   const findAiResults = (image: { dataUrl: string; source?: string }) => aiResults.filter(row => [image.dataUrl, image.source].some(value => value && (value === row.dataUrl || value === row.source)));
   const forgetAiResults = async (ids: string[]) => {
     await deleteAiResults(ids);

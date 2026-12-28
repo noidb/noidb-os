@@ -3,7 +3,7 @@
  * 목록에서 ×로 지우거나 '전체 파일 저장'으로 AI편집본 폴더에 저장한 사진만 여기서 빠진다.
  */
 import { getKeptPhoto, listKeptPhotos } from "./kept-photos";
-import { getQuickDraft, listQuickDrafts } from "./quick-drafts";
+import { getQuickDraft, LATEST_DRAFT_ID, listQuickDrafts } from "./quick-drafts";
 
 export type AiResult = {
   id: string;
@@ -20,9 +20,12 @@ export type AiResult = {
 const DB_NAME = "noidb-ai-results";
 const STORE = "results";
 const MIGRATED_KEY = "noidb-ai-results-migrated";
+const AUTO_MIGRATED_KEY = "noidb-ai-results-migrated-auto";
 export const AI_RESULTS_CHANGED_EVENT = "noidb-ai-results-changed";
 
 export const aiModelKey = (modelName: string) => modelName.trim().toLowerCase();
+/** 모델명이 비어 있을 때 편집한 사진의 저장 이름. 모델명을 나중에 넣어도 사라지지 않게 어느 모델에서나 함께 보여 준다. */
+export const UNNAMED_AI_KEY = "noid-b";
 
 function open() {
   return new Promise<IDBDatabase>((resolve, reject) => {
@@ -70,14 +73,14 @@ export async function addAiResult(input: { modelName: string; fileName: string; 
 /** 새것이 앞에 오도록 돌려준다. */
 export async function listAiResults(modelName: string): Promise<AiResult[]> {
   const modelKey = aiModelKey(modelName);
-  if (!modelKey) return [];
+  const keys = [...new Set([modelKey, UNNAMED_AI_KEY].filter(Boolean))];
   const db = await open();
   try {
-    const rows = await new Promise<AiResult[]>((resolve, reject) => {
-      const request = db.transaction(STORE, "readonly").objectStore(STORE).index("modelKey").getAll(modelKey);
+    const rows = (await Promise.all(keys.map(key => new Promise<AiResult[]>((resolve, reject) => {
+      const request = db.transaction(STORE, "readonly").objectStore(STORE).index("modelKey").getAll(key);
       request.onsuccess = () => resolve(request.result as AiResult[]);
       request.onerror = () => reject(request.error || new Error("AI 편집 사진을 읽지 못했습니다."));
-    });
+    })))).flat();
     return rows.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
   } finally {
     db.close();
@@ -94,13 +97,21 @@ export async function deleteAiResults(ids: string[]) {
  * toListImage: AI 결과를 사진 목록 모양(정사각형)으로 바꾸는 함수.
  */
 export async function migrateOldAiResults(toListImage: (source: string) => Promise<string>) {
-  if (localStorage.getItem(MIGRATED_KEY)) return;
+  // 2026-12-29 자동 보관 목록을 없애면서, 첫 이관 뒤에 생긴 '방금 작업·자동 보관'의 AI 사진도 한 번 더 확인해 빠진 것만 옮긴다.
+  const first = !localStorage.getItem(MIGRATED_KEY);
+  if (!first && localStorage.getItem(AUTO_MIGRATED_KEY)) return;
   let failed = false;
   const save = async (modelName: string, source: string, fileName: string, savedAt: string, kind?: "product" | "wear") => {
-    try { await addAiResult({ modelName, source, dataUrl: await toListImage(source), fileName, savedAt, kind }, false); }
+    const name = modelName.trim() || "NOID-B";
+    try {
+      // 이미 목록에 있는 사진은 이름·순서를 바꾸지 않는다.
+      if ((await listAiResults(name)).some(row => row.source === source)) return;
+      await addAiResult({ modelName: name, source, dataUrl: await toListImage(source), fileName, savedAt, kind }, false);
+    }
     catch { failed = true; }
   };
   for (const light of await listQuickDrafts()) {
+    if (!first && light.id !== LATEST_DRAFT_ID && !light.id.startsWith("auto-")) continue;
     const draft = await getQuickDraft(light.id);
     if (!draft) continue;
     const originals = new Map(draft.originalSections.map(item => [item.id, item.dataUrl]));
@@ -109,13 +120,16 @@ export async function migrateOldAiResults(toListImage: (source: string) => Promi
     for (const section of edits) {
       if (!section.dataUrl || originals.get(section.id) === section.dataUrl) continue;
       index += 1;
-      await save(draft.modelName, section.dataUrl, `${draft.modelName}-ai-${index}.jpg`, draft.savedAt, section.kind === "wear" || section.kind === "product" ? section.kind : undefined);
+      await save(draft.modelName, section.dataUrl, `${draft.modelName || "NOID-B"}-ai-${index}.jpg`, draft.savedAt, section.kind === "wear" || section.kind === "product" ? section.kind : undefined);
     }
   }
-  for (const item of await listKeptPhotos()) {
+  for (const item of first ? await listKeptPhotos() : []) {
     const full = await getKeptPhoto(item.id);
     if (full) await save(full.modelName, full.source || full.dataUrl, full.fileName, full.savedAt, full.kind);
   }
-  if (!failed) localStorage.setItem(MIGRATED_KEY, "1");
+  if (!failed) {
+    localStorage.setItem(MIGRATED_KEY, "1");
+    localStorage.setItem(AUTO_MIGRATED_KEY, "1");
+  }
   window.dispatchEvent(new Event(AI_RESULTS_CHANGED_EVENT));
 }
