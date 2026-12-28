@@ -8,7 +8,9 @@ const SNAPSHOT_PREFIX = "__quote_snapshot__:";
 const PREVIOUS_PREFIX = "__quote_prev__:";
 /** 2026-12-22 자동 임시저장이 사진 칸을 비운 채 덮어쓰기 직전의 저장본. 임시저장 목록에는 안 넣고 '이전 저장본'으로만 보여 준다. */
 const BACKUP_PREFIX = "__draft_prev__:";
-const isSnapshotKey = (model: string) => model.startsWith(SNAPSHOT_PREFIX) || model.startsWith(PREVIOUS_PREFIX) || model.startsWith(BACKUP_PREFIX);
+/** 2026-12-28 제품사진선택에 다녀오는 동안만 쓰는 보관 칸(1개). 임시저장 목록에 안 나오고, 사용자가 저장한 임시저장도 덮어쓰지 않는다. */
+const PHOTO_RETURN_KEY = "__photo_return__";
+const isSnapshotKey = (model: string) => model === PHOTO_RETURN_KEY || model.startsWith(SNAPSHOT_PREFIX) || model.startsWith(PREVIOUS_PREFIX) || model.startsWith(BACKUP_PREFIX);
 
 /** 저장본 안의 사진 장수(칸·옵션 사진·5번 목록). */
 export function countDraftImages(data: unknown): number {
@@ -203,6 +205,28 @@ export async function saveProductDraft(record: ProductDraftRecord) {
   }
   await done;
   db.close();
+}
+
+/** 제품사진선택으로 나가기 직전 화면을 보관한다(다음에 나갈 때 새것으로 바뀐다). */
+export async function savePhotoReturnDraft(record: ProductDraftRecord) {
+  await migrateLegacyDraftDb();
+  const db = await openDraftDb();
+  try {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const done = new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+    tx.objectStore(STORE_NAME).put({ model: PHOTO_RETURN_KEY, savedAt: record.savedAt, data: { model: record.model, data: record.data } });
+    await done;
+  } finally { db.close(); }
+}
+
+export async function getPhotoReturnDraft(): Promise<ProductDraftRecord | null> {
+  await migrateLegacyDraftDb();
+  const db = await openDraftDb();
+  try {
+    const row = await requestResult(db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(PHOTO_RETURN_KEY)) as ProductDraftRecord | undefined;
+    const kept = row?.data as { model?: string; data?: unknown } | undefined;
+    return row && kept?.model ? { model: kept.model, savedAt: row.savedAt, data: kept.data } : null;
+  } finally { db.close(); }
 }
 
 export async function deleteProductDraft(model: string) {

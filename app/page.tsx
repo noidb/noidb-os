@@ -41,7 +41,7 @@ import { normalizeCoupangImage } from "@/lib/image/normalize-coupang";
 import { getWmsDisplayImageUrl } from "@/lib/wms/image-display-url";
 import { assertFolderExists, loadPreparedDetail, loadPreparedPhotos, recordedPhotoPaths, type PreparedDetail } from "@/lib/image-search/browser-folder";
 import { brushToSourceFrac, canvasToSource, cropQuality, defaultFitAdjust, extendToSquareCanvas, fitToWhiteCanvas, drawSquareCrop, makePreviewSource, maxZoomForQuality, removeBlemishes, renderSquareCrop, sharpenAmount, sourceToCanvas, type BlemishStroke, type FitAdjust, type SquareCrop } from "@/lib/thumbnail/fit";
-import { deleteDraftBackup, deleteAllDraftBackups, getDraftBackup, listDraftBackups, archiveQuotePrevious, deleteProductDraft, deleteQuoteSnapshots, getQuotePrevious, getQuoteSnapshot, getProductDraft, listProductDrafts, listQuotePreviousModels, saveProductDraft, saveQuoteSnapshot, type ProductDraftRecord } from "@/lib/drafts/idb";
+import { deleteDraftBackup, deleteAllDraftBackups, getDraftBackup, listDraftBackups, archiveQuotePrevious, deleteProductDraft, deleteQuoteSnapshots, getQuotePrevious, getQuoteSnapshot, getProductDraft, listProductDrafts, listQuotePreviousModels, saveProductDraft, saveQuoteSnapshot, getPhotoReturnDraft, savePhotoReturnDraft, type ProductDraftRecord } from "@/lib/drafts/idb";
 import { mergeProductDrafts, readDraftResponse, type ListedProductDraft } from "@/lib/drafts/records";
 import { ensureNoidbActionSession } from "@/lib/wms/noidb-action-session-client";
 import { submitReview } from "@/lib/review/client";
@@ -205,7 +205,7 @@ const MAX_FILE_CUSTOM_SLOTS = 5;
 const ACCEPTED = ["image/jpeg", "image/jpg", "image/png"];
 const DEFAULT_DETAIL_HEADER = "/노이드비-상단이미지.jpg";
 const DRAFT_STORAGE_KEY = "noidb-product-draft";
-/** 제품사진선택으로 나갈 때 작업 중이던 내용을 임시저장한 모델명. 돌아오면 그 임시저장을 다시 연다(이 탭에서만). */
+/** 제품사진선택으로 나갈 때 작업 중이던 모델명. 돌아오면 따로 보관해 둔 화면(임시저장 목록에는 없음)을 다시 연다. */
 // 2026-11-04 '등록 준비'가 새 탭으로 열리므로 탭끼리 공유되는 localStorage에 {model, at}로 남긴다(6시간 안에서만 이어 열기).
 const PHOTO_SELECT_RETURN_KEY = "noidb-photo-select-return";
 const PHOTO_SELECT_RETURN_MAX_MS = 6 * 60 * 60 * 1000;
@@ -3311,7 +3311,7 @@ export default function Home() {
 
   /**
    * 제품사진선택에서 돌아왔을 때 나가기 전 작업을 다시 연다. expectedModel(등록 준비한 모델)이 있으면
-   * 같은 모델일 때만 연다 — 다른 모델을 등록 준비했으면 그 모델로 새로 시작하고, 이전 작업은 임시저장 목록에 남는다.
+   * 같은 모델일 때만 연다 — 다른 모델을 등록 준비했으면 그 모델로 새로 시작한다(이전 작업은 '임시저장'을 누른 것만 목록에 남는다).
    */
   const restoreWorkAfterPhotoSelect = async (expectedModel = "") => {
     let draftModel = "";
@@ -3320,8 +3320,8 @@ export default function Home() {
       localStorage.removeItem(PHOTO_SELECT_RETURN_KEY);
     } catch { /* 저장공간을 못 쓰면 되살릴 작업도 없다 */ }
     if (!draftModel) return false;
-    const record = await getProductDraft(draftModel).catch(() => null);
-    if (!record) return false;
+    const record = await getPhotoReturnDraft().catch(() => null);
+    if (!record || record.model !== draftModel) return false;
     const data = record.data as any;
     const expected = expectedModel.trim().toLowerCase();
     const sameModel = [record.model, data?.product?.modelName, data?.reregisterModelName]
@@ -3397,7 +3397,7 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 제품사진선택으로 나가기 전에 지금 작업을 이 기기에 임시저장한다(사진까지). 돌아오면 자동으로 다시 연다.
+  // 제품사진선택으로 나가기 전에 지금 작업을 이 기기에 잠깐 보관한다(사진까지, 임시저장 목록에는 안 남김). 돌아오면 자동으로 다시 연다.
   // AI 상세페이지 새로 만들기에서 고를 수 있는 사진: 5번 쿠팡 등록이미지 목록 + 이미 칸에 넣은 사진(중복 제외).
   const quickRemakePool = useMemo(() => {
     const seen = new Set<string>();
@@ -3426,10 +3426,10 @@ export default function Home() {
     if (leavingForPhotosRef.current) return;
     leavingForPhotosRef.current = true;
     try {
-      await saveProductDraft(buildDraftRecord("제품사진선택으로 이동"));
+      await savePhotoReturnDraft(buildDraftRecord("제품사진선택으로 이동"));
       localStorage.setItem(PHOTO_SELECT_RETURN_KEY, JSON.stringify({ model, at: Date.now() }));
     } catch (error) {
-      if (!window.confirm(`작업 내용을 임시저장하지 못했습니다(${error instanceof Error ? error.message : "저장 공간 확인"}).\n그래도 제품사진선택으로 이동할까요? 이동하면 입력한 내용이 사라집니다.`)) {
+      if (!window.confirm(`작업 내용을 보관하지 못했습니다(${error instanceof Error ? error.message : "저장 공간 확인"}).\n그래도 제품사진선택으로 이동할까요? 이동하면 입력한 내용이 사라집니다.`)) {
         leavingForPhotosRef.current = false;
         return;
       }
