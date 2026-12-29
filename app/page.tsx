@@ -31,11 +31,12 @@ import { dataUrlToBlob } from "@/lib/product-db/files";
 import { AI_RESULTS_CHANGED_EVENT, aiModelKey, deleteAiResults, listAiResults, UNNAMED_AI_KEY, type AiResult } from "@/lib/image-generator/ai-results";
 import { listenAiResultsFromOtherTabs } from "@/lib/image-generator/ai-results-tabs";
 import { answerShoot3dAsk } from "@/lib/shoot3d-handoff";
-import { addKeptPhoto, deleteKeptPhotos, getKeptPhoto, getKeptPhotosForModel, listKeptPhotos } from "@/lib/image-generator/kept-photos";
+import { addKeptPhoto, getKeptPhoto, listKeptPhotos } from "@/lib/image-generator/kept-photos";
 import ProductPatchModal, { type PatchCandidate } from "./ProductPatchModal";
 import ProductProtectionModal from "@/lib/image-generator/ProductProtectionModal";
 import { runBundleRegistration, readRegisteredModels, clearRegisteredModel, syncRegisteredModels } from "@/lib/supplier/bundle-register";
 import { clearGatherPending, gatherPendingOriginals, markGatherPending } from "@/lib/product-db/gather-pending";
+import { deleteSaveJob, jobKey, listSaveJobs, putSaveJob, saveKeptAiPhotos, writeSheetAndFiles, type ProductSaveJob } from "@/lib/product-db/batch-queue";
 import { backupModelFiles, diffModelFiles, DOMEGGOOK_SUBFOLDER_NAME, EDIT_SUBFOLDER_NAME, ensureDbModelDir, findDbModelDir, moveOriginals, prepareDomeggookRoot, recordedModelFolders, recordedOutsideFolders, domeThumbName, findEmptyModelFolders, makeDomeThumbBlob, removeEmptyModelFolders, type EmptyFolder, removeStaleDetailPieces, scanOriginals, splitDetailImage, writeModelFiles, type ModelDirResult } from "@/lib/product-db/domeggook-folder";
 import { autoMinComplyPrice } from "@/lib/domeggook/min-price";
 import { legacyModelSkuKey } from "@/lib/wms/sku-normalize";
@@ -2415,11 +2416,12 @@ export default function Home() {
   };
 
   /** 2026-12-17 묶음 견적서로 쿠팡 대량등록 자동 입력: 묶음에 든 모든 모델의 이미지·라벨을 올리고 '파일 검증하기'까지 확장이 진행한다. */
-  const autoRegisterGroup = async (group: { key: string; gender: string; category: string; models: number; skuCount: number; records: QuoteQueueRecord[] }) => {
+  const autoRegisterGroup = async (group: { key: string; gender: string; category: string; models: number; skuCount: number; records: QuoteQueueRecord[] }, skipConfirm = false): Promise<{ ok: boolean; message: string }> => {
+    const fail = (message: string) => { setExportMessage(message); return { ok: false, message }; };
     setExportArea("quote");
-    if (!dbHandle) return setExportMessage("먼저 상품등록자동저장 폴더를 선택해주세요.");
+    if (!dbHandle) return fail("먼저 상품등록자동저장 폴더를 선택해주세요.");
     const base = readProductDbBase();
-    if (!base) return setExportMessage("먼저 모델 화면의 '폴더 경로 복사'를 한 번 눌러 상품등록자동저장 폴더 경로(예: G:\\내 드라이브\\전체제품사진\\상품등록자동저장)를 입력해 주세요(한 번만).");
+    if (!base) return fail("먼저 모델 화면의 '폴더 경로 복사'를 한 번 눌러 상품등록자동저장 폴더 경로(예: G:\\내 드라이브\\전체제품사진\\상품등록자동저장)를 입력해 주세요(한 번만).");
     setQuoteQueueBusy(group.key);
     try {
       if (!(await ensureReadWritePermission(dbHandle))) throw new Error("상품등록자동저장 폴더 권한이 필요합니다.");
@@ -2438,9 +2440,8 @@ export default function Home() {
       if (!todo.length) throw new Error("올릴 것이 없습니다. 이 묶음은 모두 쿠팡에 올린 모델이에요(회색 '✓등록됨'). 다시 올리려면 그 모델을 저장 당시 화면에서 다시 저장해 주세요.");
       const skipped = modelCount(latest) - modelCount(todo);
       const rows = todo.reduce((sum, record) => sum + Number(record.skuCount || 0), 0);
-      if (!window.confirm(`${group.gender} ${group.category} 새 상품 ${modelCount(todo).toLocaleString()}모델 · ${rows.toLocaleString()} SKU행을 쿠팡 대량등록에 자동으로 올립니다.\n${skipped ? `(✓등록됨 ${skipped.toLocaleString()}모델은 빼고 올립니다)\n` : ""}마지막에 '파일 검증하기'까지 눌러, 검증이 끝나면 실제 등록이 진행됩니다.\n계속할까요?`)) {
-        setExportMessage("쿠팡 자동 입력을 취소했습니다.");
-        return;
+      if (!skipConfirm && !window.confirm(`${group.gender} ${group.category} 새 상품 ${modelCount(todo).toLocaleString()}모델 · ${rows.toLocaleString()} SKU행을 쿠팡 대량등록에 자동으로 올립니다.\n${skipped ? `(✓등록됨 ${skipped.toLocaleString()}모델은 빼고 올립니다)\n` : ""}마지막에 '파일 검증하기'까지 눌러, 검증이 끝나면 실제 등록이 진행됩니다.\n계속할까요?`)) {
+        return fail("쿠팡 자동 입력을 취소했습니다.");
       }
       const result = await runBundleRegistration({
         gender: group.gender, category: group.category, base, root,
@@ -2463,11 +2464,40 @@ export default function Home() {
       });
       setRegisteredModels(readRegisteredModels());
       setExportMessage(`${result.ok ? "" : "오류: "}${result.message}`);
+      return result;
     } catch (error) {
-      setExportMessage(`오류: ${error instanceof Error ? error.message : "묶음 자동 입력 실패"}`);
+      return fail(`오류: ${error instanceof Error ? error.message : "묶음 자동 입력 실패"}`);
     } finally {
       bundleWaitRef.current = null;
       setQuoteQueueBusy("");
+    }
+  };
+
+  // 2026-12-29 올릴 것이 있는 묶음을 확인 한 번 뒤 차례로 올린다('✓등록됨'은 뺀다).
+  const [autoAllRunning, setAutoAllRunning] = useState(false);
+  const autoRegisterAll = async () => {
+    const groups = quoteGroups.filter(group => notRegistered(group.records, registeredModels).length);
+    setExportArea("quote");
+    if (!groups.length) return setExportMessage("올릴 것이 없습니다. 모두 '✓등록됨'입니다.");
+    if (!window.confirm(`아래 ${groups.length}개 묶음을 차례로 쿠팡 대량등록에 올립니다.\n\n${groups.map(group => `· ${group.gender} ${group.category}: ${modelCount(notRegistered(group.records, registeredModels))}모델`).join("\n")}\n\n묶음마다 '파일 검증하기'까지 눌러, 검증이 끝나면 실제 등록이 진행됩니다.\n계속할까요?`)) return;
+    setAutoAllRunning(true);
+    const results: string[] = [];
+    let failed = false;
+    try {
+      for (const [index, group] of groups.entries()) {
+        const result = await autoRegisterGroup(group, true);
+        results.push(`${group.gender} ${group.category}: ${result.ok ? "올림" : result.message}`);
+        if (result.ok) continue;
+        failed = true;
+        // 쿠팡에 올리기 전에 멈춘 묶음(사진·견적서 문제)만 건너뛰고 다음으로 간다. 쿠팡 창에서 멈춘 것은 확인이 필요해 여기서 그친다.
+        if (/올리기 전에 멈췄|견적서 생성 실패|견적서를 드라이브에|90초 안에|이미 제출한 묶음|올릴 것이 없습니다/.test(result.message)) continue;
+        const rest = groups.slice(index + 1);
+        if (rest.length) results.push(`남은 묶음 ${rest.length}개는 올리지 않았습니다(${rest.map(item => `${item.gender} ${item.category}`).join(", ")}). 쿠팡 창을 확인한 뒤 다시 눌러 주세요.`);
+        break;
+      }
+      setExportMessage(`${failed ? "오류: " : ""}${results.join(" / ")}`);
+    } finally {
+      setAutoAllRunning(false);
     }
   };
 
@@ -4109,10 +4139,11 @@ export default function Home() {
   };
 
   /** 2026-12-14 사진선택 '등록 준비' 기록에서 이 모델(또는 예전 모델명 wg↔wm)의 원본 폴더(01\...) 목록을 읽는다. */
-  const recordedOriginFolders = async () => {
-    const paths = await recordedPhotoPaths([model.trim(), reregisterModelName.trim()]).catch(() => []);
+  const recordedOriginFolders = async (target?: string) => {
+    const names = target ? [target] : [model.trim(), reregisterModelName.trim()];
+    const paths = await recordedPhotoPaths(names).catch(() => []);
     // 2026-12-16 사진선택 기록이 01 밖(03 등)이어도 모델번호 맞는 폴더를 체크 목록 후보로 올린다.
-    return [...recordedModelFolders(paths), ...recordedOutsideFolders(paths, [model.trim(), reregisterModelName.trim()])];
+    return [...recordedModelFolders(paths), ...recordedOutsideFolders(paths, names)];
   };
   /** 목록에서 미리 체크할 폴더: 사진선택 기록에 있는 폴더, 없으면 후보가 하나일 때만 그 폴더. */
   const defaultSimilarPick = (similar: { rel: string; recorded: boolean }[]) => {
@@ -4146,8 +4177,10 @@ export default function Home() {
       }
       setSimilarPick(null);
       await runDomeMove(pick.dbModel, scan, pick.base);
+      showNextSimilar();
     } catch (e) {
       setBatchStatus(`오류(원본 사진 이동 단계): ${e instanceof Error ? e.message : "이동 실패"} · 실패한 파일은 원래 자리에 그대로 있습니다.`);
+      showNextSimilar();
     } finally {
       setBatchBusy(false);
     }
@@ -4234,6 +4267,114 @@ export default function Home() {
     }
   };
 
+  // 2026-12-29 저장해 둔 상품을 차례로 만든다. 하나가 실패해도 나머지는 계속하고, 실패한 것만 이유와 함께 남긴다.
+  // 물어볼 것(02·옛 폴더 사진, 이름이 비슷한 폴더)은 다 만든 뒤 마지막에 모아서 묻는다.
+  const similarRestRef = useRef<NonNullable<typeof similarPick>[]>([]);
+  const showNextSimilar = () => setSimilarPick(similarRestRef.current.shift() || null);
+  const [batchFailures, setBatchFailures] = useState<string[]>([]);
+  const runSaveJobs = async () => {
+    if (batchSaveRunning.current || !saveJobs.length) return;
+    if (!dbHandle) return setBatchStatus("먼저 상품등록자동저장 폴더를 선택해주세요.");
+    batchSaveRunning.current = true;
+    setBatchBusy(true);
+    setBatchFailures([]);
+    try {
+      if (!(await ensureReadWritePermission(dbHandle))) throw new Error("상품등록자동저장 폴더 쓰기 권한을 허용해 주세요.");
+      // 폴더 선택 창은 버튼을 누른 직후에만 열린다.
+      const connected = await prepareDomeggookRoot();
+      const photoRoot = "root" in connected ? connected.root : null;
+      if (!(await ensureNoidbActionSession())) throw new Error("취소했습니다. 아무것도 바꾸지 않았습니다.");
+      const jobs = await listSaveJobs();
+      const dbRoot = await resolveProductDbRoot(dbHandle);
+      const failures: string[] = [];
+      const done: ProductSaveJob[] = [];
+      const moveNotes: string[] = [];
+      const picks: NonNullable<typeof similarPick>[] = [];
+      const ask: { model: string; dbModel: ModelDirResult; scan: Awaited<ReturnType<typeof scanOriginals>> }[] = [];
+      setSimilarPick(null);
+      similarRestRef.current = [];
+      setDomeMoveLog([]);
+      const later = async (job: ProductSaveJob, why: string) => {
+        await markGatherPending(dbRoot, job.category, job.model).catch(() => undefined);
+        setGatherSkipped({ category: job.category, model: job.model });
+        moveNotes.push(`${job.model} ${why}`);
+      };
+      const move = async (model: string, dbModel: ModelDirResult, scan: Awaited<ReturnType<typeof scanOriginals>>) => {
+        const report = await moveOriginals(dbModel, scan.items, (n, total) => setBatchStatus(`${model} 사진을 모으고 있습니다... ${n}/${total}`), scan.review, scan.legacyDirs);
+        setDomeMoveLog(prev => [...prev, ...report.moved.map(line => `이동: ${line}`), ...report.duplicates.map(line => `중복정리: ${line}`), ...report.failed.map(line => `실패(원본 그대로): ${line}`)]);
+        return report.failed.length;
+      };
+      for (const [index, job] of jobs.entries()) {
+        setBatchStatus(`${index + 1}/${jobs.length} ${job.model} 파일을 만들고 있습니다...`);
+        try {
+          // 저장해 둔 뒤 시트가 바뀌었을 수 있으니 '전체 파일 저장'과 같은 조건으로 다시 확인한다.
+          if (!job.sheetDone) {
+            const check = await checkModelInGoogleDb(job.model);
+            if (!(check.message === "사용 가능한 모델명" || check.reregisterable || (job.colorAdd && check.duplicate))) {
+              throw new Error(`지금은 저장할 수 없는 모델입니다(${check.message}). 상품을 다시 열어 확인해 주세요.`);
+            }
+          }
+          await writeSheetAndFiles(dbHandle, job, message => { job.sheetDone = message; return putSaveJob(job); });
+          await deleteSaveJob(job.model);
+          done.push(job);
+          clearRegisteredModel(job.model);
+          if (job.snapshot) await saveQuoteSnapshot(job.snapshot).catch(() => undefined);
+        } catch (e) {
+          const reason = e instanceof Error ? e.message : "저장 실패";
+          failures.push(`${job.model}: ${reason}`);
+          await putSaveJob({ ...job, error: reason }).catch(() => undefined);
+          continue;
+        }
+        if (job.colorAdd) continue;
+        const kept = await saveKeptAiPhotos(dbHandle, job.category, job.model);
+        if (kept.note) moveNotes.push(`${job.model} ${kept.note}`);
+        if (!photoRoot) { await later(job, "사진 모으기는 나중에(전체제품사진 폴더 미연결)"); continue; }
+        try {
+          const scan = await scanOriginals(photoRoot, job.model, [], await recordedOriginFolders(job.model));
+          const dbModel = { dir: await ensureProductFolderTree(dbHandle, job.category, job.model), rel: `${job.category}\\${job.model}` };
+          setDomeMoveLog(prev => [...prev, ...scan.review.map(line => `${job.model} 확인 필요(옮기지 않음): ${line}`)]);
+          if (scan.similar.length && !scan.items.some(item => item.source === "01")) {
+            picks.push({ root: photoRoot, dbModel, base: `${job.model} 저장 완료`, model: job.model, similar: scan.similar, selected: defaultSimilarPick(scan.similar) });
+          } else if (scan.items.length && !scan.items.every(item => item.source === "01")) {
+            ask.push({ model: job.model, dbModel, scan });
+          } else {
+            if (scan.items.length && await move(job.model, dbModel, scan)) await later(job, "사진 일부를 못 옮겨 적어 둠");
+            else await clearGatherPending(dbRoot, job.model).catch(() => undefined);
+          }
+        } catch (e) {
+          await later(job, `사진 모으기 실패(${e instanceof Error ? e.message : "알 수 없는 오류"})`);
+        }
+      }
+      if (ask.length && window.confirm(`아래 ${ask.length}개 상품은 02·예전 폴더에도 사진이 있어요. 상품등록자동저장의 모델 폴더로 옮길까요?\n\n${ask.map(item => `· ${item.model}: ${item.scan.items.length}개 (${item.scan.folders.join(" / ")})`).join("\n")}\n\n(취소하면 옮기지 않습니다. 파일 저장은 이미 끝났습니다.)`)) {
+        for (const item of ask) {
+          try {
+            if (await move(item.model, item.dbModel, item.scan)) moveNotes.push(`${item.model} 사진 일부를 못 옮김`);
+          } catch (e) {
+            moveNotes.push(`${item.model} 사진 모으기 실패(${e instanceof Error ? e.message : "알 수 없는 오류"})`);
+          }
+        }
+      }
+      if (photoRoot) {
+        const pendingNote = await gatherPendingNote(photoRoot, "");
+        if (pendingNote) moveNotes.push(pendingNote);
+      }
+      const needPick = picks.length > 0;
+      setSimilarPick(picks.shift() || null);
+      similarRestRef.current = picks;
+      setBatchFailures(failures);
+      await refreshSaveJobs();
+      await loadQuoteQueue();
+      setRegisteredModels(readRegisteredModels());
+      setBatchStatus(`${failures.length ? "오류: " : ""}${done.length}개 상품 파일 생성 완료${failures.length ? ` · 실패 ${failures.length}개는 저장해 둔 목록에 남겼습니다` : ""}${moveNotes.length ? ` · ${moveNotes.join(" · ")}` : ""}${needPick ? " · 아래에서 원본 폴더를 확인해 주세요" : ""}`);
+    } catch (e) {
+      setBatchStatus(`오류: ${e instanceof Error ? e.message : "모두 만들기 실패"}`);
+      await refreshSaveJobs();
+    } finally {
+      setBatchBusy(false);
+      batchSaveRunning.current = false;
+    }
+  };
+
   const goToBasicInfo = () => document.getElementById("basic-info-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   // 2026-12-18 저장 버튼이 두 번 눌려(아래 버튼+떠있는 버튼) 저장·원본 이동이 동시에 돌면 늦은 쪽이 '파일 없음'으로 실패 표시되던 문제: 클릭 즉시 잠근다.
@@ -4243,10 +4384,25 @@ export default function Home() {
     batchSaveRunning.current = true;
     try { await batchSaveInner(); } finally { batchSaveRunning.current = false; }
   };
-  const batchSaveInner = async () => {
-    if (batchMode === "edit") { await saveForEdit(); return; }
-    if (batchMode === "domeggook") { await saveForDomeggook(); return; }
+
+  // 2026-12-29 '저장해 두기': '전체 파일 저장'과 같은 확인을 지금 끝내고, 시트·파일 저장은 '모두 파일 만들기' 때 한다.
+  const queueSave = async () => {
+    if (batchSaveRunning.current) return;
+    batchSaveRunning.current = true;
+    try { await batchSaveInner(true); } finally { batchSaveRunning.current = false; }
+  };
+  const [saveJobs, setSaveJobs] = useState<ProductSaveJob[]>([]);
+  const refreshSaveJobs = () => listSaveJobs().then(setSaveJobs).catch(() => undefined);
+  useEffect(() => { void refreshSaveJobs(); }, []);
+
+  const batchSaveInner = async (queueOnly = false) => {
+    if (!queueOnly && batchMode === "edit") { await saveForEdit(); return; }
+    if (!queueOnly && batchMode === "domeggook") { await saveForDomeggook(); return; }
     const isActual = batchMode === "actual";
+    if (queueOnly && (!isActual || !dbHandle)) {
+      setBatchStatus("저장해 두기는 '실제 등록'에서 상품등록자동저장 폴더를 연결해야 쓸 수 있어요.");
+      return;
+    }
     if (isActual) setRegistrationUploadReady(null);
     const required: string[] = [];
     if (!model) required.push("모델명");
@@ -4265,7 +4421,7 @@ export default function Home() {
     let photoRoot: FileSystemDirectoryHandle | null = null;
     let photoRootNote = "";
     setGatherSkipped(null);
-    if (isActual && dbHandle) {
+    if (isActual && dbHandle && !queueOnly) {
       const connectedPhoto = await prepareDomeggookRoot();
       if ("root" in connectedPhoto) photoRoot = connectedPhoto.root;
       else photoRootNote = `전체제품사진 폴더를 연결하지 않아 사진 모으기는 건너뛰었습니다${"error" in connectedPhoto ? `(${connectedPhoto.error.replace(" · 아무것도 저장하지 않았습니다.", "")})` : ""}.`;
@@ -4378,8 +4534,10 @@ export default function Home() {
       return;
     }
 
+    if (queueOnly && saveJobs.some(job => job.key === jobKey(model)) && !window.confirm(`${model}은(는) 이미 저장해 둔 상품이에요. 지금 화면 내용으로 바꿀까요?`)) return;
+
     setBatchBusy(true);
-    setBatchStatus("등록파일을 생성·저장하고 있습니다...");
+    setBatchStatus(queueOnly ? "나중에 한 번에 만들 수 있게 보관하고 있습니다..." : "등록파일을 생성·저장하고 있습니다...");
     try {
       if (isActual && !await ensureNoidbActionSession()) {
         setBatchStatus("실제 등록을 취소했습니다. 상품 폴더와 Google 제품DB는 변경하지 않았습니다.");
@@ -4399,25 +4557,10 @@ export default function Home() {
         downloadBlobFile(blob, `연습용_상품DB_${model}.zip`);
         setDbSavedFiles(readyFiles);
         setBatchStatus("테스트·교육용 ZIP 생성 완료 · 실제 상품 폴더와 Google 제품DB는 변경하지 않았습니다.");
-      } else if (colorAddExisting && dbHandle) {
-        // 새 컬러만 추가: 제품DB에는 새 모델SKU 행만 붙이고, 기존 모델 폴더의 파일은 덮어쓰지 않도록 새 폴더(모델명_컬러추가_월일)에 저장한다.
-        const sync = await syncProductDbToGoogleSheet(await buildCollectInput(preview, colorAddExisting), { addColorsOnly: true });
-        if (!sync.ok) throw new Error(`${sync.message} · 상품 폴더는 변경하지 않았습니다.`);
-        const today = new Date();
-        const folderName = `${model}_컬러추가_${String(today.getMonth() + 1).padStart(2, "0")}${String(today.getDate()).padStart(2, "0")}`;
-        const saved = await writeProductDbFiles(dbHandle, product.category, folderName, files);
-        const fileSkips = skipped.filter(item => !item.startsWith("Google 시트"));
-        setDbSavedFiles(saved);
-        setBatchStatus(
-          `새 컬러 등록 완료 · ${saved.length}개 저장 → ${product.category}/${folderName}/` +
-            (fileSkips.length ? ` · 미저장: ${fileSkips.join(", ")}` : "") +
-            ` · ${sync.message}`
-        );
       } else if (dbHandle) {
-        // 파일 충돌 여부를 Google 시트 변경보다 먼저 확인하여 기존 상품과 시트가 모두 보존되게 한다.
         // 2026-11-04 같은 모델 파일이 이미 있으면(임시저장·이전 저장) 바로 막지 않고, 덮어쓸지 물어본다. 취소하면 아무것도 바꾸지 않는다.
         let overwriteFiles = reregisterable;
-        if (!reregisterable) {
+        if (!reregisterable && !colorAddExisting) {
           try {
             await assertProductDbFilesWritable(dbHandle, product.category, model, files);
           } catch (conflict) {
@@ -4430,82 +4573,62 @@ export default function Home() {
             overwriteFiles = true;
           }
         }
-        const sync = await syncProductDbToGoogleSheet((await buildCollectInput(preview)));
-        if (!sync.ok) throw new Error(`${sync.message} · 상품 폴더는 변경하지 않았습니다.`);
-        const saved = await writeProductDbFiles(dbHandle, product.category, model, files, { overwriteExisting: overwriteFiles });
         const fileSkips = skipped.filter(item => !item.startsWith("Google 시트"));
+        const job = { model, category: product.category, colorAdd: Boolean(colorAddExisting), overwrite: overwriteFiles, input: await buildCollectInput(preview, colorAddExisting), files };
+        if (queueOnly) {
+          const quoteProblem = fileSkips.find(item => item.startsWith("견적서 미저장"));
+          if (quoteProblem) throw new Error(`${quoteProblem} · 저장해 두지 않았습니다. 고친 뒤 다시 눌러 주세요.`);
+          // 시트 저장에 쓰지 않는 큰 사진은 빼고 보관한다.
+          await putSaveJob({ ...job, key: jobKey(model), savedAt: Date.now(), input: { ...job.input, photos: [], detailPreview: "" }, skipped: fileSkips, snapshot: buildDraftRecord("저장해 두기") });
+          await refreshSaveJobs();
+          await saveDraft(false);
+          setBatchStatus(`${model} 저장해 두었습니다. 아직 시트·폴더는 바꾸지 않았어요. 다음 상품을 시작하고, 다 모이면 아래 '모두 파일 만들기'를 눌러 주세요.` + (fileSkips.length ? ` · 빠진 것: ${fileSkips.join(", ")}` : "") + recommendedNote);
+          return;
+        }
+        const { saved, folder, syncMessage } = await writeSheetAndFiles(dbHandle, job);
+        await deleteSaveJob(model).then(refreshSaveJobs).catch(() => undefined);
         setDbSavedFiles(saved);
-        let gatherNote = photoRootNote;
-        if (photoRoot) {
-          try {
-            gatherNote = await gatherOriginalsToDb(photoRoot, { dir: await ensureProductFolderTree(dbHandle, product.category, model), rel: `${product.category}\\${model}` });
-          } catch (e) {
-            gatherNote = `사진 모으기 실패: ${e instanceof Error ? e.message : "알 수 없는 오류"}(저장한 파일은 그대로입니다)`;
-          }
-        }
-        if (isActual) {
-          try {
-            const dbRoot = await resolveProductDbRoot(dbHandle);
-            if (photoRoot && !/^사진 모으기 실패| 실패 [1-9]/.test(gatherNote)) {
-              await clearGatherPending(dbRoot, model);
-              const pendingNote = await gatherPendingNote(photoRoot, model);
-              if (pendingNote) gatherNote = [gatherNote, pendingNote].filter(Boolean).join(" · ");
-            } else {
-              await markGatherPending(dbRoot, product.category, model);
-              setGatherSkipped({ category: product.category, model: model.trim() });
-              gatherNote = `${gatherNote} 나중에 모으도록 적어 두었습니다.`;
+        if (colorAddExisting) {
+          setBatchStatus(
+            `새 컬러 등록 완료 · ${saved.length}개 저장 → ${product.category}/${folder}/` +
+              (fileSkips.length ? ` · 미저장: ${fileSkips.join(", ")}` : "") +
+              ` · ${syncMessage}`
+          );
+        } else {
+          let gatherNote = photoRootNote;
+          if (photoRoot) {
+            try {
+              gatherNote = await gatherOriginalsToDb(photoRoot, { dir: await ensureProductFolderTree(dbHandle, product.category, model), rel: `${product.category}\\${model}` });
+            } catch (e) {
+              gatherNote = `사진 모으기 실패: ${e instanceof Error ? e.message : "알 수 없는 오류"}(저장한 파일은 그대로입니다)`;
             }
-          } catch { /* 밀린 목록을 못 써도 저장 결과는 그대로 */ }
-        }
-        // 2026-12-24 보관한 AI 사진을 모델명 폴더\AI편집본에 저장한다. 파일이 실제로 써진 것을 확인한 사진만 보관 목록에서 지우고, 실패한 사진은 남긴다.
-        let keptNote = "";
-        try {
-          const keptList = await getKeptPhotosForModel(model);
-          if (keptList.length) {
-            const modelDir = await ensureProductFolderTree(dbHandle, product.category, model);
-            const target = await modelDir.getDirectoryHandle("AI편집본", { create: true });
-            const used = new Set<string>();
-            for await (const [name] of (target as any).entries()) used.add(String(name).toLowerCase());
-            const okIds: string[] = [];
-            const failed: string[] = [];
-            let seq = 0;
-            for (const item of keptList) {
-              try {
-                const blob = dataUrlToBlob(item.source || item.dataUrl);
-                const ext = blob.type.includes("png") ? "png" : blob.type.includes("webp") ? "webp" : "jpg";
-                let name = "";
-                do { seq += 1; name = `${model.trim()}_AI편집_${String(seq).padStart(2, "0")}.${ext}`; } while (used.has(name.toLowerCase()));
-                used.add(name.toLowerCase());
-                const handle = await target.getFileHandle(name, { create: true });
-                const writable = await handle.createWritable();
-                await writable.write(blob);
-                await writable.close();
-                const written = await handle.getFile();
-                if (written.size !== blob.size) throw new Error("크기 확인 실패");
-                okIds.push(item.id);
-              } catch (e) {
-                failed.push(`${item.fileName}(${e instanceof Error ? e.message : "저장 실패"})`);
+          }
+          if (isActual) {
+            try {
+              const dbRoot = await resolveProductDbRoot(dbHandle);
+              if (photoRoot && !/^사진 모으기 실패| 실패 [1-9]/.test(gatherNote)) {
+                await clearGatherPending(dbRoot, model);
+                const pendingNote = await gatherPendingNote(photoRoot, model);
+                if (pendingNote) gatherNote = [gatherNote, pendingNote].filter(Boolean).join(" · ");
+              } else {
+                await markGatherPending(dbRoot, product.category, model);
+                setGatherSkipped({ category: product.category, model: model.trim() });
+                gatherNote = `${gatherNote} 나중에 모으도록 적어 두었습니다.`;
               }
-            }
-            await deleteKeptPhotos(okIds);
-            // 2026-12-28 AI편집본에 저장한 사진은 자동 목록에서도 뺀다.
-            const savedImages = new Set(keptList.filter(item => okIds.includes(item.id)).flatMap(item => [item.dataUrl, item.source]).filter(Boolean));
-            const doneRows = (await listAiResults(model)).filter(row => savedImages.has(row.dataUrl) || savedImages.has(row.source));
-            await forgetAiResults(doneRows.map(row => row.id));
-            setUploadPool(prev => prev.filter(item => !savedImages.has(item.dataUrl) && !(item.source && savedImages.has(item.source))));
-            keptNote = `AI편집본 ${okIds.length}장 저장 → ${product.category}/${model}/AI편집본/` + (failed.length ? ` · 저장 못한 ${failed.length}장은 보관 목록에 남겼습니다: ${failed.join(", ")}` : " · 보관 목록에서는 지웠습니다");
+            } catch { /* 밀린 목록을 못 써도 저장 결과는 그대로 */ }
           }
-        } catch (e) {
-          keptNote = `AI편집본 저장 실패: ${e instanceof Error ? e.message : "알 수 없는 오류"}(보관한 사진은 목록에 그대로 있습니다)`;
+          const kept = await saveKeptAiPhotos(dbHandle, product.category, model);
+          if (kept.savedImages.size) setUploadPool(prev => prev.filter(item => !kept.savedImages.has(item.dataUrl) && !(item.source && kept.savedImages.has(item.source))));
+          if (kept.forgottenIds.length) setAiResults(prev => prev.filter(row => !kept.forgottenIds.includes(row.id)));
+          if (kept.note) gatherNote = gatherNote ? `${gatherNote} · ${kept.note}` : kept.note;
+          const quoteSkip = fileSkips.find(item => item.startsWith("견적서 미저장"));
+          setBatchStatus(
+            (quoteSkip ? `오류: ${quoteSkip} · 다른 파일 ${saved.length}개는 저장했습니다. 견적서는 아래 '견적서만 다운로드'로 만드세요. · ` : "") +
+            `상품 생성 완료 · ${saved.length}개 저장 → ${product.category}/${model}/` +
+              (fileSkips.length ? ` · 미저장: ${fileSkips.join(", ")}` : "") +
+              ` · ${syncMessage}` + (gatherNote ? ` · ${gatherNote}` : "")
+          );
         }
-        if (keptNote) gatherNote = gatherNote ? `${gatherNote} · ${keptNote}` : keptNote;
-        const quoteSkip = fileSkips.find(item => item.startsWith("견적서 미저장"));
-        setBatchStatus(
-          (quoteSkip ? `오류: ${quoteSkip} · 다른 파일 ${saved.length}개는 저장했습니다. 견적서는 아래 '견적서만 다운로드'로 만드세요. · ` : "") +
-          `상품 생성 완료 · ${saved.length}개 저장 → ${product.category}/${model}/` +
-            (fileSkips.length ? ` · 미저장: ${fileSkips.join(", ")}` : "") +
-            ` · ${sync.message}` + (gatherNote ? ` · ${gatherNote}` : "")
-        );
       } else {
         const blob = await buildProductDbZip(product.category, model, files);
         downloadBlobFile(blob, colorAddExisting ? `상품DB_${model}_컬러추가.zip` : `상품DB_${model}.zip`);
@@ -5725,7 +5848,30 @@ export default function Home() {
           <button className="finalSaveAll" type="button" disabled={batchBusy} onClick={batchSave}>
             {batchBusy ? "저장 중..." : batchMode === "practice" ? "테스트 ZIP 생성" : batchMode === "edit" ? "수정 파일 저장" : batchMode === "domeggook" ? "재고과다 탭에 저장" : colorAddReady ? "새 컬러만 저장" : "전체 파일 저장"}
           </button>
+          {batchMode === "actual" && dbSupported && (
+            <button className="finalSaveAll softSageButton" type="button" disabled={batchBusy} onClick={() => void queueSave()}>저장해 두기 (나중에 한번에)</button>
+          )}
         </div>
+        {(saveJobs.length > 0 || batchFailures.length > 0) && (
+          <div className="dbFileList" role="group" aria-label="저장해 둔 상품">
+            <h3>저장해 둔 상품 {saveJobs.length}개</h3>
+            <ul>
+              {saveJobs.map(job => (
+                <li key={job.key}>
+                  <b>{job.model}</b> · {job.category} · {new Date(job.savedAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  {job.error && <span className="error"> · 실패: {job.error}</span>}{" "}
+                  <button type="button" className="dangerTextButton" disabled={batchBusy} aria-label={`${job.model} 저장해 둔 목록에서 빼기`}
+                    onClick={() => { if (window.confirm(`${job.model}을(를) 저장해 둔 목록에서 뺄까요? 임시저장은 남아 있습니다.`)) void deleteSaveJob(job.model).then(refreshSaveJobs); }}>빼기</button>
+                </li>
+              ))}
+            </ul>
+            {saveJobs.length > 0 && (
+              <div className="finalSaveActions">
+                <button className="finalSaveAll softPinkButton" type="button" disabled={batchBusy} onClick={() => void runSaveJobs()}>{batchBusy ? "만드는 중..." : `모두 파일 만들기 (${saveJobs.length}개)`}</button>
+              </div>
+            )}
+          </div>
+        )}
         {draftStatus && (
           <div className="draftStatusRow">
             <p className="detailMessage" role="status" aria-live="polite">{draftStatus}</p>
@@ -5769,7 +5915,7 @@ export default function Home() {
               <button className="finalSaveAll" type="button" disabled={batchBusy || !similarPick.selected.length} onClick={moveSimilarPicked}>
                 {batchBusy ? "이동 중..." : `체크한 폴더 ${similarPick.selected.length}개 원본 이동하기`}
               </button>
-              <button type="button" disabled={batchBusy} onClick={() => { setSimilarPick(null); setBatchStatus("원본은 옮기지 않았습니다(이름이 비슷한 폴더 그대로)."); }}>옮기지 않기</button>
+              <button type="button" disabled={batchBusy} onClick={() => { showNextSimilar(); setBatchStatus("원본은 옮기지 않았습니다(이름이 비슷한 폴더 그대로)."); }}>옮기지 않기</button>
             </div>
           </div>
         )}
@@ -5928,6 +6074,11 @@ export default function Home() {
                 {quoteQueueBusy === "목록" ? "불러오는 중..." : "대기목록 불러오기"}
               </button>
               {quoteGroups.length > 0 && (
+                <button type="button" className="softSageButton" disabled={Boolean(quoteQueueBusy) || autoAllRunning} onClick={() => void autoRegisterAll()} style={{ flexShrink: 0, minWidth: "160px", padding: "12px 22px", whiteSpace: "nowrap", fontSize: "16px" }}>
+                  {autoAllRunning ? "올리는 중..." : "모두 쿠팡에 올리기"}
+                </button>
+              )}
+              {quoteGroups.length > 0 && (
                 <button type="button" className="softPinkButton" disabled={Boolean(quoteQueueBusy)} onClick={() => void clearAllQuoteGroups()} style={{ flexShrink: 0, minWidth: "160px", padding: "12px 22px", whiteSpace: "nowrap", fontSize: "16px" }}>
                   {quoteQueueBusy === "전체삭제" ? "삭제 중..." : "목록 전체 삭제"}
                 </button>
@@ -5990,7 +6141,7 @@ export default function Home() {
                 </div>
                 <div className="quoteGroupActions">
                   <button type="button" disabled={Boolean(quoteQueueBusy)} onClick={() => void downloadQuoteGroup(group)}>묶음 견적서 다운로드</button>
-                  <button type="button" className="secondaryButton" disabled={Boolean(quoteQueueBusy)} title="쿠팡 대량등록에 견적서·이미지·라벨을 자동으로 올리고 '파일 검증하기'까지 누릅니다." onClick={() => void autoRegisterGroup(group)}>쿠팡에 자동 입력</button>
+                  <button type="button" className="secondaryButton" disabled={Boolean(quoteQueueBusy) || autoAllRunning} title="쿠팡 대량등록에 견적서·이미지·라벨을 자동으로 올리고 '파일 검증하기'까지 누릅니다." onClick={() => void autoRegisterGroup(group)}>쿠팡에 자동 입력</button>
                   <button type="button" className="secondaryButton" onClick={() => void openQuoteCategoryFolder(group)}>폴더 바로가기</button>
                   <button type="button" className="dangerTextButton" disabled={Boolean(quoteQueueBusy)} onClick={() => void clearQuoteGroup(group)}>목록 비우기</button>
                 </div>
@@ -6033,6 +6184,7 @@ export default function Home() {
           {draftSaving ? "저장 중..." : "임시저장"}
         </button>
         <button type="button" className="softApricotButton" onClick={openDraftsAndScroll} title="임시저장 목록을 열고 그 위치로 이동합니다">임시저장 불러오기</button>
+        {batchMode === "actual" && dbSupported && <button type="button" className="softSageButton" disabled={batchBusy} onClick={() => void queueSave()} title="시트·파일 저장은 미루고 보관합니다">저장해 두기</button>}
         <button type="button" className="softPinkButton" disabled={batchBusy} onClick={() => void saveAllAndGo()}>
           {batchBusy ? "저장 중..." : batchMode === "practice" ? "테스트 ZIP" : batchMode === "edit" ? "수정 파일 저장" : batchMode === "domeggook" ? "재고과다 탭에 저장" : colorAddReady ? "새 컬러만 저장" : "전체 파일 저장"}
         </button>
