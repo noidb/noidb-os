@@ -1208,8 +1208,9 @@ html,body{overflow-x:clip}
 /* 2026-12-24 사진 카드 아래 ↔ 스크롤바 사이도 6px(스크롤바 아래 ↔ 1번 카드도 6px). */
 .uploadPoolSticky .uploadPool{padding-bottom:6px!important}
 /* 2026-12-24 '칸 삭제'는 아래 버튼 줄에서 빼서 카드 왼쪽 위 작은 연한 빨강 버튼으로(오른쪽 위 체크박스와 대칭). 도매꾹 표시가 함께 있으면 그 아래로. */
-.imageSlotGrid .slotActions .slotRemoveCorner{position:absolute;left:8px;top:8px;z-index:3;flex:none!important;width:auto!important;min-width:0!important;min-height:0!important;height:24px;padding:0 8px!important;font-size:11px!important;font-weight:700;border:1px solid #efc9c0;background:#f9e6e1;color:#b4554a;border-radius:6px;grid-column:auto}
-.imageSlotGrid .slotActions:has(.slotRemoveCorner) .slotDomeBadge{top:38px}
+/* 2026-12-29 '이 조합 없음'·'칸 삭제' 버튼은 제목을 가리지 않게 칸 맨 아래 한 줄로 둠 */
+.imageSlotGrid .slotActions:has(.slotRemoveCorner){margin-top:auto;padding-top:6px}
+.imageSlotGrid .slotActions .slotRemoveCorner{flex:1 0 100%!important;width:100%!important;min-width:0!important;min-height:0!important;height:26px;padding:0 8px!important;font-size:11px!important;font-weight:700;border:1px solid #efc9c0;background:#f9e6e1;color:#b4554a;border-radius:6px;grid-column:1/-1}
 /* 2026-12-24 밝기 도구 패널: 제목은 왼쪽, 슬라이더는 같은 줄 오른쪽에 한 줄씩, 줄 사이 6px. */
 .slotCropTune{gap:6px!important}
 .slotCropTune label:not(.slotZoomLimit){display:grid;grid-template-columns:78px minmax(0,1fr);align-items:center;gap:8px}
