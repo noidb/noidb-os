@@ -127,6 +127,7 @@ export default function Shoot3dPage() {
   const [message, setMessage] = useState("");
   const [zoom, setZoom] = useState("");
   const [confirmDelete, setConfirmDelete] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [picks, setPicks] = useState<Shoot3dSource["photos"]>([]);
   const [picksModel, setPicksModel] = useState("");
   const [active, setActive] = useState<Target | null>(null);
@@ -366,6 +367,27 @@ export default function Shoot3dPage() {
     }
   };
 
+  /** 열려 있는 상품등록 탭의 모델명을 미리 채워 준다(직접 고쳐도 된다). */
+  const startRename = async (r: Shoot3dRequest) => {
+    setRenaming({ id: r.id, name: r.modelName });
+    const open = (await findShoot3dTarget(r.modelName))?.model;
+    if (open) setRenaming(prev => prev && prev.id === r.id && prev.name === r.modelName ? { id: r.id, name: open } : prev);
+  };
+
+  const rename = async () => {
+    if (!renaming) return;
+    const name = renaming.name.trim();
+    if (!name) { setMessage("모델명을 입력해 주세요."); return; }
+    try {
+      await call(API, send("PATCH", { id: renaming.id, modelName: name }));
+      setRenaming(null);
+      setMessage(`모델명을 ${name}(으)로 고쳤어요. '등록 이미지로 보내기'를 누르면 ${name} 작업 중인 상품등록 탭으로 가요.`);
+      await load();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "모델명을 고치지 못했습니다.");
+    }
+  };
+
   const remove = async (id: string) => {
     setConfirmDelete("");
     try { await call(API, send("DELETE", { id })); await load(); }
@@ -466,7 +488,16 @@ export default function Shoot3dPage() {
     {!requests.length && <p style={{ margin: 0, fontSize: 13, color: wmsColors.muted }}>아직 맡긴 것이 없어요.</p>}
     {requests.map(r => <article key={r.id} style={card}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 13 }}>
-        <strong style={{ fontSize: 15 }}>{r.modelName}</strong>
+        {renaming?.id === r.id ? <>
+          <input autoFocus value={renaming.name} aria-label="모델명 고치기" onChange={e => setRenaming({ id: r.id, name: e.target.value })}
+            onKeyDown={e => { if (e.key === "Enter") void rename(); if (e.key === "Escape") setRenaming(null); }}
+            style={{ padding: "4px 8px", border: `1px solid ${wmsColors.borderStrong}`, borderRadius: 8, font: "inherit", width: 150 }} />
+          <button type="button" onClick={() => void rename()} className="softPinkButton" style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }}>저장</button>
+          <button type="button" onClick={() => setRenaming(null)} className="softApricotButton" style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }}>취소</button>
+        </> : <>
+          <strong style={{ fontSize: 15 }}>{r.modelName}</strong>
+          <button type="button" onClick={() => void startRename(r)} className="softApricotButton" style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }}>모델명 수정</button>
+        </>}
         <span style={{ padding: "2px 8px", borderRadius: 999, fontWeight: 800, background: r.status === "완성" ? wmsColors.greenSoft : wmsColors.bronzeSoft, color: r.status === "완성" ? wmsColors.greenDark : wmsColors.bronze }}>{r.status}</span>
         <span style={{ color: wmsColors.muted }}>{r.kind} · {new Date(r.createdAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
         <button type="button" onClick={() => confirmDelete === r.id ? void remove(r.id) : setConfirmDelete(r.id)} className={confirmDelete === r.id ? "softPinkButton" : "softApricotButton"} style={{ marginLeft: "auto", minHeight: 30, padding: "4px 10px", fontSize: 12 }}>{confirmDelete === r.id ? "정말 지우기" : "지우기"}</button>
