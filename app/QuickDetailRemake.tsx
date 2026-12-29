@@ -258,7 +258,7 @@ const WEAR_LOOK_OPTIONS: { skin: string[]; eyes: string[]; hair: string[]; hairs
   eyes: ["soft dark-brown eyes with a natural almond shape", "warm hazel-brown eyes with a gentle natural shape"],
   hair: ["soft chestnut brown", "natural dark brown", "warm medium brown", "soft espresso brown"],
   // 2026-12-28 연하고 차분한 색만(액세서리를 살림). 원본이 흰·크림 니트라 흰색 계열은 뺀다(바뀐 것이 안 보임). 하늘색은 사용자가 거부.
-  clothing: ["white", "light beige", "light cream", "ivory"],
+  clothing: ["white", "ivory"],
   // 원본과 확실히 다른 머리 모양·옷 디자인. 한 세트에서 한 번만 정해 같은 모델로 쓴다.
   hairstyle: [
     "a low loose ponytail with a few soft face-framing strands and no fringe",
@@ -307,7 +307,7 @@ function pickOne<T>(items: T[]): T {
 }
 
 // 2026-12-29 옷 색·목선은 상품(모델명·설정)마다 하나로 정해, 따로 돌리거나 새로고침해도 같은 옷이 나오게 한다.
-const WEAR_NECKS = ["a clean V neckline", "a wide boat neckline", "a simple square neckline"];
+const WEAR_NECKS = ["a clean V neckline", "a wide boat neckline", "a simple square neckline", "a smooth round crew neckline", "a wide open scoop neckline", "a deep narrow V neckline"];
 
 function makeWearLook(style: QuickDetailStyle = "clean", key = ""): WearLook {
   const seed = Array.from(key).reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7);
@@ -320,7 +320,7 @@ function makeWearLook(style: QuickDetailStyle = "clean", key = ""): WearLook {
     clothing: options.clothing[seed % options.clothing.length],
     neck: WEAR_NECKS[Math.floor(seed / 7) % WEAR_NECKS.length],
     // 소재·디자인 번호. 서버가 옷 종류에 맞는 소재·깃 모양을 고른다.
-    design: Math.floor(seed / 11) % 3,
+    design: Math.floor(seed / 11) % 6,
     garment: pickOne(options.garment),
     background: pickOne(options.background),
     faceType: pickOne(options.faceType),
