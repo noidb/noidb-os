@@ -481,7 +481,15 @@ export default function Shoot3dPage() {
             </div>;
           })()}
         </>
-        : <div style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 6 }}>{r.inputs.map(file => thumb(fileUrl(r.id, file), inputLabel(file)))}</div>}
+        : null}
+      {/* 2026-12-29 맡긴 원본은 완성 뒤에도 따로 작게 보여 준다. 고르기·보내기는 완성본(r.results)만. */}
+      {r.inputs.length > 0 && <div style={{ display: "grid", gap: 4, borderTop: r.status === "완성" ? `1px solid ${wmsColors.border}` : "none", paddingTop: r.status === "완성" ? 6 : 0 }}>
+        <span style={{ fontSize: 12, fontWeight: 800, color: wmsColors.muted }}>내가 넣은 원본 {r.inputs.length}장</span>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,76px)", gap: 6 }}>{r.inputs.map(file => <div key={file} style={{ display: "grid", gap: 2, textAlign: "center" }}>
+          {thumb(fileUrl(r.id, file), inputLabel(file))}
+          <span style={{ fontSize: 11, color: wmsColors.muted }}>{inputLabel(file).replace("가까이 찍은 사진", "가까이 사진")}</span>
+        </div>)}</div>
+      </div>}
     </article>)}
 
     {zoom && <div role="dialog" aria-modal="true" onClick={() => setZoom("")} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, cursor: "zoom-out" }}>
