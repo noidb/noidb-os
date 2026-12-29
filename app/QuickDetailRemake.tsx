@@ -251,14 +251,14 @@ function newDraftId() {
 /** 아직 제품컷·착용컷을 구분하지 않은 사진의 표시. AI 편집을 시작할 때 이 표시가 있는 사진만 자동으로 구분한다. */
 const UNSORTED_REASON = "직접 확인해주세요.";
 
-type WearLook = { skin: string; eyes: string; hair: string; hairstyle: string; clothing: string; garment: string; background: string; faceType: string; pose: string; neck?: string };
+type WearLook = { skin: string; eyes: string; hair: string; hairstyle: string; clothing: string; garment: string; background: string; faceType: string; pose: string; neck?: string; design?: number };
 
 const WEAR_LOOK_OPTIONS: { skin: string[]; eyes: string[]; hair: string[]; hairstyle: string[]; clothing: string[]; garment: string[]; background: string[]; faceType: string[]; pose: string[] } = {
   skin: ["light warm-ivory skin tone with a soft peach undertone", "fair neutral skin tone with a faint rosy undertone", "light beige skin tone with a gentle golden undertone"],
   eyes: ["soft dark-brown eyes with a natural almond shape", "warm hazel-brown eyes with a gentle natural shape"],
   hair: ["soft chestnut brown", "natural dark brown", "warm medium brown", "soft espresso brown"],
   // 2026-12-28 연하고 차분한 색만(액세서리를 살림). 원본이 흰·크림 니트라 흰색 계열은 뺀다(바뀐 것이 안 보임). 하늘색은 사용자가 거부.
-  clothing: ["white", "light beige", "light cream", "ivory", "light gray"],
+  clothing: ["white", "light beige", "light cream", "ivory"],
   // 원본과 확실히 다른 머리 모양·옷 디자인. 한 세트에서 한 번만 정해 같은 모델로 쓴다.
   hairstyle: [
     "a low loose ponytail with a few soft face-framing strands and no fringe",
@@ -319,6 +319,8 @@ function makeWearLook(style: QuickDetailStyle = "clean", key = ""): WearLook {
     hairstyle: pickOne(options.hairstyle),
     clothing: options.clothing[seed % options.clothing.length],
     neck: WEAR_NECKS[Math.floor(seed / 7) % WEAR_NECKS.length],
+    // 소재·디자인 번호. 서버가 옷 종류에 맞는 소재·깃 모양을 고른다.
+    design: Math.floor(seed / 11) % 3,
     garment: pickOne(options.garment),
     background: pickOne(options.background),
     faceType: pickOne(options.faceType),
