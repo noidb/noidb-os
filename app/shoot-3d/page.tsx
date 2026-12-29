@@ -125,6 +125,7 @@ export default function Shoot3dPage() {
   const [zoom, setZoom] = useState("");
   const [confirmDelete, setConfirmDelete] = useState("");
   const [picks, setPicks] = useState<Shoot3dSource["photos"]>([]);
+  const [picksModel, setPicksModel] = useState("");
   const [active, setActive] = useState<Target | null>(null);
   const [warned, setWarned] = useState("");
   const options = useProductOptions();
@@ -144,11 +145,19 @@ export default function Shoot3dPage() {
 
   const isSetRef = useRef(false);
   isSetRef.current = isSet;
+  const modelRef = useRef(modelName);
+  modelRef.current = modelName;
+  /** 맡겼거나 비운 사진은 화면에 돌아와도 다시 띄우지 않는다('다시 가져오기'를 누르면 다시 뜬다). */
+  const cleared = useRef(new Set<string>());
+  // 팔찌 촬영은 적은 모델명과 다른 상품의 사진을 보여 주지 않는다.
+  const otherModel = !isSet && Boolean(modelName.trim()) && Boolean(picksModel) && picksModel.toLowerCase() !== modelName.trim().toLowerCase();
+  const shownPicks = otherModel ? [] : picks;
+  const clearPicks = () => { picks.forEach(item => cleared.current.add(item.dataUrl)); setPicks([]); };
 
   /** 상품등록 화면의 사진(없으면 마지막으로 '등록 준비'한 사진)을 가져온다. 세트는 여러 모델을 모아야 해서 이미 뜬 사진에 더한다. */
   const loadPicks = useCallback(async () => {
     const set = isSetRef.current;
-    const wanted = set ? "" : new URLSearchParams(window.location.search).get("model") || "";
+    const wanted = set ? "" : modelRef.current.trim() || new URLSearchParams(window.location.search).get("model") || "";
     const source = await askShoot3dSource(wanted);
     let list = source?.photos || [];
     let name = source?.model || wanted;
@@ -159,12 +168,14 @@ export default function Shoot3dPage() {
         name = name || last.model;
       }
     }
+    list = list.filter(item => !cleared.current.has(item.dataUrl));
+    setPicksModel(name);
     setPicks(prev => {
       if (!set) return list;
       const known = new Set(prev.map(item => item.dataUrl));
       return [...prev, ...list.filter(item => !known.has(item.dataUrl))];
     });
-    setModelName(prev => prev || name);
+    if (list.length || !cleared.current.size) setModelName(prev => prev || name);
   }, []);
   useEffect(() => { if (isSet) void loadPicks(); }, [isSet, loadPicks]);
   // 다른 탭에서 사진을 고르고 이 화면으로 돌아오면 목록을 새로 가져온다.
@@ -264,7 +275,7 @@ export default function Shoot3dPage() {
   placeRef.current = place;
 
   const useListed = async (index: number, slot?: Target) => {
-    const item = picks[index];
+    const item = shownPicks[index];
     if (!item) return;
     try {
       const blob = await (await fetch(item.dataUrl)).blob();
@@ -331,6 +342,7 @@ export default function Shoot3dPage() {
       setItemModels({});
       setColors([]);
       setMemo("");
+      clearPicks();
       setMessage("맡겼어요. 완성되면 아래 목록에 사진이 나타나요.");
       await load();
     } catch (error) {
@@ -382,12 +394,15 @@ export default function Shoot3dPage() {
         </div>)}
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 13 }}>
-        <strong>고른 사진 {picks.length}장</strong>
-        <button type="button" className="softBeigeButton" style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }} onClick={() => void loadPicks()}>다시 가져오기</button>
+        <strong>고른 사진 {shownPicks.length}장</strong>
+        <span style={{ display: "flex", gap: 6 }}>
+          {shownPicks.length > 0 && <button type="button" className="softBeigeButton" style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }} onClick={clearPicks}>비우기</button>}
+          <button type="button" className="softBeigeButton" style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }} onClick={() => { cleared.current.clear(); void loadPicks(); }}>다시 가져오기</button>
+        </span>
       </div>
-      {picks.length
+      {shownPicks.length
         ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(76px,1fr))", gap: 6, maxHeight: 260, overflowY: "auto" }}>
-          {picks.map((item, index) => <button key={`${item.fileName}-${index}`} type="button" title={item.fileName} draggable onDragStart={e => e.dataTransfer.setData(DRAG_TYPE, String(index))} onClick={() => void useListed(index)}
+          {shownPicks.map((item, index) => <button key={`${item.fileName}-${index}`} type="button" title={item.fileName} draggable onDragStart={e => e.dataTransfer.setData(DRAG_TYPE, String(index))} onClick={() => void useListed(index)}
             style={{ padding: 0, border: `1px solid ${wmsColors.border}`, borderRadius: 8, background: "#f7f3ee", aspectRatio: "1", overflow: "hidden", cursor: "grab" }}>
             <img src={item.dataUrl} alt={item.fileName} draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "contain" }} />
           </button>)}
