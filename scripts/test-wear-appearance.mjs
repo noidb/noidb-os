@@ -245,7 +245,7 @@ try {
   assert.match(faceless, /exact same garment as the set reference: light gray fine knit sweater with a V neckline/);
   assert.match(prompt({ hasLookReference: true }), /exact same non-product garment/);
   assert.doesNotMatch(auto, /pale sage green/);
-  assert.match(prompt({ look: { clothing: "light beige" } }), /in plain light beige/);
+  assert.match(prompt({ look: { clothing: "white" } }), /in plain white/);
   assert.doesNotMatch(auto, /DIFFERENT TYPE|matte button-up shirt/);
   assert.match(prompt({ outfit: "winter" }), /DIFFERENT TYPE of garment/);
   assert.match(auto, /Even if only a sleeve or cuff is visible/);
