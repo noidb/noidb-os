@@ -2446,7 +2446,7 @@ export default function Home() {
   };
 
   /** 2026-12-17 묶음 견적서로 쿠팡 대량등록 자동 입력: 묶음에 든 모든 모델의 이미지·라벨을 올리고 '파일 검증하기'까지 확장이 진행한다. */
-  const autoRegisterGroup = async (group: { key: string; gender: string; category: string; models: number; skuCount: number; records: QuoteQueueRecord[] }, skipConfirm = false): Promise<{ ok: boolean; message: string }> => {
+  const autoRegisterGroup = async (group: { key: string; gender: string; category: string; models: number; skuCount: number; records: QuoteQueueRecord[] }, skipConfirm = false, only?: Set<string>): Promise<{ ok: boolean; message: string }> => {
     const fail = (message: string) => { setExportMessage(message); return { ok: false, message }; };
     setExportArea("quote");
     if (!dbHandle) return fail("먼저 상품등록자동저장 폴더를 선택해주세요.");
@@ -2460,7 +2460,7 @@ export default function Home() {
       const queueResponse = await fetch(`/api/google-sheet?action=quoteQueueList&t=${Date.now()}`, { cache: "no-store" });
       const queueData = await queueResponse.json();
       if (!queueResponse.ok || queueData.error) throw new Error(queueData.error || "최신 견적서 대기목록 조회 실패");
-      const latest: QuoteQueueRecord[] = (Array.isArray(queueData.records) ? queueData.records : []).filter((record: QuoteQueueRecord) => record.gender === group.gender && record.category === group.category);
+      const latest: QuoteQueueRecord[] = (Array.isArray(queueData.records) ? queueData.records : []).filter((record: QuoteQueueRecord) => record.gender === group.gender && record.category === group.category && (!only || only.has(jobKey(record.model))));
       if (!latest.length) throw new Error("이 카테고리의 견적서 대기목록이 비어 있습니다.");
       // 2026-12-17 이미 쿠팡에 올린 모델은 빼고 새 모델만 올린다(중복 등록 방지).
       // 다른 PC에서 올린 기록까지 확인하지 못하면 중복 등록을 막기 위해 멈춘다.
@@ -2505,17 +2505,37 @@ export default function Home() {
 
   // 2026-12-29 올릴 것이 있는 묶음을 확인 한 번 뒤 차례로 올린다('✓등록됨'은 뺀다).
   const [autoAllRunning, setAutoAllRunning] = useState(false);
-  const autoRegisterAll = async () => {
-    const groups = quoteGroups.filter(group => notRegistered(group.records, registeredModels).length);
+  // only를 주면 그 모델들만 올린다('모두 파일 만들기' 뒤 화면의 '쿠팡에 올리기' 버튼이 확인이라 확인창은 띄우지 않는다).
+  const autoRegisterAll = async (only?: Set<string>) => {
+    let groups = quoteGroups.filter(group => notRegistered(group.records, registeredModels).length);
     setExportArea("quote");
-    if (!groups.length) return setExportMessage("올릴 것이 없습니다. 모두 '✓등록됨'입니다.");
-    if (!window.confirm(`아래 ${groups.length}개 묶음을 차례로 쿠팡 대량등록에 올립니다.\n\n${groups.map(group => `· ${group.gender} ${group.category}: ${modelCount(notRegistered(group.records, registeredModels))}모델`).join("\n")}\n\n묶음마다 '파일 검증하기'까지 눌러, 검증이 끝나면 실제 등록이 진행됩니다.\n계속할까요?`)) return;
+    const done = (message: string) => { setExportMessage(message); return message; };
+    if (only) {
+      try {
+        const response = await fetch(`/api/google-sheet?action=quoteQueueList&t=${Date.now()}`, { cache: "no-store" });
+        const data = await response.json();
+        if (!response.ok || !Array.isArray(data.records)) throw new Error(data.error || "견적서 대기목록 조회 실패");
+        const map = new Map<string, (typeof groups)[number]>();
+        for (const record of data.records as QuoteQueueRecord[]) {
+          if (!only.has(jobKey(record.model))) continue;
+          const key = `${record.gender}\u0000${record.category}`;
+          const group = map.get(key) || { key, gender: record.gender, category: record.category, models: 0, modelNames: [], skuCount: 0, records: [] };
+          group.records.push(record);
+          map.set(key, group);
+        }
+        groups = [...map.values()];
+      } catch (e) {
+        return done(`오류: ${e instanceof Error ? e.message : "견적서 대기목록 조회 실패"}`);
+      }
+    }
+    if (!groups.length) return done(only ? "오류: 방금 만든 상품이 견적서 대기목록에 없습니다. '대기목록 불러오기'로 확인해 주세요." : "올릴 것이 없습니다. 모두 '✓등록됨'입니다.");
+    if (!only && !window.confirm(`아래 ${groups.length}개 묶음을 차례로 쿠팡 대량등록에 올립니다.\n\n${groups.map(group => `· ${group.gender} ${group.category}: ${modelCount(notRegistered(group.records, registeredModels))}모델`).join("\n")}\n\n묶음마다 '파일 검증하기'까지 눌러, 검증이 끝나면 실제 등록이 진행됩니다.\n계속할까요?`)) return "";
     setAutoAllRunning(true);
     const results: string[] = [];
     let failed = false;
     try {
       for (const [index, group] of groups.entries()) {
-        const result = await autoRegisterGroup(group, true);
+        const result = await autoRegisterGroup(group, true, only);
         results.push(`${group.gender} ${group.category}: ${result.ok ? "올림" : result.message}`);
         if (result.ok) continue;
         failed = true;
@@ -2525,10 +2545,23 @@ export default function Home() {
         if (rest.length) results.push(`남은 묶음 ${rest.length}개는 올리지 않았습니다(${rest.map(item => `${item.gender} ${item.category}`).join(", ")}). 쿠팡 창을 확인한 뒤 다시 눌러 주세요.`);
         break;
       }
-      setExportMessage(`${failed ? "오류: " : ""}${results.join(" / ")}`);
+      return done(`${failed ? "오류: " : ""}${results.join(" / ")}`);
     } finally {
       setAutoAllRunning(false);
     }
+  };
+
+  // 2026-12-29 '모두 파일 만들기'로 만든 상품 중 아직 안 올린 것. 화면의 버튼을 눌러 확인해야 쿠팡에 올라간다.
+  const [uploadReady, setUploadReady] = useState<{ models: string[]; excluded: string[] } | null>(null);
+  const uploadMade = async () => {
+    if (!uploadReady || autoAllRunning || quoteQueueBusy) return;
+    const target = uploadReady;
+    setBatchStatus("쿠팡에 올리고 있습니다... 진행 상황은 아래 묶음 견적서 칸에 보입니다.");
+    const message = await autoRegisterAll(new Set(target.models.map(jobKey)));
+    const registered = readRegisteredModels();
+    const left = target.models.filter(name => !(jobKey(name) in registered));
+    setUploadReady(left.length ? { ...target, models: left } : null);
+    if (message) setBatchStatus(message);
   };
 
   const openQuoteCategoryFolder = async (group: { category: string }) => {
@@ -4374,6 +4407,8 @@ export default function Home() {
     batchSaveRunning.current = true;
     setBatchBusy(true);
     setBatchFailures([]);
+    const previousReady = uploadReady?.models || [];
+    setUploadReady(null);
     try {
       if (!(await ensureReadWritePermission(dbHandle))) throw new Error("상품등록자동저장 폴더 쓰기 권한을 허용해 주세요.");
       // 폴더 선택 창은 버튼을 누른 직후에만 열린다.
@@ -4421,7 +4456,7 @@ export default function Home() {
           await putSaveJob({ ...job, error: reason }).catch(() => undefined);
           continue;
         }
-        if (job.colorAdd) continue;
+        if (job.colorAdd) { moveNotes.push(`${job.model} 새 컬러 추가는 쿠팡에 직접 올려 주세요`); continue; }
         const kept = await saveKeptAiPhotos(dbHandle, job.category, job.model);
         if (kept.note) moveNotes.push(`${job.model} ${kept.note}`);
         if (!photoRoot) { await later(job, "사진 모으기는 나중에(전체제품사진 폴더 미연결)"); continue; }
@@ -4458,6 +4493,12 @@ export default function Home() {
       setSimilarPick(picks.shift() || null);
       similarRestRef.current = picks;
       setBatchFailures(failures);
+      // 새 컬러만 추가한 상품은 사진이 따로 저장돼 자동 올리기에서 뺀다. 실패한 상품도 뺀다.
+      const made = done.filter(job => !job.colorAdd).map(job => job.model);
+      const excluded = [...failures, ...done.filter(job => job.colorAdd).map(job => `${job.model}: 새 컬러 추가는 직접 올려 주세요(${job.category}\\${job.model}_컬러추가 폴더)`)];
+      const failedKeys = new Set(failures.map(line => jobKey(line.split(":")[0])));
+      const models = [...new Set([...previousReady, ...made])].filter(name => !failedKeys.has(jobKey(name)));
+      setUploadReady(models.length ? { models, excluded } : null);
       await refreshSaveJobs();
       await loadQuoteQueue();
       setRegisteredModels(readRegisteredModels());
@@ -5982,6 +6023,18 @@ export default function Home() {
         )}
         {!dbSupported && <p className="saveExplain">모바일에서는 상품DB ZIP이 다운로드됩니다. 다운로드 완료 후 공유 또는 파일 앱에서 Google Drive에 저장하세요.</p>}
         {batchStatus && <p id="batch-status" className={batchStatus.startsWith("오류") ? "error" : "detailMessage"}>{batchStatus}</p>}
+        {uploadReady && (
+          <div className="dbFileList" role="group" aria-label="쿠팡에 올릴 상품">
+            <h3>쿠팡에 올릴 상품 {uploadReady.models.length}개</h3>
+            <p className="detailMessage">{uploadReady.models.join(", ")}</p>
+            {uploadReady.excluded.length > 0 && <><p className="error">빼고 올리는 상품</p><ul>{uploadReady.excluded.map(line => <li key={line} className="error">{line}</li>)}</ul></>}
+            <p className="saveExplain">누르면 &apos;파일 검증하기&apos;까지 진행되고, 검증이 끝나면 실제 등록됩니다.</p>
+            <div className="finalSaveActions">
+              <button className="finalSaveAll softPinkButton" type="button" disabled={batchBusy || autoAllRunning || Boolean(quoteQueueBusy)} onClick={() => void uploadMade()}>{autoAllRunning ? "올리는 중..." : `위 상품 ${uploadReady.models.length}개 쿠팡에 올리기`}</button>
+              <button type="button" className="softApricotButton" disabled={autoAllRunning} onClick={() => setUploadReady(null)}>지금은 안 올리기</button>
+            </div>
+          </div>
+        )}
         {gatherSkipped && (
           <div className="finalSaveActions">
             <button className="finalSaveAll" type="button" disabled={batchBusy} onClick={() => void connectAndGather()}>
