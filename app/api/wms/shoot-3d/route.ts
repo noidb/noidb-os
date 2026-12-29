@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isSameOriginActionRequest } from "@/lib/wms/noidb-action-auth";
 import {
   SHOOT3D_ID, SHOOT3D_RESULT_FILE, isShoot3dInput,
-  createShoot3d, deleteShoot3d, listShoot3d, readShoot3dFile, saveShoot3dFile, setShoot3dStatus,
+  createShoot3d, deleteShoot3d, listShoot3d, readShoot3dFile, renameShoot3d, saveShoot3dFile, setShoot3dStatus,
 } from "@/lib/wms/shoot3d-store";
 
 export const runtime = "nodejs";
@@ -19,7 +19,7 @@ const MAX_BYTES = 4_000_000;
  * GET ?id&file   사진
  * POST           새 접수 {modelName, kind?: "팔찌"|"세트 썸네일", colors?, memo?, itemModels?}
  * PUT ?id&file   사진 올리기(JPEG 그대로). file = ruler | close | item-1~6(세트 구성품) | ref-1~6(참고) | result-1~12, 완성본은 shot=product|wear
- * PATCH          {id, status}
+ * PATCH          {id, status} 또는 {id, modelName}(모델명 고치기)
  * DELETE         {id}
  */
 const fail = (error: string, status = 400) => NextResponse.json({ ok: false, error }, { status, headers });
@@ -88,7 +88,13 @@ export async function PUT(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   if (!isSameOriginActionRequest(request)) return fail("사이트 화면에서 다시 진행해 주세요.", 403);
   try {
-    const body = await request.json() as { id?: unknown; status?: unknown };
+    const body = await request.json() as { id?: unknown; status?: unknown; modelName?: unknown };
+    if (body.modelName !== undefined) {
+      const modelName = String(body.modelName).trim().slice(0, 60);
+      if (!modelName) return fail("모델명을 입력해 주세요.");
+      await renameShoot3d(String(body.id ?? ""), modelName);
+      return NextResponse.json({ ok: true }, { headers });
+    }
     const status = body.status;
     if (status !== "접수" && status !== "만드는 중" && status !== "완성") return fail("잘못된 상태입니다.");
     await setShoot3dStatus(String(body.id ?? ""), status);

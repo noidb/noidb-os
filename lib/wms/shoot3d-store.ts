@@ -158,6 +158,11 @@ export async function setShoot3dStatus(id: string, status: Exclude<Shoot3dStatus
   });
 }
 
+/** 접수한 모델명을 고친다. updatedAt은 그대로 둔다('보냄' 표시와 사진 주소가 유지되게). */
+export async function renameShoot3d(id: string, modelName: string): Promise<void> {
+  await mutate(index => { find(index, id).modelName = modelName; });
+}
+
 export async function deleteShoot3d(id: string): Promise<void> {
   const removed = await mutate(index => {
     const gone = index.requests.filter(r => r.id === id);
