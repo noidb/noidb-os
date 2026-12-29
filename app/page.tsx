@@ -2551,17 +2551,17 @@ export default function Home() {
     }
   };
 
-  // 2026-12-29 '모두 파일 만들기'로 만든 상품 중 아직 안 올린 것. 화면의 버튼을 눌러 확인해야 쿠팡에 올라간다.
+  // 2026-12-29 '모두 파일 만들기'는 끝나면 바로 쿠팡에 올린다. 여기에는 올리지 못하고 남은 상품만 보인다(다시 올리기 버튼).
   const [uploadReady, setUploadReady] = useState<{ models: string[]; excluded: string[] } | null>(null);
-  const uploadMade = async () => {
-    if (!uploadReady || autoAllRunning || quoteQueueBusy) return;
-    const target = uploadReady;
-    setBatchStatus("쿠팡에 올리고 있습니다... 진행 상황은 아래 묶음 견적서 칸에 보입니다.");
-    const message = await autoRegisterAll(new Set(target.models.map(jobKey)));
+  const uploadMade = async (models: string[], keep: string[], excluded: string[], summary = "") => {
+    const before = summary ? `${summary} · ` : "";
+    setUploadReady(null);
+    setBatchStatus(`${before}쿠팡에 올리고 있습니다... 진행 상황은 아래 묶음 견적서 칸에 보입니다.`);
+    const message = await autoRegisterAll(new Set(models.map(jobKey)));
     const registered = readRegisteredModels();
-    const left = target.models.filter(name => !(jobKey(name) in registered));
-    setUploadReady(left.length ? { ...target, models: left } : null);
-    if (message) setBatchStatus(message);
+    const left = [...new Set([...keep, ...models])].filter(name => !(jobKey(name) in registered));
+    setUploadReady(left.length ? { models: left, excluded } : null);
+    setBatchStatus(`${before}${message}`);
   };
 
   const openQuoteCategoryFolder = async (group: { category: string }) => {
@@ -4409,6 +4409,7 @@ export default function Home() {
     setBatchFailures([]);
     const previousReady = uploadReady?.models || [];
     setUploadReady(null);
+    let upload: { models: string[]; keep: string[]; excluded: string[]; summary: string } | null = null;
     try {
       if (!(await ensureReadWritePermission(dbHandle))) throw new Error("상품등록자동저장 폴더 쓰기 권한을 허용해 주세요.");
       // 폴더 선택 창은 버튼을 누른 직후에만 열린다.
@@ -4497,12 +4498,14 @@ export default function Home() {
       const made = done.filter(job => !job.colorAdd).map(job => job.model);
       const excluded = [...failures, ...done.filter(job => job.colorAdd).map(job => `${job.model}: 새 컬러 추가는 직접 올려 주세요(${job.category}\\${job.model}_컬러추가 폴더)`)];
       const failedKeys = new Set(failures.map(line => jobKey(line.split(":")[0])));
-      const models = [...new Set([...previousReady, ...made])].filter(name => !failedKeys.has(jobKey(name)));
-      setUploadReady(models.length ? { models, excluded } : null);
+      const keep = previousReady.filter(name => !failedKeys.has(jobKey(name)));
       await refreshSaveJobs();
       await loadQuoteQueue();
       setRegisteredModels(readRegisteredModels());
-      setBatchStatus(`${failures.length ? "오류: " : ""}${done.length}개 상품 파일 생성 완료${failures.length ? ` · 실패 ${failures.length}개는 저장해 둔 목록에 남겼습니다` : ""}${moveNotes.length ? ` · ${moveNotes.join(" · ")}` : ""}${needPick ? " · 아래에서 원본 폴더를 확인해 주세요" : ""}`);
+      const summary = `${failures.length ? "오류: " : ""}${done.length}개 상품 파일 생성 완료${failures.length ? ` · 실패 ${failures.length}개는 빼고, 저장해 둔 목록에 남겼습니다` : ""}${moveNotes.length ? ` · ${moveNotes.join(" · ")}` : ""}${needPick ? " · 아래에서 원본 폴더를 확인해 주세요" : ""}`;
+      setBatchStatus(summary);
+      if (made.length) upload = { models: made, keep, excluded, summary };
+      else setUploadReady(keep.length ? { models: keep, excluded } : null);
     } catch (e) {
       setBatchStatus(`오류: ${e instanceof Error ? e.message : "모두 만들기 실패"}`);
       await refreshSaveJobs();
@@ -4510,6 +4513,7 @@ export default function Home() {
       setBatchBusy(false);
       batchSaveRunning.current = false;
     }
+    if (upload) await uploadMade(upload.models, upload.keep, upload.excluded, upload.summary);
   };
 
   const goToBasicInfo = () => document.getElementById("basic-info-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -4719,7 +4723,7 @@ export default function Home() {
           await putSaveJob({ ...job, key: jobKey(model), savedAt: Date.now(), input: { ...job.input, photos: [], detailPreview: "" }, skipped: fileSkips, snapshot: buildDraftRecord("저장해 두기") });
           await refreshSaveJobs();
           await saveDraft(false);
-          setBatchStatus(`${model} 저장해 두었습니다. 아직 시트·폴더는 바꾸지 않았어요. 다음 상품을 시작하고, 다 모이면 아래 '모두 파일 만들기'를 눌러 주세요.` + (fileSkips.length ? ` · 빠진 것: ${fileSkips.join(", ")}` : "") + recommendedNote);
+          setBatchStatus(`${model} 저장해 두었습니다. 아직 시트·폴더는 바꾸지 않았어요. 다음 상품을 시작하고, 다 모이면 아래 '모두 파일 만들고 쿠팡에 등록'을 눌러 주세요.` + (fileSkips.length ? ` · 빠진 것: ${fileSkips.join(", ")}` : "") + recommendedNote);
           return;
         }
         const { saved, folder, syncMessage } = await writeSheetAndFiles(dbHandle, job);
@@ -6011,7 +6015,7 @@ export default function Home() {
             </ul>
             {saveJobs.length > 0 && (
               <div className="finalSaveActions">
-                <button className="finalSaveAll softPinkButton" type="button" disabled={batchBusy} onClick={() => void runSaveJobs()}>{batchBusy ? "만드는 중..." : `모두 파일 만들기 (${saveJobs.length}개)`}</button>
+                <button className="finalSaveAll softPinkButton" type="button" disabled={batchBusy || autoAllRunning || Boolean(quoteQueueBusy)} onClick={() => void runSaveJobs()}>{batchBusy ? "만드는 중..." : autoAllRunning ? "올리는 중..." : `모두 파일 만들고 쿠팡에 등록 (${saveJobs.length}개)`}</button>
               </div>
             )}
           </div>
@@ -6025,12 +6029,12 @@ export default function Home() {
         {batchStatus && <p id="batch-status" className={batchStatus.startsWith("오류") ? "error" : "detailMessage"}>{batchStatus}</p>}
         {uploadReady && (
           <div className="dbFileList" role="group" aria-label="쿠팡에 올릴 상품">
-            <h3>쿠팡에 올릴 상품 {uploadReady.models.length}개</h3>
+            <h3>쿠팡에 못 올린 상품 {uploadReady.models.length}개</h3>
             <p className="detailMessage">{uploadReady.models.join(", ")}</p>
-            {uploadReady.excluded.length > 0 && <><p className="error">빼고 올리는 상품</p><ul>{uploadReady.excluded.map(line => <li key={line} className="error">{line}</li>)}</ul></>}
+            {uploadReady.excluded.length > 0 && <><p className="error">자동 올리기에서 뺀 상품</p><ul>{uploadReady.excluded.map(line => <li key={line} className="error">{line}</li>)}</ul></>}
             <p className="saveExplain">누르면 &apos;파일 검증하기&apos;까지 진행되고, 검증이 끝나면 실제 등록됩니다.</p>
             <div className="finalSaveActions">
-              <button className="finalSaveAll softPinkButton" type="button" disabled={batchBusy || autoAllRunning || Boolean(quoteQueueBusy)} onClick={() => void uploadMade()}>{autoAllRunning ? "올리는 중..." : `위 상품 ${uploadReady.models.length}개 쿠팡에 올리기`}</button>
+              <button className="finalSaveAll softPinkButton" type="button" disabled={batchBusy || autoAllRunning || Boolean(quoteQueueBusy)} onClick={() => void uploadMade(uploadReady.models, [], uploadReady.excluded)}>{autoAllRunning ? "올리는 중..." : `위 상품 ${uploadReady.models.length}개 다시 올리기`}</button>
               <button type="button" className="softApricotButton" disabled={autoAllRunning} onClick={() => setUploadReady(null)}>지금은 안 올리기</button>
             </div>
           </div>
