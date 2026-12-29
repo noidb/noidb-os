@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { addAiResult } from "@/lib/image-generator/ai-results";
 import { announceAiResults } from "@/lib/image-generator/ai-results-tabs";
 import { loadLastPreparedPhotos } from "@/lib/image-search/browser-folder";
-import { askShoot3dSource, type Shoot3dSource } from "@/lib/shoot3d-handoff";
+import { addToShoot3dTarget, askShoot3dSource, findShoot3dTarget, type Shoot3dPhoto, type Shoot3dSource } from "@/lib/shoot3d-handoff";
 import { categoryLetter, categoryNames } from "@/lib/product-options/defaults";
 import { useProductOptions } from "@/app/ProductOptionsPanel";
 import { extendToSquareCanvas } from "@/lib/thumbnail/fit";
@@ -85,7 +85,7 @@ const send = (method: string, body: unknown) => ({ method, headers: { "Content-T
 const readSent = (): string[] => { try { const v = JSON.parse(localStorage.getItem(SENT_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
 const resultKey = (r: Shoot3dRequest, file: string) => `${r.id}@${r.updatedAt}/${file}`;
 
-async function sendResult(r: Shoot3dRequest, index: number) {
+async function sendResult(r: Shoot3dRequest, index: number): Promise<Shoot3dPhoto> {
   const result = r.results[index];
   const response = await fetch(`${fileUrl(r.id, result.file)}&v=${encodeURIComponent(r.updatedAt)}`);
   if (!response.ok) throw new Error("완성 사진을 받지 못했습니다.");
@@ -98,7 +98,10 @@ async function sendResult(r: Shoot3dRequest, index: number) {
   });
   const image = await readImage(source);
   const size = Math.max(1000, Math.min(2000, Math.max(image.naturalWidth, image.naturalHeight)));
-  await addAiResult({ modelName: r.modelName, fileName: `${r.modelName}-${r.kind === "세트 썸네일" ? "set" : "3d"}-${index + 1}.jpg`, dataUrl: await extendToSquareCanvas(source, size), source, kind: result.shot });
+  const photo: Shoot3dPhoto = { fileName: `${r.modelName}-${r.kind === "세트 썸네일" ? "set" : "3d"}-${index + 1}.jpg`, dataUrl: await extendToSquareCanvas(source, size), source, kind: result.shot };
+  // 이 PC에도 모델명별로 남겨, 등록 화면을 새로 열어도 그 모델에서 다시 뜨게 한다.
+  await addAiResult({ modelName: r.modelName, ...photo });
+  return photo;
 }
 
 export default function Shoot3dPage() {
@@ -189,14 +192,23 @@ export default function Shoot3dPage() {
   const sendChosen = async (r: Shoot3dRequest) => {
     setSending(r.id);
     const done: string[] = [];
+    const photos: Shoot3dPhoto[] = [];
     let failed = "";
+    let added = "";
     try {
+      const target = await findShoot3dTarget(r.modelName);
+      const otherName = target?.model && target.model.toLowerCase() !== r.modelName.toLowerCase() ? target.model : "";
+      if (otherName && !window.confirm(`열려 있는 상품등록은 모델명 ${otherName}이고, 이 사진은 ${r.modelName}로 맡긴 거예요.\n${otherName} 사진 목록에 넣을까요?`)) {
+        setSending("");
+        return;
+      }
       for (let index = r.results.length - 1; index >= 0; index -= 1) {
         const key = resultKey(r, r.results[index].file);
         if (!chosen.includes(key)) continue;
-        await sendResult(r, index);
+        photos.unshift(await sendResult(r, index));
         done.push(key);
       }
+      if (target && photos.length && await addToShoot3dTarget(target, photos)) added = target.model || "작성 중";
     } catch (error) {
       failed = error instanceof Error ? error.message : "등록 이미지 목록으로 보내지 못했습니다.";
     }
@@ -207,7 +219,9 @@ export default function Shoot3dPage() {
       setChosen(prev => prev.filter(item => !done.includes(item)));
       announceAiResults();
     }
-    setMessage(failed || `${done.length}장을 상품등록 ${r.modelName}의 3번 등록 이미지 목록으로 보냈어요.`);
+    setMessage(failed || (added
+      ? `${done.length}장을 열려 있는 상품등록(${added})의 3번 등록 이미지 목록에 넣었어요.`
+      : `${done.length}장을 모델명 ${r.modelName} 앞으로 저장했어요. 상품등록 화면에서 모델명이 ${r.modelName}일 때 3번 등록 이미지 목록에 떠요.`));
     setSending("");
   };
 

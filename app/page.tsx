@@ -3641,6 +3641,13 @@ export default function Home() {
   useEffect(() => answerShoot3dAsk(() => {
     const { model: name, category, pool } = shoot3dSourceRef.current;
     return { model: name, category, photos: pool.map(item => ({ fileName: item.fileName, dataUrl: item.dataUrl })) };
+  }, photos => {
+    // 2026-12-29 직접 올린 사진처럼 넣는다: 신상은 모델명을 적는 중이라, 모델명이 바뀌어도 목록에 남아야 한다.
+    setUploadPool(prev => {
+      const sent = new Set(photos.map(photo => photo.dataUrl));
+      return [...photos.map(photo => ({ ...photo, ai: true })), ...prev.filter(item => !sent.has(item.dataUrl))];
+    });
+    setPhotoMessage(`3D 촬영 사진 ${photos.length}장을 사진 목록에 넣었어요.`);
   }), []);
 
   const openPhotoSelect = async (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
