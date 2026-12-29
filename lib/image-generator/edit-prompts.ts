@@ -256,12 +256,15 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
   // 2026-12-29 사용자: '자동'은 원본 옷 종류·소매 길이를 그대로 두고 디자인·색·소재만 바꾼다.
   const auto = !season && !outfitNote;
   const sameType = `the SAME TYPE of garment as in the FIRST input photo (shirt stays a shirt, knit stays a knit, T-shirt stays a T-shirt, jacket stays a jacket) with the SAME SLEEVE LENGTH (long sleeves stay long, short sleeves stay short${bareWanted ? "" : "; a sleeveless original gets short sleeves"})`;
-  // 2026-12-29 사용자: 옷은 화이트·아이보리의 심플한 것만(연그레이·연베이지는 뺌). 블랙·레드 등은 추가 요청에 적을 때만.
-  const tone = ["white", "ivory"].includes(look.clothing || "") ? look.clothing : "ivory";
+  // 2026-12-29 사용자: 옷은 중립적인 흰색의 심플한 것만(연그레이·연베이지·아이보리는 뺌). 블랙·레드 등은 추가 요청에 적을 때만.
+  const tone = "pure neutral white";
+  // 추가 요청이 없으면 기준 사진의 옷이 베이지·아이보리여도 색은 흰색으로 맞춘다.
+  const whiteOnly = outfitNote ? "" : ". The garment color is always pure neutral white with no yellow or warm cast, even if the reference or original garment looks ivory, cream, beige or gray.";
   // 2026-12-29 같은 상품의 착용컷은 같은 옷: 견본(앞 착용컷)이 있으면 그 옷 그대로, 없으면 상품마다 정해진 목선 하나로 고정.
   const neck = look.neck || "a clean V neckline";
   const setSleeve = "same neckline or collar, fabric texture, color and details, so every photo of this product looks like one shoot (only if this photo's original sleeve length is visibly different, keep this photo's sleeve length)";
-  const refGarment = look.garment ? ` (${[look.clothing, look.garment].filter(Boolean).join(" ")})` : "";
+  const refClothing = outfitNote ? look.clothing : "white";
+  const refGarment = look.garment ? ` (${[refClothing, look.garment].filter(Boolean).join(" ")})` : "";
   const replaceRef = "REPLACE the FIRST photo’s garment completely: do not keep its neckline, knit ribbing, texture or color unless the reference has them";
   // 상품(착용컷 세트)마다 소재와 디자인을 다르게. 같은 상품은 같은 번호라 같은 옷이 된다.
   const variant = [0, 1, 2, 3, 4, 5].includes(Number(look.design)) ? Number(look.design) : 0;
@@ -290,13 +293,13 @@ function wearPrompt({ body, recolorTarget, modelNote, poseRequested }: EditPromp
     "a small stand collar in structured matte cotton",
   ][variant];
   const garment = anchor
-    ? `the exact same non-product garment as worn by the reference model${body.lookFromReference === true ? refGarment : ""}: ${setSleeve}. ${replaceRef}`
+    ? `the exact same non-product garment as worn by the reference model${body.lookFromReference === true ? refGarment : ""}: ${setSleeve}. ${replaceRef}${whiteOnly}`
     : anchorText && look.clothing
-      ? `the exact same garment as the set reference: ${look.clothing} ${look.garment || "clothing"}, ${setSleeve}. ${replaceRef}`
+      ? `the exact same garment as the set reference: ${refClothing} ${look.garment || "clothing"}, ${setSleeve}. ${replaceRef}${whiteOnly}`
       : outfitNote
         ? `clothing exactly as requested: "${outfitNote}"${season ? `, fitting ${season}` : ""}`
         // 2026-12-28 '자동'이 늘 '흰 옷'이라 흰 니트 원본은 옷이 그대로였다. 연하고 차분한 색으로 바꾼다.
-        : `${auto ? `${sameType}, restyled as one fixed outfit for this product: a knit or T-shirt has ${neck} in ${knitFabric}, matte, with no ribbed pattern, buttons or front slit; a shirt has ${shirtDesign}; a jacket has ${jacketDesign}; all in plain ${tone}, never beige, gray or greige; the neckline, knit texture and ribbing must look clearly different from the FIRST photo` : `plain ${tone} matte ${isMan ? `men's ${season}` : season} with ${neck}, a DIFFERENT TYPE of garment from the original`} (only white or ivory, never beige, gray, greige or a stronger color; very simple with no decoration so the jewelry stands out; sleeves never cover the product). Even if only a sleeve or cuff is visible, that sleeve and cuff must visibly be this garment. An unchanged garment is a failed result`;
+        : `${auto ? `${sameType}, restyled as one fixed outfit for this product: a knit or T-shirt has ${neck} in ${knitFabric}, matte, with no ribbed pattern, buttons or front slit; a shirt has ${shirtDesign}; a jacket has ${jacketDesign}; all in plain ${tone}, never ivory, cream, beige or gray; the neckline, knit texture and ribbing must look clearly different from the FIRST photo` : `plain ${tone} matte ${isMan ? `men's ${season}` : season} with ${neck}, a DIFFERENT TYPE of garment from the original`} (only pure neutral white, never ivory, cream, beige, gray or a stronger color; very simple with no decoration so the jewelry stands out; sleeves never cover the product). Even if only a sleeve or cuff is visible, that sleeve and cuff must visibly be this garment. An unchanged garment is a failed result`;
 
   const faceText = poseVary ? face.replace("Pose, gaze, crop and product come from the FIRST image.", "Crop and product come from the FIRST image.").replace("Pose, gaze, face size and crop come from the FIRST image.", "Face size and crop come from the FIRST image.") : face;
 
