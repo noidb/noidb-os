@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { buildSkuRows, dimensionText, parseNumber, supplierLabel, supplyPrice } from "@/lib/excel/common";
 import type { ExportPayload } from "@/lib/excel/types";
 import { resolveMinComplyPrice } from "@/lib/domeggook/min-price";
+import { OTHER_REREGISTRATION_TAB, STOPPED_TAB, pickLowPerformanceTab } from "@/lib/wms/retired-sku-tabs";
 import { appendSheetRows, ensureHiddenSheet, ensureSheetColumns, fetchSheetRows, fetchSpreadsheetTabs, isWmsGoogleSheetsConfigured, updateSheetCells } from "@/lib/wms/google-sheets";
 
 export const runtime = "nodejs";
@@ -101,6 +102,23 @@ async function ensureOverstockHeader(name: string) {
   await updateSheetCells(OVERSTOCK_TAB, [{ row: 1, col, value: name }]);
 }
 
+// 2026-12-29 '빈 번호 넣기': 모델명 앞 글자(예: wb)로 이미 쓴 번호를 모든 상품 탭에서 모아 돌려준다(읽기만 함).
+// 자릿수가 달라도(wb0001·wb00001) 같은 번호로 본다. 판매중지·실적저조·재등록·비관리·재고과다·견적서대기도 사용 중이다.
+async function usedModelNumbers(prefix: string) {
+  const titles = (await fetchSpreadsheetTabs()).map(tab => tab.title);
+  const tabs = ["제품DB", OVERSTOCK_TAB, "비관리SKU", STOPPED_TAB, pickLowPerformanceTab(titles), OTHER_REREGISTRATION_TAB, "견적서대기"]
+    .filter((title): title is string => Boolean(title) && titles.includes(title!));
+  if (!tabs.includes("제품DB")) throw new Error("제품DB 탭을 찾지 못했습니다.");
+  const sheets = await Promise.all(tabs.map(title => fetchSheetRows(title)));
+  const pattern = new RegExp(`^\\s*${prefix}(\\d+)`, "i");
+  const used = new Set<number>();
+  for (const rows of sheets) for (const row of rows) for (const cell of row) {
+    const match = String(cell ?? "").match(pattern);
+    if (match) used.add(Number(match[1]));
+  }
+  return [...used];
+}
+
 type OverstockExisting = { sku: string; row: number; status: string; changes: { name: string; before: string; after: string }[] };
 
 export async function GET(req: NextRequest) {
@@ -118,6 +136,12 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ configured: called.configured, suppliers: called.result?.suppliers || [] });
       }
       return NextResponse.json({ configured: called.configured, drafts: called.result?.drafts || [] });
+    }
+    if (action === "usedModelNumbers") {
+      const prefix = req.nextUrl.searchParams.get("prefix")?.trim().toLowerCase() || "";
+      if (!/^[a-z]{2,3}$/.test(prefix)) throw new Error("모델명 앞 글자를 알 수 없습니다.");
+      if (!isWmsGoogleSheetsConfigured()) throw new Error("Google DB가 연결되어 있지 않습니다.");
+      return NextResponse.json({ configured: true, used: await usedModelNumbers(prefix) }, { headers: { "Cache-Control": "no-store" } });
     }
     const model = req.nextUrl.searchParams.get("model")?.trim() || "";
     if (!model) return NextResponse.json({ configured: true, duplicate: false });

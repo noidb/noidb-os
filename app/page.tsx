@@ -1654,6 +1654,35 @@ export default function Home() {
     });
   };
 
+  // 2026-12-29 '빈 번호 넣기': 시트의 모든 상품 탭 + 이 PC의 '저장해 두기' 목록에서 안 쓴 가장 낮은 번호를 넣는다.
+  const [nextNoBusy, setNextNoBusy] = useState(false);
+  const [nextNoMessage, setNextNoMessage] = useState("");
+  const fillNextModelNo = async () => {
+    const prefix = buildAutoModel({ ...product, modelNo: "1" }).replace(/\d+$/, "");
+    setNextNoBusy(true);
+    setNextNoMessage("");
+    try {
+      const res = await fetch(`/api/google-sheet?action=usedModelNumbers&prefix=${encodeURIComponent(prefix)}`, { cache: "no-store", signal: AbortSignal.timeout(30000) });
+      const data = await res.json();
+      if (data.error || !Array.isArray(data.used)) throw new Error(data.error || "번호 확인 실패");
+      const used = new Set<number>(data.used);
+      for (const job of await listSaveJobs().catch(() => [] as ProductSaveJob[])) {
+        const match = job.key.match(/^([a-z]+)(\d+)/);
+        if (match?.[1] === prefix) used.add(Number(match[2]));
+      }
+      let next = 1;
+      while (used.has(next)) next++;
+      setProduct(prev => {
+        const filled = { ...prev, modelNo: String(next) };
+        return { ...filled, modelName: buildAutoModel(filled) };
+      });
+    } catch (error) {
+      setNextNoMessage(`빈 번호를 확인하지 못했어요. 다시 눌러 주세요. (${error instanceof Error ? error.message : "오류"})`);
+    } finally {
+      setNextNoBusy(false);
+    }
+  };
+
   const updateModel = (value: string) => {
     setProduct(prev => {
       const digits = value.match(/\d+/)?.[0];
@@ -5223,6 +5252,13 @@ export default function Home() {
           <div className="formGroupLine" aria-hidden="true" />
           <Field className="shortField" label="모델번호 숫자">
             <input value={product.modelNo} placeholder="예: 193" readOnly={modelLocked} onChange={e => update("modelNo", e.target.value)} />
+            {!modelLocked && (
+              <button type="button" className="registrationActionButton softBeigeButton" disabled={nextNoBusy} onClick={() => void fillNextModelNo()}
+                title="안 쓴 번호 중 가장 낮은 번호를 넣습니다.">
+                {nextNoBusy ? "번호 찾는 중..." : "빈 번호 넣기"}
+              </button>
+            )}
+            {nextNoMessage && <small className="duplicateModel">{nextNoMessage}</small>}
             {modelLocked && (
               <button type="button" className="registrationActionButton registrationNewProductButton"
                 onClick={() => {
