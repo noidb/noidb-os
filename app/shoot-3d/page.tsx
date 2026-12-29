@@ -98,9 +98,9 @@ async function sendResult(r: Shoot3dRequest, index: number): Promise<Shoot3dPhot
   });
   const image = await readImage(source);
   const size = Math.max(1000, Math.min(2000, Math.max(image.naturalWidth, image.naturalHeight)));
-  const photo: Shoot3dPhoto = { fileName: `${r.modelName}-${r.kind === "세트 썸네일" ? "set" : "3d"}-${index + 1}.jpg`, dataUrl: await extendToSquareCanvas(source, size), source, kind: result.shot };
+  const photo: Shoot3dPhoto = { fileName: `${r.modelName}-${r.kind === "세트 썸네일" ? "set" : "3d"}-${index + 1}.jpg`, dataUrl: await extendToSquareCanvas(source, size), source, kind: result.shot, slot: result.slot };
   // 이 PC에도 모델명별로 남겨, 등록 화면을 새로 열어도 그 모델에서 다시 뜨게 한다.
-  await addAiResult({ modelName: r.modelName, ...photo });
+  await addAiResult({ modelName: r.modelName, fileName: photo.fileName, dataUrl: photo.dataUrl, source: photo.source, kind: photo.kind });
   return photo;
 }
 

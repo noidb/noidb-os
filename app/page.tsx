@@ -30,7 +30,8 @@ import { assertProductDbFilesWritable, ensureProductFolderTree, rootFolderFileEx
 import { dataUrlToBlob } from "@/lib/product-db/files";
 import { AI_RESULTS_CHANGED_EVENT, aiModelKey, deleteAiResults, listAiResults, UNNAMED_AI_KEY, type AiResult } from "@/lib/image-generator/ai-results";
 import { listenAiResultsFromOtherTabs } from "@/lib/image-generator/ai-results-tabs";
-import { answerShoot3dAsk } from "@/lib/shoot3d-handoff";
+import { answerShoot3dAsk, type Shoot3dPhoto } from "@/lib/shoot3d-handoff";
+import { productFillCrop } from "@/lib/thumbnail/product-crop";
 import { addKeptPhoto, getKeptPhoto, listKeptPhotos } from "@/lib/image-generator/kept-photos";
 import ProductPatchModal, { type PatchCandidate } from "./ProductPatchModal";
 import ProductProtectionModal from "@/lib/image-generator/ProductProtectionModal";
@@ -3664,6 +3665,7 @@ export default function Home() {
     setUploadPool(prev => prev.filter(other => other !== item && !(rows.length && rows.some(row => other.dataUrl === row.dataUrl || other.source === row.source))));
   };
 
+  const [shoot3dIncoming, setShoot3dIncoming] = useState<Shoot3dPhoto[]>([]);
   // 2026-12-29 '3D 촬영 맡기기' 탭이 물어보면 지금 사진 목록·모델명·카테고리를 알려 준다(읽기만).
   const shoot3dSourceRef = useRef({ model: "", category: "", pool: [] as SlotImage[] });
   shoot3dSourceRef.current = { model: model.trim(), category: product.category, pool: uploadPool };
@@ -3677,7 +3679,65 @@ export default function Home() {
       return [...photos.map(photo => ({ ...photo, ai: true })), ...prev.filter(item => !sent.has(item.dataUrl))];
     });
     setPhotoMessage(`3D 촬영 사진 ${photos.length}장을 사진 목록에 넣었어요.`);
+    setShoot3dIncoming(photos);
   }), []);
+
+  // 2026-12-29 3D 사진 중 칸이 정해진 것(색 썸네일·전체옵션·디테일컷)은 빈 칸에 넣는다. 이미 사진이 있는 칸은 건드리지 않고 목록에 남긴다.
+  useEffect(() => {
+    if (!shoot3dIncoming.length) return;
+    setShoot3dIncoming([]);
+    void (async () => {
+      const placed = new Set<string>();
+      let count = 0;
+      const used = new Set([mainWear, allOptions, detailCut, wear01, wear02, ...customSlots.map(item => item.slot), ...Object.values(slotThumbs)]
+        .flatMap(slot => (slot ? [slot.dataUrl, slot.source] : [])));
+      const toSlot = (photo: Shoot3dPhoto): SlotImage => ({ fileName: photo.fileName, dataUrl: photo.dataUrl, source: photo.dataUrl, kind: photo.kind, ai: true });
+      const fresh = shoot3dIncoming.filter(photo => {
+        if (used.has(photo.dataUrl)) placed.add(photo.dataUrl);
+        return !used.has(photo.dataUrl);
+      });
+      const plain = (text: string) => text.replace(/\s/g, "");
+      for (const photo of fresh.filter(item => item.slot?.startsWith("color:"))) {
+        const color = plain(photo.slot!.slice(6));
+        const targets = variants.filter(variant => plain(variant.color) === color && !activeVariantThumbs[variant.key]?.dataUrl);
+        if (!targets.length) continue;
+        try {
+          const crop = await productFillCrop(photo.dataUrl);
+          const slot: SlotImage = { ...toSlot(photo), crop, dataUrl: await renderSquareCrop(photo.dataUrl, crop) };
+          setVariantThumbs(prev => ({ ...prev, ...Object.fromEntries(targets.filter(variant => !prev[variant.key]?.dataUrl).map(variant => [variant.key, slot])) }));
+          placed.add(photo.dataUrl);
+          count += targets.length;
+        } catch { /* 못 넣은 사진은 목록에 남는다 */ }
+      }
+      // 착용컷·디테일컷·전체옵션: 빈 기본 칸부터 채우고, 남으면 빈 추가 칸(없으면 새로 만든다). 만드는 순서대로 화면에 놓인다.
+      const groups = [
+        { type: "wear" as const, fixed: [[mainWear, setMainWear], [wear01, setWear01], [wear02, setWear02]] as const },
+        { type: "detail" as const, fixed: [[detailCut, setDetailCut]] as const },
+        { type: "all" as const, fixed: [[allOptions, setAllOptions]] as const },
+      ];
+      for (const { type, fixed } of groups) {
+        // 번호가 없는 착용컷은 번호가 있는 것 뒤에 받은 순서대로.
+        const rank = (photo: Shoot3dPhoto) => Number(photo.slot?.split(":")[1] || (photo.slot ? 1 : 10));
+        const queue = fresh.filter(item => (item.slot ? item.slot.split(":")[0] : item.kind) === type).sort((a, b) => rank(a) - rank(b));
+        if (!queue.length) continue;
+        queue.forEach(photo => placed.add(photo.dataUrl));
+        count += queue.length;
+        for (const [current, set] of fixed) {
+          if (current?.dataUrl || !queue.length) continue;
+          const slot = toSlot(queue.shift()!);
+          set(prev => prev?.dataUrl ? prev : slot);
+        }
+        setCustomSlots(prev => {
+          const rest = [...queue];
+          const filled = prev.map(item => item.type === type && !item.slot?.dataUrl && rest.length ? { ...item, slot: toSlot(rest.shift()!) } : item);
+          return [...filled, ...rest.map((photo, index) => ({ id: `${Date.now()}-3d-${type}${index}`, type, slot: toSlot(photo) }))];
+        });
+      }
+      if (placed.size) setUploadPool(prev => prev.filter(item => !placed.has(item.dataUrl)));
+      setPhotoMessage(`3D 촬영 사진 ${shoot3dIncoming.length}장을 받았어요. ${count}칸에 자동으로 넣었고, 나머지는 사진 목록에 있어요.`);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shoot3dIncoming]);
 
   const openPhotoSelect = async (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
     const hasWork = Boolean(product.modelNo?.trim() || product.modelName?.trim() || photos.length || uploadPool.length);

@@ -5,7 +5,7 @@
 const CHANNEL = "noidb-shoot3d-photos";
 
 export type Shoot3dSource = { model: string; category: string; photos: { fileName: string; dataUrl: string }[] };
-export type Shoot3dPhoto = { fileName: string; dataUrl: string; source: string; kind?: "product" | "wear" };
+export type Shoot3dPhoto = { fileName: string; dataUrl: string; source: string; kind?: "product" | "wear"; slot?: string };
 export type Shoot3dTarget = { tabId: string; model: string };
 type Ask = { type: "ask"; requestId: string };
 type Reply = { type: "reply"; requestId: string; tabId: string; visibleAt: number; source: Shoot3dSource };

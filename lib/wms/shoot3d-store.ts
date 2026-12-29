@@ -11,7 +11,8 @@ import { getFreshPrivateBlob } from "./fresh-blob-get";
  * 무료 저장 한도(1GB)를 사이트 전체가 같이 쓰므로 접수는 40건까지만 두고, 넘치면 오래된 '완성' 건부터 지운다.
  */
 export type Shoot3dStatus = "올리는 중" | "접수" | "만드는 중" | "완성";
-export type Shoot3dResult = { file: string; shot: "product" | "wear" };
+/** slot: 상품등록 화면에서 자동으로 들어갈 칸. "color:골드"(그 색 썸네일) | "all"(전체옵션)·"all:2"(전체옵션 2) | "detail:1"~"detail:9"(디테일컷 순서) | "wear:1"~"wear:9"(1=메인착용컷, 2=착용컷 01 …). 칸이 없는 착용컷은 남은 착용컷 칸에 차례로, 그 밖은 사진 목록에만. */
+export type Shoot3dResult = { file: string; shot: "product" | "wear"; slot?: string };
 export type Shoot3dKind = "팔찌" | "세트 썸네일";
 /** 세트 썸네일 접수에만 있는 값. 예전 접수에는 없다. */
 export type Shoot3dSet = { colors?: string[]; memo?: string; itemModels?: string[] };
@@ -34,6 +35,7 @@ export const SHOOT3D_REF_FILE = /^ref-[1-6]$/;
 export const SHOOT3D_ITEM_FILE = /^item-[1-6]$/;
 export const isShoot3dInput = (file: string) => SHOOT3D_INPUTS.includes(file) || SHOOT3D_REF_FILE.test(file) || SHOOT3D_ITEM_FILE.test(file);
 export const SHOOT3D_RESULT_FILE = /^result-([1-9]|1[0-2])$/;
+export const SHOOT3D_SLOT = /^(all(:[2-9])?|detail:[1-9]|wear:[1-9]|color:[^:]{1,20})$/;
 export const SHOOT3D_ID = /^[a-z0-9-]{6,64}$/i;
 const MAX_REQUESTS = 40;
 const ROOT = "noidb-wms/shoot-3d/v1";
@@ -130,7 +132,7 @@ export async function createShoot3d(id: string, modelName: string, kind: Shoot3d
   await removeFiles(removed.flatMap(filesOf));
 }
 
-export async function saveShoot3dFile(id: string, file: string, shot: "product" | "wear", bytes: Buffer): Promise<void> {
+export async function saveShoot3dFile(id: string, file: string, shot: "product" | "wear", bytes: Buffer, slot?: string): Promise<void> {
   if (!(await listShoot3d()).some(r => r.id === id)) throw new Error("접수를 찾지 못했습니다.");
   await writeFile(filePath(id, file), bytes, "image/jpeg");
   await mutate(index => {
@@ -138,7 +140,7 @@ export async function saveShoot3dFile(id: string, file: string, shot: "product" 
     if (isShoot3dInput(file)) {
       if (!request.inputs.includes(file)) request.inputs.push(file);
     } else {
-      request.results = [...request.results.filter(item => item.file !== file), { file, shot }]
+      request.results = [...request.results.filter(item => item.file !== file), { file, shot, ...(slot ? { slot } : {}) }]
         .sort((a, b) => a.file.localeCompare(b.file, undefined, { numeric: true }));
     }
     request.updatedAt = new Date().toISOString();
@@ -155,6 +157,17 @@ export async function setShoot3dStatus(id: string, status: Exclude<Shoot3dStatus
     if (status === "완성" && !request.results.length) throw new Error("완성 사진이 없습니다.");
     request.status = status;
     request.updatedAt = new Date().toISOString();
+  });
+}
+
+/** 완성본이 들어갈 칸만 고친다(사진·updatedAt은 그대로). 빈 값이면 지운다. */
+export async function setShoot3dSlots(id: string, slots: Record<string, string>): Promise<void> {
+  await mutate(index => {
+    for (const result of find(index, id).results) {
+      if (!(result.file in slots)) continue;
+      if (slots[result.file]) result.slot = slots[result.file];
+      else delete result.slot;
+    }
   });
 }
 

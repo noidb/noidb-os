@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isSameOriginActionRequest } from "@/lib/wms/noidb-action-auth";
 import {
-  SHOOT3D_ID, SHOOT3D_RESULT_FILE, isShoot3dInput,
+  SHOOT3D_ID, SHOOT3D_RESULT_FILE, SHOOT3D_SLOT, isShoot3dInput, setShoot3dSlots,
   createShoot3d, deleteShoot3d, listShoot3d, readShoot3dFile, renameShoot3d, saveShoot3dFile, setShoot3dStatus,
 } from "@/lib/wms/shoot3d-store";
 
@@ -18,8 +18,8 @@ const MAX_BYTES = 4_000_000;
  * GET ?pending=1 아직 안 만든 접수만 짧게(작업 확인용)
  * GET ?id&file   사진
  * POST           새 접수 {modelName, kind?: "팔찌"|"세트 썸네일", colors?, memo?, itemModels?}
- * PUT ?id&file   사진 올리기(JPEG 그대로). file = ruler | close | item-1~6(세트 구성품) | ref-1~6(참고) | result-1~12, 완성본은 shot=product|wear
- * PATCH          {id, status} 또는 {id, modelName}(모델명 고치기)
+ * PUT ?id&file   사진 올리기(JPEG 그대로). file = ruler | close | item-1~6(세트 구성품) | ref-1~6(참고) | result-1~12, 완성본은 shot=product|wear, slot=color:색|all|all:2~9|detail:1~9|wear:1~9(선택)
+ * PATCH          {id, status} 또는 {id, modelName}(모델명 고치기) 또는 {id, slots:{"result-1":"color:골드"}}
  * DELETE         {id}
  */
 const fail = (error: string, status = 400) => NextResponse.json({ ok: false, error }, { status, headers });
@@ -78,7 +78,9 @@ export async function PUT(request: NextRequest) {
   try {
     const bytes = Buffer.from(await request.arrayBuffer());
     if (bytes.length < 100 || bytes.length > MAX_BYTES || bytes[0] !== 0xff || bytes[1] !== 0xd8) return fail("JPG 사진(4MB 이하)만 올릴 수 있습니다.");
-    await saveShoot3dFile(id, file, query.get("shot") === "wear" ? "wear" : "product", bytes);
+    const slot = query.get("slot") || "";
+    if (slot && !SHOOT3D_SLOT.test(slot)) return fail("잘못된 칸입니다.");
+    await saveShoot3dFile(id, file, query.get("shot") === "wear" ? "wear" : "product", bytes, slot);
     return NextResponse.json({ ok: true }, { headers });
   } catch (error) {
     return fail(reason(error, "사진을 저장하지 못했습니다."));
@@ -88,11 +90,17 @@ export async function PUT(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   if (!isSameOriginActionRequest(request)) return fail("사이트 화면에서 다시 진행해 주세요.", 403);
   try {
-    const body = await request.json() as { id?: unknown; status?: unknown; modelName?: unknown };
+    const body = await request.json() as { id?: unknown; status?: unknown; modelName?: unknown; slots?: unknown };
     if (body.modelName !== undefined) {
       const modelName = String(body.modelName).trim().slice(0, 60);
       if (!modelName) return fail("모델명을 입력해 주세요.");
       await renameShoot3d(String(body.id ?? ""), modelName);
+      return NextResponse.json({ ok: true }, { headers });
+    }
+    if (body.slots !== undefined) {
+      const entries = Object.entries((body.slots || {}) as Record<string, unknown>).map(([file, slot]) => [file, String(slot ?? "")]);
+      if (entries.some(([, slot]) => slot && !SHOOT3D_SLOT.test(slot))) return fail("잘못된 칸입니다.");
+      await setShoot3dSlots(String(body.id ?? ""), Object.fromEntries(entries));
       return NextResponse.json({ ok: true }, { headers });
     }
     const status = body.status;
