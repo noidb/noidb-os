@@ -1371,3 +1371,6 @@ html,body{overflow-x:clip}
 /* 사진 칸 아래 버튼 글자 잘림 방지: 글자보다 좁아지지 않고, 칸이 아주 좁을 때만 다음 줄로 넘긴다 */
 .imageSlotGrid .slotActions{flex-wrap:wrap;gap:3px}
 .imageSlotGrid .slotActions button:not(.slotDomeBadge):not(.slotReviewBadge):not(.slotRemoveCorner){flex:1 0 auto;width:auto;min-width:max-content;padding-left:1px;padding-right:1px;font-size:11.5px;letter-spacing:-.04em}
+
+/* 2026-12-29 마우스 PC에서는 '파일에서 고르기'를 숨긴다(붙여넣기·끌어놓기 사용). 휴대폰은 그 버튼이 유일한 방법이라 남긴다. */
+@media (hover: hover) and (pointer: fine) { .touchOnly { display: none !important; } }

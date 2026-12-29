@@ -422,7 +422,7 @@ export default function Shoot3dPage() {
                 onChange={view => setPhotos(prev => prev[slot.key] ? { ...prev, [slot.key]: { ...prev[slot.key]!, view } } : prev)} />
               : <><strong style={{ fontSize: 14 }}>{slot.label}</strong><span style={{ fontSize: 12, color: wmsColors.muted, padding: "0 6px" }}>{slot.hint}</span><span style={{ fontSize: 12, fontWeight: 800, color: wmsColors.greenDark, padding: "0 6px" }}>{active === slot.key ? "Ctrl+V로 붙여넣기" : "누르고 Ctrl+V · 끌어놓기"}</span></>}
           </div>
-          <label className="softApricotButton" style={{ minHeight: 34, padding: "6px 8px", fontSize: 13 }}>
+          <label className="softApricotButton touchOnly" style={{ minHeight: 34, padding: "6px 8px", fontSize: 13 }}>
             {slot.label.slice(0, 1)} 파일에서 고르기
             <input type="file" accept="image/*" hidden onChange={e => { void pick(slot.key, e.target.files?.[0]); e.target.value = ""; }} />
           </label>
@@ -471,7 +471,7 @@ export default function Shoot3dPage() {
         </div>}
         <span style={{ fontSize: 12, fontWeight: 800, color: wmsColors.greenDark }}>{active === "ref" ? "Ctrl+V로 붙여넣기, 아래 사진 누르기" : "누르고 Ctrl+V · 끌어놓기"}</span>
       </div>
-      <label className="softApricotButton" style={{ minHeight: 34, padding: "6px 8px", fontSize: 13 }}>
+      <label className="softApricotButton touchOnly" style={{ minHeight: 34, padding: "6px 8px", fontSize: 13 }}>
         {isSet ? "참고 사진" : "③"} 파일에서 고르기
         <input type="file" accept="image/*" multiple hidden onChange={e => { void addRefs(Array.from(e.target.files || [])); e.target.value = ""; }} />
       </label>
