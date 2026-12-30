@@ -703,7 +703,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     }
   }
 
-  async function handleGenerateOutputSet(openCombinedForPrinting = false) {
+  async function handleGenerateOutputSet() {
     if (generatingOutputSet) return;
     if (hasUnsavedShipmentNumbers) { setOutputSetError("변경한 쉽먼트번호를 전체 저장한 뒤 출력세트를 생성하세요."); return; }
     if (fixtureMode) { setOutputSetError("개발용 데이터에서는 실제 파일 생성 API를 호출하지 않습니다. ‘테스트 단계 기록 채우기’를 사용하세요."); return; }
@@ -751,9 +751,6 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
       // 쉽먼트번호를 채운 최신 묶음(filledGroups)에 기록을 얹는다 — 낡은 groups에 얹으면 번호·등록기록이 지워진다.
       await updateAllGroups(group => applyOutputSetRecord(group, `02_바코드출력_${outputDateToken}_최종.xlsx`, now), filledGroups);
       setOutputSetMessage(resultMessage);
-      if (openCombinedForPrinting) {
-        window.location.href = `noidbprint:${outputDateToken}`;
-      }
     } catch (error) {
       closeReservedDownloadTarget(downloadTarget);
       setOutputSetMessage(null);
@@ -827,7 +824,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   const shipmentGeneratedForAll = groups.every(group => group.shipmentFileName);
   autoOutputRef.current = () => {
     document.getElementById("output-set-step")?.scrollIntoView({ behavior: "smooth", block: "center" });
-    if (shipmentGeneratedForAll && !hasUnsavedShipmentNumbers) void handleGenerateOutputSet(true);
+    if (shipmentGeneratedForAll && !hasUnsavedShipmentNumbers) void handleGenerateOutputSet();
     else setOutputSetError("쉽먼트파일을 먼저 생성해야 출력세트를 자동으로 만들 수 있습니다.");
   };
   const handleAutoStart = async () => {

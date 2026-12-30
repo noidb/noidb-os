@@ -23,6 +23,7 @@ $InvoiceDir = 'G:\내 드라이브\쿠팡데이터\한진택배 송장파일'
 $MaxAgeHours = 3
 
 try {
+  $startedAt = Get-Date
   Log ("=== start (DryRun={0}) ===" -f $DryRun)
   # make sure the OK-button watcher for the Windows print dialog is running (single instance, downloaded fresh)
   try {
@@ -258,6 +259,116 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
   }
 
 
+  # --- Coupang: wait for the output set in Google Drive, then print documents (Samsung A4) and barcodes (BarTender) ---
+  $OutputRoot = 'G:\내 드라이브\쿠팡데이터\쉽먼트업로드완성\쉽먼트출력세트'
+  function Find-Printer($pattern) {
+    Add-Type -AssemblyName System.Drawing
+    @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters) | Where-Object { $_ -like $pattern } | Select-Object -First 1
+  }
+  # Renders each PDF page with Windows' own PDF engine and sends it to the named printer (no PDF program or dialog needed).
+  function Print-Pdf($path, $printer) {
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+    $null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime]
+    $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+    $methods = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 }
+    $asOp = $methods | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
+    $asAction = $methods | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' } | Select-Object -First 1
+    function Await($op, $type) { $t = $asOp.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(); $t.Result }
+    $local = Join-Path $env:TEMP 'noidb_output_set.pdf'
+    Copy-Item -LiteralPath $path -Destination $local -Force
+    $sf = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($local)) ([Windows.Storage.StorageFile])
+    $pdf = Await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($sf)) ([Windows.Data.Pdf.PdfDocument])
+    $script:pages = New-Object System.Collections.ArrayList
+    for ($n = 0; $n -lt $pdf.PageCount; $n++) {
+      $page = $pdf.GetPage($n)
+      $stream = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+      $opt = New-Object Windows.Data.Pdf.PdfPageRenderOptions
+      $opt.DestinationWidth = [uint32]($page.Size.Width * 300 / 96)
+      $task = $asAction.Invoke($null, @($page.RenderToStreamAsync($stream, $opt)))
+      $task.Wait()
+      [void]$script:pages.Add([System.Drawing.Image]::FromStream([System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($stream)))
+      $page.Dispose()
+    }
+    if ($script:pages.Count -eq 0) { throw "PDF에 인쇄할 쪽이 없습니다." }
+    $doc = New-Object System.Drawing.Printing.PrintDocument
+    $doc.DocumentName = 'NOID-B 부착문서 동봉내역서'
+    $doc.PrinterSettings.PrinterName = $printer
+    $doc.PrinterSettings.Duplex = [System.Drawing.Printing.Duplex]::Simplex
+    $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+    $script:pageNo = 0
+    $doc.add_QueryPageSettings({ param($sender, $e) $img = $script:pages[$script:pageNo]; $e.PageSettings.Landscape = ($img.Width -gt $img.Height) })
+    $doc.add_PrintPage({
+      param($sender, $e)
+      $img = $script:pages[$script:pageNo]
+      $area = $e.PageSettings.PrintableArea
+      $pw = if ($e.PageSettings.Landscape) { $area.Height } else { $area.Width }
+      $ph = if ($e.PageSettings.Landscape) { $area.Width } else { $area.Height }
+      $scale = [Math]::Min($pw / $img.Width, $ph / $img.Height)
+      $w = $img.Width * $scale; $h = $img.Height * $scale
+      $e.Graphics.DrawImage($img, [single](($pw - $w) / 2), [single](($ph - $h) / 2), [single]$w, [single]$h)
+      $script:pageNo++
+      $e.HasMorePages = $script:pageNo -lt $script:pages.Count
+    })
+    $doc.Print()
+    Log ("printed documents: {0} pages -> {1}" -f $script:pages.Count, $printer)
+    foreach ($img in $script:pages) { $img.Dispose() }
+  }
+  function Print-Barcodes($printer) {
+    $btw = Join-Path $OutputRoot '바코드양식_로켓_쉽먼트구분.btw'
+    if (-not (Test-Path -LiteralPath $btw)) { throw "바코드 양식 파일이 없습니다: $btw" }
+    $exe = $null
+    foreach ($key in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\bartend.exe', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\bartend.exe') {
+      if (-not $exe -and (Test-Path $key)) { $exe = (Get-Item $key).GetValue('') }
+    }
+    if (-not $exe) { $exe = Get-ChildItem "$env:ProgramFiles\Seagull\*\bartend.exe", "${env:ProgramFiles(x86)}\Seagull\*\bartend.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName }
+    if (-not $exe) { throw "바텐더(bartend.exe)를 찾지 못했습니다." }
+    $exe = $exe.Trim('"')
+    Start-Process -FilePath $exe -ArgumentList ('/F="{0}" /PRN="{1}" /P /X' -f $btw, $printer)
+    Log ("barcode print started -> {0}" -f $printer)
+  }
+  function Print-OutputSet($since) {
+    # a new run may start while this one waits
+    try { $mutex.ReleaseMutex() } catch {}
+    $doneFile = Join-Path $PSScriptRoot 'printed_output_sets.txt'
+    $current = Join-Path $OutputRoot '현재\바코드출력.xlsx'
+    Log "출력세트를 기다립니다(최대 30분)."
+    $deadline = (Get-Date).AddMinutes(30)
+    $pdf = $null
+    while ((Get-Date) -lt $deadline -and -not $pdf) {
+      Start-Sleep -Seconds 10
+      $pdf = Get-ChildItem -LiteralPath $OutputRoot -Recurse -Filter '01_*.pdf' -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -ge $since -and $_.Length -gt 0 } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    }
+    if (-not $pdf) { throw "30분 안에 출력세트가 만들어지지 않아 인쇄하지 않았습니다." }
+    $key = "{0}|{1:o}" -f $pdf.FullName, $pdf.LastWriteTime
+    if ((Test-Path $doneFile) -and (Select-String -LiteralPath $doneFile -SimpleMatch $key -Quiet)) { Log "이미 인쇄한 출력세트라 건너뜁니다."; return }
+    Add-Content -LiteralPath $doneFile -Value $key -Encoding UTF8
+    Start-Sleep -Seconds 5
+    $errors = @()
+    try {
+      $a4 = Find-Printer '*M203*'
+      if (-not $a4) { throw "삼성 M203x 프린터를 찾지 못했습니다." }
+      Print-Pdf $pdf.FullName $a4
+    } catch { $errors += ('내역서·라벨: ' + $_.Exception.Message) }
+    try {
+      $label = Find-Printer '*TTP-244*'
+      if (-not $label) { throw "바코드 프린터(TSC TTP-244)를 찾지 못했습니다." }
+      $fresh = $false
+      for ($i = 0; $i -lt 36 -and -not $fresh; $i++) {
+        $x = Get-Item -LiteralPath $current -ErrorAction SilentlyContinue
+        if ($x -and $x.LastWriteTime -ge $since) { $fresh = $true } else { Start-Sleep -Seconds 5 }
+      }
+      if (-not $fresh) { throw "바텐더용 바코드출력.xlsx가 새로 갱신되지 않아 바코드는 인쇄하지 않았습니다." }
+      Start-Sleep -Seconds 5
+      Print-Barcodes $label
+    } catch { $errors += ('바코드: ' + $_.Exception.Message) }
+    if ($errors.Count) { throw ($errors -join ' / ') }
+    Notify '내역서·라벨·바코드 인쇄를 보냈습니다.'
+  }
+
+
   [void](Cdp 'Page.bringToFront' @{})
   [void](Cdp 'DOM.enable' @{})
 
@@ -375,6 +486,11 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
     catch {
       Log ("detail download failed: " + $_.Exception.Message)
       Notify ("송장 출력은 끝났지만 세부내역 받기가 안 됐습니다. 다시 출력하지 마세요. " + $_.Exception.Message)
+    }
+    try { Print-OutputSet $startedAt }
+    catch {
+      Log ("output set print failed: " + $_.Exception.Message)
+      Notify ("자동 인쇄가 안 된 것이 있습니다. " + $_.Exception.Message)
     }
   }
 }
