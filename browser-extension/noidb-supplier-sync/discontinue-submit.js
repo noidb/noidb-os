@@ -86,10 +86,12 @@
       return heads.sort((a, b) => textOf(a).length - textOf(b).length)[0] || null;
     }, 10000);
     if (!modal) return fail("일괄 업로드 창을 찾지 못했어요.", job);
-    const inputs = [...modal.querySelectorAll("input[type=file]")];
-    const pdfInput = inputs.find(i => /pdf/i.test(i.accept)) || inputs[0];
-    const xlsInput = inputs.find(i => /xls|sheet|excel/i.test(i.accept)) || inputs[1];
-    if (!pdfInput || !xlsInput || pdfInput === xlsInput) return fail(`파일 칸 2개를 찾지 못했어요(찾은 칸 ${inputs.length}개).`, job);
+    // 공문 칸은 '첨부파일 클릭' 버튼을 눌러야 PDF 파일 칸(input)이 생긴다(2026-12-30 실화면 확인). 엑셀 칸은 id=bulk_report.
+    const attach = [...modal.querySelectorAll("button")].find(b => visible(b) && /첨부파일\s*클릭/.test(textOf(b)));
+    if (attach && !document.querySelector("input[type=file][accept*='pdf' i]")) click(attach);
+    const pdfInput = await waitFor(() => document.querySelector("input[type=file][accept*='pdf' i]"), 5000);
+    const xlsInput = modal.querySelector("input[type=file]#bulk_report") || [...modal.querySelectorAll("input[type=file]")].find(i => /xls|sheet/i.test(i.accept));
+    if (!pdfInput || !xlsInput || pdfInput === xlsInput) return fail(`파일 칸 2개를 찾지 못했어요(공문 칸 ${pdfInput ? "있음" : "없음"}, 엑셀 칸 ${xlsInput ? "있음" : "없음"}).`, job);
     const put = (input, file) => { const t = new DataTransfer(); t.items.add(file); input.files = t.files; input.dispatchEvent(new Event("change", { bubbles: true })); };
     put(pdfInput, toFile(job.pdfFileName, job.pdfBase64, "application/pdf"));
     await sleep(800);
