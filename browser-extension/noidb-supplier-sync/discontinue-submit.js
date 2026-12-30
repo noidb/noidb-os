@@ -83,21 +83,37 @@
     // 일괄 업로드 창: 생산중단공문(첨부파일) + 일괄 업로드(엑셀) + 요청 등록.
     const modal = await waitFor(() => {
       const heads = [...document.querySelectorAll("div")].filter(el => visible(el) && textOf(el).includes("생산중단공문") && textOf(el).includes("엑셀 업로드") && el.querySelector("button"));
-      return heads.sort((a, b) => textOf(a).length - textOf(b).length)[0] || null;
+      const inner = heads.sort((a, b) => textOf(a).length - textOf(b).length)[0];
+      return inner ? (inner.closest("[role=dialog], .modal") || inner) : null;
     }, 10000);
     if (!modal) return fail("일괄 업로드 창을 찾지 못했어요.", job);
-    // 공문 칸은 '첨부파일 클릭' 버튼을 눌러야 PDF 파일 칸(input)이 생긴다(2026-12-30 실화면 확인). 엑셀 칸은 id=bulk_report.
+    const put = (selector, fileName, base64, mime) => new Promise(resolve => {
+      const id = `${Date.now()}${Math.random()}`;
+      const onMessage = event => { if (event.source === window && event.data?.type === "NOIDB_DISC_PUTFILE_ACK" && event.data.id === id) { window.clearTimeout(timer); window.removeEventListener("message", onMessage); resolve(event.data); } };
+      const timer = window.setTimeout(() => { window.removeEventListener("message", onMessage); resolve({ ok: false, error: "화면 도우미 응답 없음" }); }, 8000);
+      window.addEventListener("message", onMessage);
+      window.postMessage({ type: "NOIDB_DISC_PUTFILE", id, selector, fileName, base64, mime }, window.location.origin);
+    });
+    // 공문: '첨부파일 클릭' → 파일 업로드 창(PDF 칸 생김) → 파일 넣기 → '완료'(2026-12-30 실화면 확인).
     const attach = [...modal.querySelectorAll("button")].find(b => visible(b) && /첨부파일\s*클릭/.test(textOf(b)));
-    if (attach && !document.querySelector("input[type=file][accept*='pdf' i]")) click(attach);
-    const pdfInput = await waitFor(() => document.querySelector("input[type=file][accept*='pdf' i]"), 5000);
-    const xlsInput = modal.querySelector("input[type=file]#bulk_report") || [...modal.querySelectorAll("input[type=file]")].find(i => /xls|sheet/i.test(i.accept));
-    if (!pdfInput || !xlsInput || pdfInput === xlsInput) return fail(`파일 칸 2개를 찾지 못했어요(공문 칸 ${pdfInput ? "있음" : "없음"}, 엑셀 칸 ${xlsInput ? "있음" : "없음"}).`, job);
-    const put = (input, file) => { const t = new DataTransfer(); t.items.add(file); input.files = t.files; input.dispatchEvent(new Event("change", { bubbles: true })); };
-    put(pdfInput, toFile(job.pdfFileName, job.pdfBase64, "application/pdf"));
+    if (!attach) return fail("'첨부파일 클릭' 버튼을 찾지 못했어요.", job);
+    click(attach);
+    const pdfInput = await waitFor(() => document.querySelector("input[type=file][accept*='pdf' i]"), 8000);
+    if (!pdfInput) return fail("공문 파일 칸을 찾지 못했어요.", job);
+    const pdfPut = await put("input[type=file][accept*='pdf' i]", job.pdfFileName, job.pdfBase64, "application/pdf");
+    if (!pdfPut.ok) return fail(`공문 파일을 넣지 못했어요. ${pdfPut.error || ""}`, job);
+    const doneButton = await waitFor(() => [...document.querySelectorAll("button")].find(b => visible(b) && textOf(b) === "완료"), 8000);
+    if (!doneButton) return fail("공문 업로드 창의 '완료' 버튼을 찾지 못했어요.", job);
     await sleep(800);
-    put(xlsInput, toFile(job.xlsxFileName, job.xlsxBase64, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
-    const shown = await waitFor(() => textOf(modal).includes(job.pdfFileName) && textOf(modal).includes(job.xlsxFileName), 8000);
-    if (!shown) return fail("파일 이름이 창에 나타나지 않았어요(업로드가 안 된 것 같아요).", job);
+    click(doneButton);
+    await waitFor(() => ![...document.querySelectorAll("button")].some(b => visible(b) && textOf(b) === "완료"), 5000);
+    if (!(await waitFor(() => textOf(modal).includes(job.pdfFileName), 5000))) return fail("공문 파일 이름이 창에 나타나지 않았어요.", job);
+    // 엑셀: 창 안 file 칸(id=bulk_report).
+    const xlsInput = modal.querySelector("input[type=file]#bulk_report") || document.querySelector("input[type=file]#bulk_report");
+    if (!xlsInput) return fail("엑셀 파일 칸을 찾지 못했어요.", job);
+    const xlsPut = await put("input[type=file]#bulk_report", job.xlsxFileName, job.xlsxBase64, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    if (!xlsPut.ok) return fail(`엑셀 파일을 넣지 못했어요. ${xlsPut.error || ""}`, job);
+    await sleep(1500);
     const submit = [...modal.querySelectorAll("button")].find(b => visible(b) && /^요청\s*등록$/.test(textOf(b)));
     if (!submit) return fail("창 안의 '요청 등록' 버튼을 찾지 못했어요.", job);
     const summary = `SKU ${job.count}건\n공문: ${job.pdfFileName}\n엑셀: ${job.xlsxFileName}`;
