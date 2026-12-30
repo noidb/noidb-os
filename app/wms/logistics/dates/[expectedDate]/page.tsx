@@ -226,6 +226,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   // 2026-12-28: 작업센터 카드에서 이 화면 안으로 옮기고, 송장이 실제 출력되기 전에 한 번 확인한다.
   const [autoStartMessage, setAutoStartMessage] = useState<string | null>(null);
   const autoHanjinWaitingRef = useRef(false);
+  const shipmentNextUrlRef = useRef("https://supplier.coupang.com/ibs/asn/active");
 
   // 2026-11-05: 같은 입고예정일인데 아직 어떤 발주묶음에도 담기지 않은 발주서(나중에 추가로 나온 발주)를 찾아 경고한다.
   // 출력세트(송장·바코드·동봉내역서)는 이미 담긴 묶음만 쓰므로, 이런 발주는 말없이 빠진다(11/3 15:18 발주 2건이 11/6 출력세트에서 빠진 사례).
@@ -407,6 +408,23 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     }
   }
 
+  function handoffShipmentFile(bytes: Uint8Array, fileName: string): Promise<string> {
+    const requestId = `${Date.now()}`;
+    let binary = "";
+    for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...Array.from(bytes.subarray(index, index + 0x8000)));
+    return new Promise(resolve => {
+      const finish = (url: string) => { window.clearTimeout(timer); window.removeEventListener("message", onMessage); resolve(url); };
+      const onMessage = (event: MessageEvent) => {
+        if (event.source === window && event.data?.type === "NOIDB_SHIPMENT_UPLOAD_ACK" && event.data.requestId === requestId) {
+          finish(event.data.ok ? "https://supplier.coupang.com/ibs/shipment/parcel/bulk-creation/upload#noidb-upload" : `https://supplier.coupang.com/ibs/asn/active`);
+        }
+      };
+      const timer = window.setTimeout(() => finish("https://supplier.coupang.com/ibs/asn/active"), 3000);
+      window.addEventListener("message", onMessage);
+      window.postMessage({ type: "NOIDB_SHIPMENT_UPLOAD_PUT", requestId, fileName, base64: window.btoa(binary), expectedDate, orderKey: `${expectedDate}|${[...purchaseOrderNumbers].sort().join(",")}` }, window.location.origin);
+    });
+  }
+
   async function handleGenerateShipment({ openCoupang = false }: { openCoupang?: boolean } = {}): Promise<boolean> {
     if (generatingShipment || !groups?.every(group => group.invoiceFileName)) return false;
     if (fixtureMode) { setShipmentError("개발용 데이터에서는 실제 파일 생성 API를 호출하지 않습니다. ‘테스트 단계 기록 채우기’를 사용하세요."); return false; }
@@ -438,6 +456,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
         throw new Error("쉽먼트 생성 결과의 PO별 한진 송장번호가 모두 확인되지 않아 기록과 다운로드를 중단했습니다.");
       }
       const fileName = responseFileName(response, "쉽먼트생성_업로드파일.xlsx");
+      const workbookBytes = new Uint8Array(await response.clone().arrayBuffer());
       const driveSaved = response.headers.get("X-NOIDB-Drive-Saved") === "true";
       const trackingNumbers = decodeURIComponent(response.headers.get("X-Tracking-Numbers-Used") || "");
       if (driveSaved) closeReservedDownloadTarget(downloadTarget);
@@ -445,6 +464,9 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
       const now = new Date().toISOString();
       await updateAllGroups(group => ({ ...group, shipmentFileName: fileName, shipmentFileGeneratedAt: now, shipmentInvoiceNumbers: group.purchaseOrderNumbers.map(purchaseOrderNumber => ({ purchaseOrderNumber, invoiceNumber: trackingByPo[purchaseOrderNumber] || "" })), barcodeFileName: undefined, barcodeGeneratedAt: undefined, outputSetGeneratedAt: undefined, outputSetFiles: undefined, updatedAt: now }));
       setShipmentMessage(`쉽먼트파일 생성 완료 · ${fileName}${trackingNumbers ? ` · 송장번호 ${trackingNumbers}` : ""}${driveSaved ? " · Drive 자동저장 완료" : ""}`);
+      // 2026-12-30: 확장이 있으면 쿠팡 일괄등록 화면에 파일을 자동으로 넣는다. 없으면 예전처럼 쉽먼트 화면을 연다.
+      shipmentNextUrlRef.current = await handoffShipmentFile(workbookBytes, fileName);
+      if (coupangTab && !coupangTab.closed) coupangTab.location.href = shipmentNextUrlRef.current;
       return true;
     } catch (error) {
       closeReservedDownloadTarget(downloadTarget);
@@ -476,8 +498,8 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
         }
         setAutoStartMessage("한진 결과 확인 완료 · 쉽먼트 업로드파일을 만드는 중…");
         if (!await handleGenerateShipment()) return;
-        setAutoStartMessage("쉽먼트파일 생성 완료 · 쿠팡에서 Label·내역서 받기를 자동으로 시작합니다.");
-        window.location.assign(`https://supplier.coupang.com/ibs/asn/active#noidb-date=${encodeURIComponent(expectedDate)}`);
+        setAutoStartMessage("쉽먼트파일 생성 완료 · 쿠팡 화면으로 이동합니다.");
+        window.location.assign(shipmentNextUrlRef.current);
         return;
       }
       setAutoStartMessage("15분 안에 한진 결과파일을 찾지 못했습니다. 한진 전용 크롬의 출력 상태를 확인한 뒤 3번 ‘쉽먼트파일 생성’을 눌러 주세요.");
