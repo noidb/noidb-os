@@ -223,6 +223,18 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
   }
 
   // 2026-12-30: 파일·공문을 만든 뒤 크롬 확장(서플라이허브 연결)에 넘겨 쿠팡 단종신청까지 접수한다.
+  // 확장(새 버전)이 이 화면에 연결돼 있는지 먼저 확인한다. 없으면 쿠팡 탭을 열지 않는다.
+  function extensionReady(): Promise<boolean> {
+    const requestId = `ping${Date.now()}`;
+    return new Promise(resolve => {
+      const done = (ok: boolean) => { window.clearTimeout(timer); window.removeEventListener("message", onMessage); resolve(ok); };
+      const onMessage = (event: MessageEvent) => { if (event.source === window && event.data?.type === "NOIDB_DISCONTINUE_ACK" && event.data.requestId === requestId) done(true); };
+      const timer = window.setTimeout(() => done(false), 1500);
+      window.addEventListener("message", onMessage);
+      window.postMessage({ type: "NOIDB_DISCONTINUE_PING", requestId }, window.location.origin);
+    });
+  }
+
   function handoffToCoupang(data: { xlsxFileName: string; xlsxBase64: string; pdfFileName: string; pdfBase64: string }, skuIds: string[]): Promise<boolean> {
     const requestId = `${Date.now()}`;
     return new Promise(resolve => {
@@ -263,7 +275,8 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
     setMakeResult(null);
     setBusy("make");
     // 파일을 만드는 동안 쿠팡 접수 탭을 먼저 연다(만든 뒤 열면 브라우저가 팝업으로 막는다). 실패하면 닫는다.
-    const coupangTab = window.open("https://supplier.coupang.com/plan/ticket/reportIssue/OBSOLETE_V2#noidb-discontinue", "_blank");
+    const extensionOk = await extensionReady();
+    const coupangTab = extensionOk ? window.open("https://supplier.coupang.com/plan/ticket/reportIssue/OBSOLETE_V2#noidb-discontinue", "_blank") : null;
     let handedOff = false;
     try {
       const response = await fetch("/api/wms/logistics/discontinue-file", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ skuIds: checked.filter(row => row.auto).map(row => row.skuId), codes: checked.filter(row => row.codes.length).map(row => row.skuId) }) });
@@ -278,7 +291,7 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
         kind: data.driveSaved && !data.productDb?.warning ? "success" : "warn",
         time: koreaTime(), listKey, count: data.count, folder: data.driveFolder || "",
         fileNames: data.driveSaved ? (data.driveFileNames || []) : [],
-        note: [data.driveSaved ? "" : `단종신청 폴더에 저장하지 못해 내 컴퓨터로 내려받았어요. ${data.driveWarning || ""}`.trim(), missing, markNote, handedOff ? "쿠팡 서플라이허브 탭에서 자동으로 접수합니다. 그 탭에서 확인 버튼 한 번만 눌러 주세요." : "크롬 확장이 응답하지 않아 쿠팡 접수는 하지 못했어요. 파일은 폴더에 저장돼 있습니다."].filter(Boolean).join(" "),
+        note: [data.driveSaved ? "" : `단종신청 폴더에 저장하지 못해 내 컴퓨터로 내려받았어요. ${data.driveWarning || ""}`.trim(), missing, markNote, handedOff ? "쿠팡 서플라이허브 탭에서 자동으로 접수합니다. 그 탭에서 확인 버튼 한 번만 눌러 주세요." : "크롬 확장이 아직 새 버전으로 바뀌지 않았어요(1시간 안에 저절로 바뀝니다). 바뀐 뒤 이 화면을 새로고침(F5)하고 다시 눌러 주세요. 파일은 폴더에 저장돼 있습니다."].filter(Boolean).join(" "),
       });
     } catch (cause) {
       if (!handedOff) coupangTab?.close();

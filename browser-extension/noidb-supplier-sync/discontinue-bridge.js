@@ -6,6 +6,7 @@
   window.addEventListener("message", async event => {
     if (event.source !== window || event.origin !== window.location.origin) return;
     const m = event.data;
+    if (m?.type === "NOIDB_DISCONTINUE_PING") { window.postMessage({ type: "NOIDB_DISCONTINUE_ACK", requestId: m.requestId, ok: true, ping: true }, window.location.origin); return; }
     if (m?.type !== "NOIDB_DISCONTINUE_PUT" || !m.xlsxBase64 || !m.pdfBase64) return;
     let ok = false;
     try {

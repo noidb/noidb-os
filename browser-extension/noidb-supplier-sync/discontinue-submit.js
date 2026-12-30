@@ -153,8 +153,7 @@
       if (job?.status === "submitted" && Date.now() - job.submittedAt < 15 * 60 * 1000) return check(job);
       return;
     }
-    if (!location.pathname.includes("/reportIssue/OBSOLETE_V2") || location.hash !== "#noidb-discontinue") return;
-    panel("NOID-B: 사이트에서 파일을 받는 중…");
+    if (!location.pathname.includes("/reportIssue/OBSOLETE_V2")) return;
     // 파일은 사이트가 만든 뒤에 넘어온다. 최대 3분 기다린다.
     const opened = performance.timeOrigin - 5000; // 이 탭을 연 뒤에 사이트가 넘긴 파일만 쓴다(옛 파일 방지)
     let job = null;
@@ -162,7 +161,7 @@
       const j = await load();
       if (j && j.status === "ready" && j.createdAt >= opened) job = j;
     }
-    if (!job) return panel("NOID-B: 사이트에서 받은 단종신청 파일이 없어요. 사이트에서 '단종신청하기'를 다시 눌러 주세요.", "#c0392b");
+    if (!job) return; // 사람이 직접 연 화면이면 아무것도 하지 않는다
     return fill(job);
   }
   void run();
