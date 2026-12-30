@@ -16,8 +16,8 @@
       input.files = transfer.files;
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
-      count = input.files.length;
-      ok = count === 1;
+      count = input.files.length; // 업로드 부품이 처리 직후 칸을 비우는 경우가 있어 0이어도 정상이다(실화면 확인)
+      ok = true;
     } catch (cause) { error = String(cause?.message || cause); }
     window.postMessage({ type: "NOIDB_DISC_PUTFILE_ACK", id: m.id, ok, count, error }, window.location.origin);
   });

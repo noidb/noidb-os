@@ -56,23 +56,22 @@
   };
   const toFile = (name, base64, type) => new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], name, { type });
 
+  // 사유 칸은 react-select(기본값 '리뉴얼 상품 있음(renewal)'). 칸을 눌러 열고 '리뉴얼 상품 없음(nro)' 항목을 누른다(2026-12-30 실화면 확인).
   async function selectReason() {
-    // 사유 칸에 이미 '리뉴얼 상품 없음'이 보이면 그대로 둔다.
-    const shown = () => [...document.querySelectorAll("div, span")].some(el => visible(el) && el.children.length === 0 && /^리뉴얼 상품 없음 \(nro\)$/i.test(textOf(el)));
-    if (shown()) return true;
-    const input = [...document.querySelectorAll("input[type=text]")].find(visible);
-    if (!input) return false;
-    click(input.closest("div[class*=control], div") || input);
-    input.focus();
-    const option = await waitFor(() => [...document.querySelectorAll("div, li, span")].find(el => visible(el) && el.children.length === 0 && textOf(el).startsWith(REASON) && el !== input), 5000);
-    if (!option) return false;
-    click(option);
-    await sleep(600);
-    return shown() || Boolean(document.body.textContent.includes("리뉴얼 상품 없음 (nro)"));
+    const box = await waitFor(() => document.querySelector(".customized_select"), 10000);
+    if (!box) return false;
+    const chosen = () => { const v = box.querySelector("[class*=singleValue]"); const t = textOf(v || box); return t.includes("(nro)") && !t.includes("(renewal)"); };
+    if (chosen()) return true;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      box.querySelector("[class*=-control]")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+      const option = await waitFor(() => [...document.querySelectorAll("[class*=-option]")].find(el => textOf(el).startsWith(REASON)), 3000);
+      if (option) { option.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); await sleep(600); if (chosen()) return true; }
+    }
+    return false;
   }
 
   async function fill(job) {
-    panel("NOID-B: 쿠팡 단종신청 화면을 준비하는 중…");
+    panel(`NOID-B ${chrome.runtime.getManifest().version}: 쿠팡 단종신청 화면을 준비하는 중…`);
     if (!(await selectReason())) return fail("사유 코드 '리뉴얼 상품 없음'을 고르지 못했어요.", job);
     const next = await waitFor(() => buttonByText(/^계속하기$/), 8000);
     if (!next) return fail("'계속하기' 버튼을 찾지 못했어요.", job);
