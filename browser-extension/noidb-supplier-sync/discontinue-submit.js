@@ -1,0 +1,169 @@
+// 쿠팡 서플라이허브 '영구적 생산 중단에 의한 발주 중단 요청' 자동 접수(2026-12-30 사용자 요청).
+// 흐름: 사유 '리뉴얼 상품 없음(nro)' → 계속하기 → 일괄 업로드 창에 공문 PDF·엑셀 넣기 → (첫 접수만 확인) 요청 등록 → 요청 목록에서 접수 확인.
+// 화면이 예상과 다르면 접수하지 않고 멈춘다. 같은 SKU 묶음은 한 번만 접수한다.
+(() => {
+  "use strict";
+  const KEY = "noidbDiscontinue";
+  const RESULT_KEY = "noidbDiscontinueResult";
+  const DONE_KEY = "noidbDiscontinueSubmitted";
+  const AUTO_KEY = "noidbDiscontinueAuto";
+  const LIST_URL = "/plan/ticket/issueManagement";
+  const REASON = "리뉴얼 상품 없음";
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const load = async () => (await chrome.storage.local.get(KEY))[KEY];
+  const save = value => chrome.storage.local.set({ [KEY]: value });
+  const report = (status, message) => chrome.storage.local.set({ [RESULT_KEY]: { status, message, at: Date.now() } });
+  const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const textOf = el => (el.textContent || "").replace(/\s+/g, " ").trim();
+
+  function panel(text, color = "#3f574b", buttons = []) {
+    let box = document.getElementById("noidb-discontinue-panel");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "noidb-discontinue-panel";
+      box.style.cssText = "position:fixed;right:20px;bottom:20px;z-index:2147483647;width:360px;padding:16px;border-radius:10px;background:#fff;box-shadow:0 4px 24px rgba(0,0,0,.25);font:14px/1.6 sans-serif;white-space:pre-line;color:#252525";
+      document.body.appendChild(box);
+    }
+    box.textContent = text;
+    box.style.border = `2px solid ${color}`;
+    if (buttons.length) {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:8px;margin-top:12px;white-space:normal";
+      for (const { label, primary, onClick } of buttons) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = label;
+        b.style.cssText = `flex:1;padding:12px;border-radius:8px;border:0;font:700 15px sans-serif;cursor:pointer;background:${primary ? "#3f574b" : "#e8e4de"};color:${primary ? "#fff" : "#252525"}`;
+        b.addEventListener("click", onClick);
+        row.appendChild(b);
+      }
+      box.appendChild(row);
+    }
+    return box;
+  }
+  async function waitFor(find, ms = 15000) {
+    for (let end = Date.now() + ms; Date.now() < end; await sleep(300)) { const el = find(); if (el) return el; }
+    return null;
+  }
+  const buttonByText = (re, root = document) => [...root.querySelectorAll("button, a, [role=button]")].find(el => visible(el) && re.test(textOf(el)));
+  function click(el) {
+    for (const type of ["mousedown", "mouseup", "click"]) el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+  }
+  const fail = async (message, job) => {
+    if (job) await save({ ...job, status: "failed" });
+    await report("failed", message);
+    panel(`NOID-B: ${message}\n접수하지 않았습니다.`, "#c0392b");
+  };
+  const toFile = (name, base64, type) => new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], name, { type });
+
+  async function selectReason() {
+    // 사유 칸에 이미 '리뉴얼 상품 없음'이 보이면 그대로 둔다.
+    const shown = () => [...document.querySelectorAll("div, span")].some(el => visible(el) && el.children.length === 0 && /^리뉴얼 상품 없음 \(nro\)$/i.test(textOf(el)));
+    if (shown()) return true;
+    const input = [...document.querySelectorAll("input[type=text]")].find(visible);
+    if (!input) return false;
+    click(input.closest("div[class*=control], div") || input);
+    input.focus();
+    const option = await waitFor(() => [...document.querySelectorAll("div, li, span")].find(el => visible(el) && el.children.length === 0 && textOf(el).startsWith(REASON) && el !== input), 5000);
+    if (!option) return false;
+    click(option);
+    await sleep(600);
+    return shown() || Boolean(document.body.textContent.includes("리뉴얼 상품 없음 (nro)"));
+  }
+
+  async function fill(job) {
+    panel("NOID-B: 쿠팡 단종신청 화면을 준비하는 중…");
+    if (!(await selectReason())) return fail("사유 코드 '리뉴얼 상품 없음'을 고르지 못했어요.", job);
+    const next = await waitFor(() => buttonByText(/^계속하기$/), 8000);
+    if (!next) return fail("'계속하기' 버튼을 찾지 못했어요.", job);
+    click(next);
+    const bulk = await waitFor(() => buttonByText(/^일괄\s*업로드$/), 15000);
+    if (!bulk) return fail("'일괄 업로드' 버튼을 찾지 못했어요.", job);
+    click(bulk);
+    // 일괄 업로드 창: 생산중단공문(첨부파일) + 일괄 업로드(엑셀) + 요청 등록.
+    const modal = await waitFor(() => {
+      const heads = [...document.querySelectorAll("div")].filter(el => visible(el) && textOf(el).includes("생산중단공문") && textOf(el).includes("엑셀 업로드") && el.querySelector("button"));
+      return heads.sort((a, b) => textOf(a).length - textOf(b).length)[0] || null;
+    }, 10000);
+    if (!modal) return fail("일괄 업로드 창을 찾지 못했어요.", job);
+    const inputs = [...modal.querySelectorAll("input[type=file]")];
+    const pdfInput = inputs.find(i => /pdf/i.test(i.accept)) || inputs[0];
+    const xlsInput = inputs.find(i => /xls|sheet|excel/i.test(i.accept)) || inputs[1];
+    if (!pdfInput || !xlsInput || pdfInput === xlsInput) return fail(`파일 칸 2개를 찾지 못했어요(찾은 칸 ${inputs.length}개).`, job);
+    const put = (input, file) => { const t = new DataTransfer(); t.items.add(file); input.files = t.files; input.dispatchEvent(new Event("change", { bubbles: true })); };
+    put(pdfInput, toFile(job.pdfFileName, job.pdfBase64, "application/pdf"));
+    await sleep(800);
+    put(xlsInput, toFile(job.xlsxFileName, job.xlsxBase64, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+    const shown = await waitFor(() => textOf(modal).includes(job.pdfFileName) && textOf(modal).includes(job.xlsxFileName), 8000);
+    if (!shown) return fail("파일 이름이 창에 나타나지 않았어요(업로드가 안 된 것 같아요).", job);
+    const submit = [...modal.querySelectorAll("button")].find(b => visible(b) && /^요청\s*등록$/.test(textOf(b)));
+    if (!submit) return fail("창 안의 '요청 등록' 버튼을 찾지 못했어요.", job);
+    const summary = `SKU ${job.count}건\n공문: ${job.pdfFileName}\n엑셀: ${job.xlsxFileName}`;
+    const go = async () => {
+      const current = await load();
+      if (!current || current.status !== "ready" || current.jobId !== job.jobId) return panel("NOID-B: 다른 곳에서 처리 중이라 접수하지 않았습니다.", "#c0392b");
+      const signature = [...job.skuIds].sort().join(",");
+      const done = (await chrome.storage.local.get(DONE_KEY))[DONE_KEY] || [];
+      if (done.some(entry => entry.signature === signature && Date.now() - entry.at < 20 * 3600 * 1000)) return fail("같은 SKU 묶음을 이미 접수한 기록이 있어요. 쿠팡 '요청 목록'을 먼저 확인해 주세요.", job);
+      // 누르기 전에 기록해 두 번 접수를 막는다.
+      await chrome.storage.local.set({ [DONE_KEY]: [...done, { signature, at: Date.now() }].slice(-100) });
+      const submittedAt = Date.now();
+      await save({ ...current, status: "submitted", submittedAt });
+      panel(`NOID-B: 쿠팡에 접수합니다…\n${summary}`);
+      click(submit);
+      await sleep(5000);
+      const errorText = [...document.querySelectorAll("[role=alert], .toast, [class*=error], [class*=Error]")].filter(visible).map(textOf).filter(Boolean).join(" / ");
+      if (errorText) { await report("failed", `쿠팡 화면에 오류가 떴어요: ${errorText.slice(0, 120)}`); return panel(`NOID-B: 쿠팡 화면 오류: ${errorText.slice(0, 160)}\n요청 목록을 확인해 주세요.`, "#c0392b"); }
+      window.location.assign(`${LIST_URL}#noidb-discontinue-check`);
+    };
+    if ((await chrome.storage.local.get(AUTO_KEY))[AUTO_KEY]) return go();
+    panel(`NOID-B: 쿠팡 입력을 마쳤어요. 이대로 접수할까요?\n${summary}\n(첫 접수만 확인합니다. 잘 되면 다음부터는 묻지 않아요.)`, "#3f574b", [
+      { label: "접수하기", primary: true, onClick: () => { void go(); } },
+      { label: "취소", onClick: async () => { await save({ ...job, status: "cancelled" }); await report("cancelled", "접수를 취소했습니다."); panel("NOID-B: 취소했어요. 접수하지 않았습니다.", "#8a6d3b"); } },
+    ]);
+  }
+
+  async function check(job) {
+    const since = job.submittedAt - 90 * 1000;
+    const rowsToday = () => [...document.querySelectorAll("table tbody tr")].filter(tr => {
+      const t = textOf(tr);
+      const m = t.match(/(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})/);
+      return m && t.includes("영구적 생산 중단") && new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() >= since;
+    });
+    if (Date.now() - job.submittedAt > 5 * 60 * 1000) {
+      await report("failed", "접수 확인이 너무 늦어졌어요. 쿠팡 '요청 목록'을 직접 확인해 주세요. 다시 접수하지 마세요.");
+      return panel("NOID-B: 접수 확인이 늦어졌어요. 요청 목록을 확인하세요. 다시 접수하지 마세요.", "#c0392b");
+    }
+    const rows = await waitFor(() => (document.querySelector("table tbody tr") ? rowsToday() : null), 10000);
+    if (rows && rows.length >= 1) {
+      const note = rows.length === job.count ? `요청 ${rows.length}건이 목록에 생겼어요.` : `요청 ${rows.length}건이 목록에 생겼어요(SKU ${job.count}건).`;
+      await save({ ...job, status: "done", xlsxBase64: "", pdfBase64: "" });
+      await chrome.storage.local.set({ [AUTO_KEY]: true });
+      await report("done", note);
+      return panel(`NOID-B: 쿠팡 접수 확인 완료!\n${note}`);
+    }
+    panel("NOID-B: 쿠팡 요청 목록에서 접수를 확인하는 중…");
+    await sleep(8000);
+    window.location.reload();
+  }
+
+  async function run() {
+    if (location.pathname === LIST_URL && location.hash === "#noidb-discontinue-check") {
+      const job = await load();
+      if (job?.status === "submitted" && Date.now() - job.submittedAt < 15 * 60 * 1000) return check(job);
+      return;
+    }
+    if (!location.pathname.includes("/reportIssue/OBSOLETE_V2") || location.hash !== "#noidb-discontinue") return;
+    panel("NOID-B: 사이트에서 파일을 받는 중…");
+    // 파일은 사이트가 만든 뒤에 넘어온다. 최대 3분 기다린다.
+    const opened = performance.timeOrigin - 5000; // 이 탭을 연 뒤에 사이트가 넘긴 파일만 쓴다(옛 파일 방지)
+    let job = null;
+    for (let end = Date.now() + 180000; Date.now() < end && !job; await sleep(1000)) {
+      const j = await load();
+      if (j && j.status === "ready" && j.createdAt >= opened) job = j;
+    }
+    if (!job) return panel("NOID-B: 사이트에서 받은 단종신청 파일이 없어요. 사이트에서 '단종신청하기'를 다시 눌러 주세요.", "#c0392b");
+    return fill(job);
+  }
+  void run();
+})();

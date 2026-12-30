@@ -222,6 +222,38 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
     link.remove();
   }
 
+  // 2026-12-30: 파일·공문을 만든 뒤 크롬 확장(서플라이허브 연결)에 넘겨 쿠팡 단종신청까지 접수한다.
+  function handoffToCoupang(data: { xlsxFileName: string; xlsxBase64: string; pdfFileName: string; pdfBase64: string }, skuIds: string[]): Promise<boolean> {
+    const requestId = `${Date.now()}`;
+    return new Promise(resolve => {
+      const finishHandoff = (ok: boolean) => { window.clearTimeout(timer); window.removeEventListener("message", onMessage); resolve(ok); };
+      const onMessage = (event: MessageEvent) => {
+        if (event.source === window && event.data?.type === "NOIDB_DISCONTINUE_ACK" && event.data.requestId === requestId) finishHandoff(Boolean(event.data.ok));
+      };
+      const timer = window.setTimeout(() => finishHandoff(false), 4000);
+      window.addEventListener("message", onMessage);
+      window.postMessage({ type: "NOIDB_DISCONTINUE_PUT", requestId, xlsxFileName: data.xlsxFileName, xlsxBase64: data.xlsxBase64, pdfFileName: data.pdfFileName, pdfBase64: data.pdfBase64, skuIds }, window.location.origin);
+    });
+  }
+
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+  useEffect(() => {
+    // 확장이 쿠팡 접수 결과를 알려 준다. 접수가 확인되면 목록을 자동으로 비운다(이전에는 '단종 신청 완료' 버튼을 직접 눌렀다).
+    function onResult(event: MessageEvent) {
+      if (event.source !== window || event.data?.type !== "NOIDB_DISCONTINUE_RESULT") return;
+      const { status, message } = event.data as { status: string; message?: string };
+      if (status === "done") {
+        setMakeResult(previous => previous ? { ...previous, kind: "success", note: `쿠팡 접수 확인 완료. ${message || ""}`.trim() } : previous);
+        void finishRef.current(true);
+      } else {
+        setMakeResult(previous => ({ kind: "error", time: koreaTime(), listKey: previous?.listKey || "", count: previous?.count || 0, folder: previous?.folder || "", fileNames: previous?.fileNames || [], note: `쿠팡 접수가 끝나지 않았어요. 목록은 비우지 않았습니다. ${message || ""}`.trim() }));
+      }
+    }
+    window.addEventListener("message", onResult);
+    return () => window.removeEventListener("message", onResult);
+  }, []);
+
   async function makeFiles() {
     if (working || !checked.length) return;
     // 같은 목록으로 방금 만들었다면 같은 이름 파일이 또 생기지 않게 한 번 더 물어본다.
@@ -230,20 +262,26 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
       && !window.confirm(`방금(${makeResult.time}) 같은 목록으로 이미 만들었어요.\n다시 만들면 같은 이름의 파일이 한 번 더 생길 수 있어요. 그래도 만들까요?`)) return;
     setMakeResult(null);
     setBusy("make");
+    // 파일을 만드는 동안 쿠팡 접수 탭을 먼저 연다(만든 뒤 열면 브라우저가 팝업으로 막는다). 실패하면 닫는다.
+    const coupangTab = window.open("https://supplier.coupang.com/plan/ticket/reportIssue/OBSOLETE_V2#noidb-discontinue", "_blank");
+    let handedOff = false;
     try {
       const response = await fetch("/api/wms/logistics/discontinue-file", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ skuIds: checked.filter(row => row.auto).map(row => row.skuId), codes: checked.filter(row => row.codes.length).map(row => row.skuId) }) });
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || "단종신청 파일을 만들지 못했습니다.");
       if (!data.driveSaved) download(data); // 2026-11-06: 단종신청 폴더에 저장됐으면 따로 내려받지 않는다.
+      handedOff = await handoffToCoupang(data, checked.map(row => row.skuId));
+      if (!handedOff) { coupangTab?.close(); }
       const missing = notFound.length ? `못 찾은 코드 ${notFound.length}개는 빠졌습니다.` : "";
       const markNote = discontinueMarkMessage(data.productDb).trim();
       setMakeResult({
         kind: data.driveSaved && !data.productDb?.warning ? "success" : "warn",
         time: koreaTime(), listKey, count: data.count, folder: data.driveFolder || "",
         fileNames: data.driveSaved ? (data.driveFileNames || []) : [],
-        note: [data.driveSaved ? "" : `단종신청 폴더에 저장하지 못해 내 컴퓨터로 내려받았어요. ${data.driveWarning || ""}`.trim(), missing, markNote].filter(Boolean).join(" "),
+        note: [data.driveSaved ? "" : `단종신청 폴더에 저장하지 못해 내 컴퓨터로 내려받았어요. ${data.driveWarning || ""}`.trim(), missing, markNote, handedOff ? "쿠팡 서플라이허브 탭에서 자동으로 접수합니다. 그 탭에서 확인 버튼 한 번만 눌러 주세요." : "크롬 확장이 응답하지 않아 쿠팡 접수는 하지 못했어요. 파일은 폴더에 저장돼 있습니다."].filter(Boolean).join(" "),
       });
     } catch (cause) {
+      if (!handedOff) coupangTab?.close();
       // 서버가 오래 걸려 응답이 끊기면 JSON을 읽지 못한다. 이때도 파일은 이미 만들어졌을 수 있어 폴더 확인을 안내한다.
       const note = cause instanceof SyntaxError || (cause instanceof TypeError && /fetch|network/i.test(cause.message))
         ? "서버 응답이 늦거나 끊겼어요. 파일이 이미 저장됐을 수 있으니 아래 '단종신청 폴더 열기'로 먼저 확인하고, 없을 때만 다시 눌러 주세요."
@@ -269,9 +307,9 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
   }
 
   // 신청 완료: 체크한 SKU만 비운다(체크를 푼 것은 목록에 남김). 자동 목록에서 비운 SKU는 다시 뜨지 않는다.
-  async function finish() {
+  async function finish(skipConfirm = false) {
     if (working || (!autoRows.length && !text.trim()) || (list.length > 0 && !checked.length)) return;
-    if (!window.confirm(`체크한 ${checked.length}건을 목록에서 비웁니다.${heldCount ? `\n체크를 푼 ${heldCount}건은 목록에 남습니다.` : ""}\n쿠팡에 단종 신청을 마친 뒤에 눌러 주세요.`)) return;
+    if (!skipConfirm && !window.confirm(`체크한 ${checked.length}건을 목록에서 비웁니다.${heldCount ? `\n체크를 푼 ${heldCount}건은 목록에 남습니다.` : ""}\n쿠팡에 단종 신청을 마친 뒤에 눌러 주세요.`)) return;
     setBusy("clear");
     try {
       const autoKeys = checked.filter(row => row.auto).map(row => row.autoKey);
@@ -390,9 +428,9 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
       />
       <div className={styles.pairButtons}>
         <button type="button" className={`softSageButton ${styles.fullButton}`} disabled={!checked.length || working || lookupState === "loading"} onClick={() => void makeFiles()}>
-          {busy === "make" ? `만드는 중… ${elapsed}초` : `단종신청 엑셀·공문 만들기${list.length ? ` (${checked.length}건)` : ""}`}
+          {busy === "make" ? `만드는 중… ${elapsed}초` : `단종신청하기${list.length ? ` (${checked.length}건)` : ""}`}
         </button>
-        <button type="button" className={`softPinkButton ${styles.fullButton}`} disabled={(!autoRows.length && !text.trim()) || (list.length > 0 && !checked.length) || working || lookupState === "loading"} onClick={() => void finish()}>
+        <button type="button" className={`softPinkButton ${styles.fullButton}`} disabled={(!autoRows.length && !text.trim()) || (list.length > 0 && !checked.length) || working || lookupState === "loading"} onClick={() => void finish(false)}>
           {busy === "clear" || clearing ? "비우는 중…" : "단종 신청 완료 · 목록 비우기"}
         </button>
       </div>

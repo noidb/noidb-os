@@ -62,7 +62,8 @@ export async function POST(request: NextRequest) {
     const drive = await saveDiscontinueDocs(xlsx.buffer, pdf, date.compact, items.length);
     // 단종서류를 만든 SKU는 제품DB 현재상태를 거래처단종으로 적는다(2026-10-19).
     const productDb = await markDiscontinuedInProductDb(items.map(item => item.skuId), "단종서류 만들기");
-    return NextResponse.json({ ok: true, fileName, base64, count: items.length, notFound, productDb, ...drive }, { headers });
+    // 2026-12-30: 쿠팡 단종신청 자동 접수(확장)에 엑셀·공문 PDF를 그대로 넘기려고 두 파일도 함께 돌려준다.
+    return NextResponse.json({ ok: true, fileName, base64, count: items.length, notFound, productDb, ...drive, xlsxFileName: `단종_SKU_${date.compact}.xlsx`, pdfFileName: `단종요청_공문_${date.compact}.pdf`, xlsxBase64: Buffer.from(xlsx.buffer).toString("base64"), pdfBase64: Buffer.from(pdf).toString("base64") }, { headers });
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "단종신청 파일을 만들지 못했습니다." }, { status: 400, headers });
   }

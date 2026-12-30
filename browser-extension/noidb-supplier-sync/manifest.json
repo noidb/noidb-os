@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NOID-B 서플라이허브 연결",
-  "version": "1.10.1",
+  "version": "1.10.2",
   "description": "쿠팡 Supplier Hub의 주간 입고와 WIMS 전체 결과를 검증해 NOID-B로 전달합니다.",
   "permissions": ["storage", "debugger", "alarms"],
   "host_permissions": ["https://supplier.coupang.com/*", "https://advertising.coupang.com/*", "https://*.domeggook.com/*"],
@@ -39,6 +39,11 @@
       "run_at": "document_idle"
     },
     {
+      "matches": ["https://supplier.coupang.com/plan/ticket/*"],
+      "js": ["discontinue-submit.js"],
+      "run_at": "document_idle"
+    },
+    {
       "matches": ["https://supplier.coupang.com/qvt/registration*"],
       "js": ["registration-probe.js", "registration-run.js"],
       "run_at": "document_idle"
@@ -56,7 +61,7 @@
         "https://noidb-os.vercel.app/*",
         "http://localhost:3000/*"
       ],
-      "js": ["registration-bridge.js", "daily-bridge.js", "domeggook-bridge.js", "opportunity-bridge.js", "linkfill-bridge.js", "shipment-upload-bridge.js"],
+      "js": ["registration-bridge.js", "daily-bridge.js", "domeggook-bridge.js", "opportunity-bridge.js", "linkfill-bridge.js", "shipment-upload-bridge.js", "discontinue-bridge.js"],
       "run_at": "document_idle"
     }
   ]
