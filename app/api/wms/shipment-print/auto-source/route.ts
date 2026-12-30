@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { isDriveReaderConfigured, shouldRequireDriveReader } from "@/lib/wms/google-drive-reader";
-import { downloadOAuthDriveFile, listOAuthDriveFolderFiles, resolveDriveFolderPath, type OAuthDriveFileInfo } from "@/lib/wms/google-drive-oauth-reader";
+import { downloadOAuthDriveFile, listDriveChildFolderIds, listOAuthDriveFolderFiles, resolveDriveFolderPath, type OAuthDriveFileInfo } from "@/lib/wms/google-drive-oauth-reader";
 import {
   loadShipmentPrintWorkbookSources,
   selectShipmentPrintWorkbook,
@@ -43,10 +43,12 @@ async function cachedDownload(file: OAuthDriveFileInfo): Promise<Buffer> {
  */
 const PRINT_SET_FOLDER = ["쿠팡데이터", "쉽먼트업로드완성", "쉽먼트출력세트"];
 async function datedDriveFiles(dateTokens: string[]): Promise<SourceFile[]> {
-  const folders = await Promise.all(dateTokens.map(async token => {
-    try { return await resolveDriveFolderPath([...PRINT_SET_FOLDER, token]); }
-    catch { throw new Error(`G드라이브 쉽먼트출력세트/${token} 폴더가 없습니다. 쿠팡 쉽먼트 화면의 확장에서 이 날짜 Label·내역서를 먼저 받아 주세요.`); }
-  }));
+  const parentId = await resolveDriveFolderPath(PRINT_SET_FOLDER);
+  const folders = (await Promise.all(dateTokens.map(async token => {
+    const ids = await listDriveChildFolderIds(parentId, token);
+    if (!ids.length) throw new Error(`G드라이브 쉽먼트출력세트/${token} 폴더가 없습니다. 쿠팡 쉽먼트 화면의 확장에서 이 날짜 Label·내역서를 먼저 받아 주세요.`);
+    return ids;
+  }))).flat();
   const files = (await Promise.all(folders.map(listOAuthDriveFolderFiles))).flat()
     .filter(file => /^shipment_(Label|ManiFest)_document\(/.test(file.name) && /\.pdf$/i.test(file.name));
   return Promise.all(files.map(async file => ({ name: file.name, modifiedTime: file.modifiedTime, buffer: await cachedDownload(file) })));

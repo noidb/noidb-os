@@ -433,7 +433,6 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     let coupangTab: Window | null = null;
     if (openCoupang) {
       coupangTab = window.open("https://supplier.coupang.com/ibs/asn/active", "_blank");
-      if (coupangTab) { try { coupangTab.opener = null; } catch { /* 무시 */ } }
     }
     setGeneratingShipment(true);
     setShipmentError(null);
@@ -466,7 +465,11 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
       setShipmentMessage(`쉽먼트파일 생성 완료 · ${fileName}${trackingNumbers ? ` · 송장번호 ${trackingNumbers}` : ""}${driveSaved ? " · Drive 자동저장 완료" : ""}`);
       // 2026-12-30: 확장이 있으면 쿠팡 일괄등록 화면에 파일을 자동으로 넣는다. 없으면 예전처럼 쉽먼트 화면을 연다.
       shipmentNextUrlRef.current = await handoffShipmentFile(workbookBytes, fileName);
-      if (coupangTab && !coupangTab.closed) coupangTab.location.href = shipmentNextUrlRef.current;
+      // opener를 먼저 끊으면 다른 주소로 보낼 권한이 없어지므로, 이동시킨 뒤에 끊는다.
+      if (coupangTab && !coupangTab.closed) {
+        try { coupangTab.location.href = shipmentNextUrlRef.current; coupangTab.opener = null; }
+        catch { window.open(shipmentNextUrlRef.current, "_blank", "noopener"); }
+      }
       return true;
     } catch (error) {
       closeReservedDownloadTarget(downloadTarget);

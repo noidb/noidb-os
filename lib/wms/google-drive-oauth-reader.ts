@@ -28,11 +28,21 @@ async function driveFetch(url: string): Promise<Response> {
 
 async function findFolder(parentId: string, name: string): Promise<string> {
   const q = `'${escapeQuery(parentId)}' in parents and name='${escapeQuery(name)}' and mimeType='${FOLDER_MIME}' and trashed=false`;
-  const params = new URLSearchParams({ q, fields: "files(id,name)", pageSize: "3", spaces: "drive" });
+  const params = new URLSearchParams({ q, fields: "files(id,name)", orderBy: "createdTime", pageSize: "3", spaces: "drive" });
   const data = await (await driveFetch(`${DRIVE_API_BASE}/files?${params}`)).json();
   const files = data.files || [];
+  // 입고예정일(YYYYMMDD) 폴더는 동시에 만들어져 두 개가 될 수 있다 — 가장 먼저 만든 폴더를 쓴다.
+  if (/^20\d{6}$/.test(name) && files.length > 1) return String(files[0].id);
   if (files.length !== 1) throw new Error(files.length ? `'${name}' 폴더가 여러 개라 자동 선택하지 않았습니다.` : `'${name}' 폴더를 찾지 못했습니다.`);
   return String(files[0].id);
+}
+
+/** 같은 이름의 하위 폴더를 모두 찾는다(입고예정일 폴더가 둘로 생긴 경우 양쪽 파일을 읽는다). */
+export async function listDriveChildFolderIds(parentId: string, name: string): Promise<string[]> {
+  const q = `'${escapeQuery(parentId)}' in parents and name='${escapeQuery(name)}' and mimeType='${FOLDER_MIME}' and trashed=false`;
+  const params = new URLSearchParams({ q, fields: "files(id)", orderBy: "createdTime", pageSize: "20", spaces: "drive" });
+  const data = await (await driveFetch(`${DRIVE_API_BASE}/files?${params}`)).json();
+  return (data.files || []).map((file: { id: string }) => String(file.id));
 }
 
 export async function resolveDriveFolderPath(parts: string[]): Promise<string> {
