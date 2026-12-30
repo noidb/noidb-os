@@ -548,6 +548,20 @@
   min-width: 0;
   user-select: text;
 }
+.copyTable .checkCol {
+  width: 36px;
+  text-align: center;
+  user-select: none;
+}
+.copyTable .checkCol input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #60766a;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.copyTable .skuCell,
 .copyTable td:first-child {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

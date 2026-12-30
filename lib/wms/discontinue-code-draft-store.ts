@@ -89,3 +89,38 @@ export async function writeDiscontinueCodeDraft(text: string): Promise<Discontin
   await fs.rename(temporaryPath, LOCAL_PATH);
   return draft;
 }
+
+/**
+ * 단종 신청 목록에서 체크를 푼 SKU(2026-12-30 사용자 요청: 재고가 남아 입고 후 단종할 것은 목록에 두고 이번 서류·완료에서만 뺌).
+ * 어느 PC에서 열어도 같게 서버에 둔다. 입력칸 저장과 서로 덮어쓰지 않도록 파일을 따로 둔다.
+ */
+const HELD_BLOB_PATH = "noidb-wms/discontinue-code-draft/v1/held.json";
+const HELD_LOCAL_PATH = path.join(process.cwd(), ".secrets", "discontinue-held.json");
+
+const skuList = (value: unknown) => [...new Set((Array.isArray(value) ? value : []).filter((id): id is string => typeof id === "string" && /^\d{1,20}$/.test(id)))].slice(0, 5000);
+
+export async function readDiscontinueHeld(): Promise<string[]> {
+  if (useBlobStore()) {
+    const result = await getFreshPrivateBlob(HELD_BLOB_PATH);
+    if (!result || result.statusCode !== 200) return [];
+    return skuList(JSON.parse(await new Response(result.stream).text()));
+  }
+  try {
+    return skuList(JSON.parse(await fs.readFile(HELD_LOCAL_PATH, "utf8")));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+export async function writeDiscontinueHeld(skuIds: unknown): Promise<string[]> {
+  const held = skuList(skuIds);
+  const body = JSON.stringify(held);
+  if (useBlobStore()) {
+    await put(HELD_BLOB_PATH, body, { access: "private", addRandomSuffix: false, allowOverwrite: true, contentType: "application/json" });
+    return held;
+  }
+  await fs.mkdir(path.dirname(HELD_LOCAL_PATH), { recursive: true });
+  await fs.writeFile(HELD_LOCAL_PATH, body, "utf8");
+  return held;
+}

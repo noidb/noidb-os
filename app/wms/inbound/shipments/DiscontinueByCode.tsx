@@ -32,6 +32,7 @@ type Row = { skuId: string; productName: string; orderable: string; auto: boolea
  */
 const LOOKUP_MEMORY_KEY = "noidb-discontinue-code-lookup-v1";
 const DRAFT_MEMORY_KEY = "noidb-discontinue-code-draft-v1";
+const HELD_MEMORY_KEY = "noidb-discontinue-held-v1";
 const LOOKUP_MEMORY_MS = 24 * 60 * 60 * 1000;
 type LookupMemory = Record<string, { at: number; matches: Match[] }>;
 function readLookupMemory(): LookupMemory {
@@ -88,11 +89,31 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lookupVersion = useRef(0);
 
+  // 2026-12-30: 체크를 푼 SKU는 목록에 남기고 서류·완료에서만 뺀다. 처음 보는 SKU는 체크된 상태.
+  const [held, setHeld] = useState<Set<string>>(new Set());
+  const heldTouched = useRef(false);
+  const heldTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [heldError, setHeldError] = useState(false);
+  function changeHeld(next: Set<string>) {
+    heldTouched.current = true;
+    setHeld(next);
+    const ids = [...next];
+    try { window.localStorage.setItem(HELD_MEMORY_KEY, JSON.stringify(ids)); } catch { /* 저장 못 해도 동작 */ }
+    if (heldTimer.current) clearTimeout(heldTimer.current);
+    heldTimer.current = setTimeout(() => {
+      fetch("/api/wms/logistics/discontinue-code-draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ held: ids }) })
+        .then(response => response.json())
+        .then(data => setHeldError(!data.ok))
+        .catch(() => setHeldError(true));
+    }, 400);
+  }
+
   const typed = useRef(false);
   useEffect(() => {
     let cancelled = false;
     // 2026-10-21: 서버 응답을 기다리지 않고 이 브라우저에 기억해 둔 입력을 먼저 보여 준다(서버 내용이 오면 그걸로 맞춤).
     try { const remembered = window.localStorage.getItem(DRAFT_MEMORY_KEY); if (remembered) setText(current => current || remembered); } catch { /* 없음 */ }
+    try { const ids = JSON.parse(window.localStorage.getItem(HELD_MEMORY_KEY) || "[]") as string[]; if (ids.length) setHeld(new Set(ids)); } catch { /* 없음 */ }
     fetch("/api/wms/logistics/discontinue-code-draft", { cache: "no-store" })
       .then(response => response.json())
       .then(data => {
@@ -101,6 +122,10 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
         // 불러오기 전에 이미 입력을 시작했으면 그 입력을 지우지 않는다.
         if (!typed.current) setText(data.text || "");
         try { window.localStorage.setItem(DRAFT_MEMORY_KEY, data.text || ""); } catch { /* 저장 못 해도 동작 */ }
+        if (Array.isArray(data.held) && !heldTouched.current) {
+          setHeld(new Set(data.held as string[]));
+          try { window.localStorage.setItem(HELD_MEMORY_KEY, JSON.stringify(data.held)); } catch { /* 저장 못 해도 동작 */ }
+        }
         loaded.current = true;
         setSaveState("saved");
       })
@@ -180,6 +205,13 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
   const list = [...rows.values()];
   const notFound = (lookup || []).filter(entry => !entry.matches.length).map(entry => entry.code);
   const working = Boolean(busy) || clearing;
+  const checked = list.filter(row => !held.has(row.skuId));
+  const heldCount = list.length - checked.length;
+  function toggle(skuId: string) {
+    const next = new Set(held);
+    if (!next.delete(skuId)) next.add(skuId);
+    changeHeld(next);
+  }
 
   function download(data: { base64: string; fileName: string }) {
     const link = document.createElement("a");
@@ -191,19 +223,19 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
   }
 
   async function makeFiles() {
-    if (working || !list.length) return;
+    if (working || !checked.length) return;
     // 같은 목록으로 방금 만들었다면 같은 이름 파일이 또 생기지 않게 한 번 더 물어본다.
-    const listKey = list.map(row => row.skuId).sort().join(",");
+    const listKey = checked.map(row => row.skuId).sort().join(",");
     if (makeResult && makeResult.kind !== "error" && makeResult.listKey === listKey
       && !window.confirm(`방금(${makeResult.time}) 같은 목록으로 이미 만들었어요.\n다시 만들면 같은 이름의 파일이 한 번 더 생길 수 있어요. 그래도 만들까요?`)) return;
     setMakeResult(null);
     setBusy("make");
     try {
-      const response = await fetch("/api/wms/logistics/discontinue-file", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ skuIds: autoRows.map(row => row.skuId), codes }) });
+      const response = await fetch("/api/wms/logistics/discontinue-file", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ skuIds: checked.filter(row => row.auto).map(row => row.skuId), codes: checked.filter(row => row.codes.length).map(row => row.skuId) }) });
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || "단종신청 파일을 만들지 못했습니다.");
       if (!data.driveSaved) download(data); // 2026-11-06: 단종신청 폴더에 저장됐으면 따로 내려받지 않는다.
-      const missing = (data.notFound as string[] | undefined)?.length ? `못 찾은 코드 ${data.notFound.length}개는 빠졌습니다.` : "";
+      const missing = notFound.length ? `못 찾은 코드 ${notFound.length}개는 빠졌습니다.` : "";
       const markNote = discontinueMarkMessage(data.productDb).trim();
       setMakeResult({
         kind: data.driveSaved && !data.productDb?.warning ? "success" : "warn",
@@ -222,41 +254,50 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
 
   // 예전에 이미 단종서류를 만든 코드: 파일 없이 제품DB 현재상태만 거래처단종으로 적는다.
   async function markOnly() {
-    if (working || !codes.length) return;
+    const targets = checked.filter(row => row.codes.length).map(row => row.skuId);
+    if (working || !targets.length) return;
     setBusy("mark");
     try {
-      const response = await fetch("/api/wms/logistics/discontinue-file-by-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codes, markOnly: true }) });
+      const response = await fetch("/api/wms/logistics/discontinue-file-by-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codes: targets, markOnly: true }) });
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || "제품DB에 적지 못했습니다.");
-      const missing = (data.notFound as string[]).length ? ` 못 찾은 코드 ${data.notFound.length}개는 빠졌습니다.` : "";
+      const missing = notFound.length ? ` 못 찾은 코드 ${notFound.length}개는 빠졌습니다.` : "";
       onDone(`직접 입력한 SKU ${data.count}건을 찾았습니다.${missing}${discontinueMarkMessage(data.productDb)}`, Boolean(data.productDb?.warning));
     } catch (cause) {
       onDone(cause instanceof Error ? cause.message : "제품DB에 적지 못했습니다.", true);
     } finally { setBusy(null); }
   }
 
-  // 신청 완료: 자동 목록과 직접 입력을 한 번에 비운다. 자동 목록에서 비운 SKU는 다시 뜨지 않는다.
+  // 신청 완료: 체크한 SKU만 비운다(체크를 푼 것은 목록에 남김). 자동 목록에서 비운 SKU는 다시 뜨지 않는다.
   async function finish() {
-    if (working || (!autoRows.length && !text.trim())) return;
-    if (!window.confirm(`단종 신청 목록 ${list.length}건을 비웁니다.\n쿠팡에 단종 신청을 마친 뒤에 눌러 주세요.`)) return;
+    if (working || (!autoRows.length && !text.trim()) || (list.length > 0 && !checked.length)) return;
+    if (!window.confirm(`체크한 ${checked.length}건을 목록에서 비웁니다.${heldCount ? `\n체크를 푼 ${heldCount}건은 목록에 남습니다.` : ""}\n쿠팡에 단종 신청을 마친 뒤에 눌러 주세요.`)) return;
     setBusy("clear");
     try {
-      // 2026-10-22: 목록을 비우기 전에, 목록의 모든 SKU를 '거래처단종'으로 적는다(제품DB·비관리SKU·실적저조SKU 어디에 있든).
+      const autoKeys = checked.filter(row => row.auto).map(row => row.autoKey);
+      // 남길 SKU가 쓰는 입력 코드는 지우지 않는다(코드 하나가 SKU 여러 개를 가리킬 수 있음).
+      const keepCodes = new Set(list.filter(row => held.has(row.skuId)).flatMap(row => row.codes));
+      const dropCodes = new Set(checked.flatMap(row => row.codes).filter(code => !keepCodes.has(code)));
+      // 2026-10-22: 목록을 비우기 전에, 비우는 SKU를 '거래처단종'으로 적는다(제품DB·비관리SKU·실적저조SKU 어디에 있든).
       // 예전에는 목록만 비워서 단종으로 보낸 SKU가 '과재고' 그대로 남는 일이 있었다.
       let markNote = "";
-      const allCodes = [...new Set([...codes, ...autoRows.map(row => row.skuId)])];
+      const allCodes = heldCount ? checked.map(row => row.skuId) : [...new Set([...codes, ...autoRows.map(row => row.skuId)])];
       if (allCodes.length) {
         const response = await fetch("/api/wms/logistics/discontinue-file-by-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codes: allCodes, markOnly: true, path: "단종 신청 완료(목록 비우기)" }) });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.ok || data.productDb?.warning) { onDone(`현재상태를 거래처단종으로 적지 못해 목록을 비우지 않았습니다. ${data.error || data.productDb?.warning || ""}`, true); return; }
         markNote = discontinueMarkMessage(data.productDb);
       }
-      if (autoRows.length && !(await onClearAuto(autoRows.map(row => row.key)))) return;
-      setText("");
-      setLookup(null);
+      if (autoKeys.length && !(await onClearAuto(autoKeys))) return;
+      // 체크를 푼 것이 없으면 입력칸을 통째로, 있으면 비운 SKU의 코드만 뺀다.
+      const nextText = !heldCount ? "" : text.split("\n").map(line => line.split(/[\s,]+/).filter(token => token && !dropCodes.has(token)).join(" ")).filter(Boolean).join("\n");
+      typed.current = true;
+      setText(nextText);
+      try { window.localStorage.setItem(DRAFT_MEMORY_KEY, nextText); } catch { /* 저장 못 해도 동작 */ }
+      if (!heldCount) setLookup(null);
       setMakeResult(null);
-      saveDraft("", 0);
-      onDone(`단종 신청 완료 · 목록 ${list.length}건을 비웠습니다.${markNote}`, false);
+      saveDraft(nextText, 0);
+      onDone(`단종 신청 완료 · ${checked.length}건을 비웠습니다.${heldCount ? ` 남은 ${heldCount}건은 목록에 그대로 있어요.` : ""}${markNote}`, false);
     } finally { setBusy(null); }
   }
 
@@ -264,10 +305,7 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
 
   return (
     <section>
-      <h2 className={styles.listTitle}>단종 신청 목록 {list.length > 0 && <span>{list.length}건</span>}</h2>
-      <p className={styles.meta}>
-        발주가능상태가 아직 정상인 SKU 중 비관리SKU(재고있음 제외)·판매중지SKU·실적저조SKU·그 외 재등록SKU에 있는 것, 제품DB 현재상태가 판매중지·단종·거래처단종·가품중단인 것, 아래 칸에 직접 넣은 바코드·SKU를 한 표로 보여 줘요. 같은 SKU는 한 번만 들어가요.
-      </p>
+      <h2 className={styles.listTitle} style={{ marginTop: "8px" }}>단종 신청 목록 {list.length > 0 && <span>{list.length}건</span>}</h2>
       {!latestOrderable ? (
         <p className={styles.meta}>
           표의 발주상태는 쿠팡 실시간 값이 아니라 제품DB 시트에 적힌 값이에요. 시트에 아직 반영 안 된 SKU는 쿠팡에서 이미 바뀌었어도 '정상'으로 보일 수 있어요.{" "}
@@ -279,11 +317,20 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
           {onCheckLatest && <button type="button" className="softBeigeButton" style={{ borderRadius: "8px", padding: "2px 10px", fontSize: "12px" }} disabled={checkingLatest} onClick={onCheckLatest}>{checkingLatest ? "읽는 중…" : "다시 확인"}</button>}
         </p>
       )}
+      {list.length > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", margin: "8px 0 6px", flexWrap: "wrap" }}>
+          <button type="button" className="softBeigeButton" style={{ borderRadius: "8px", padding: "6px 14px", fontSize: "13px", fontWeight: 800 }} disabled={working} onClick={() => changeHeld(heldCount ? new Set([...held].filter(id => !list.some(row => row.skuId === id))) : new Set([...held, ...list.map(row => row.skuId)]))}>
+            {heldCount ? "전체 체크" : "전체 해제"}
+          </button>
+          <span className={styles.meta} style={{ margin: 0 }}>체크 {checked.length}건{heldCount ? ` · 남겨 둘 것 ${heldCount}건` : ""}{heldError ? " · 체크 저장 실패(다시 눌러 주세요)" : ""}</span>
+        </div>
+      )}
       {list.length > 0 ? (
         <div className={`${styles.tableWrap} ${styles.copyScroll}`}>
           <table className={`${styles.table} ${styles.copyTable}`} aria-label="단종 신청 목록">
             <thead>
               <tr>
+                <th className={styles.checkCol} aria-label="선택" />
                 <th>SKU ID</th>
                 <th>상품명</th>
                 <th className={styles.orderableCol} title={latestOrderable ? `최신파일 ${new Date(latestOrderable.fileMtime).toLocaleString("ko-KR")}` : "제품DB 값 · 작업센터 '최신정보 업데이트'에서 상품공급상태 최신파일을 반영하면 쿠팡 최신값이 됩니다"}>
@@ -299,7 +346,10 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
                 const source = row.auto ? `${row.autoLabel || "제품DB"}${row.codes.length ? " · 직접 입력" : ""}` : `직접 입력${row.sheetName && row.sheetName !== "제품DB" ? ` · ${row.sheetName}` : ""}`;
                 return (
                   <tr key={row.skuId}>
-                    <td>{row.skuId}</td>
+                    <td className={styles.checkCol}>
+                      <input type="checkbox" checked={!held.has(row.skuId)} disabled={working} onChange={() => toggle(row.skuId)} aria-label={`SKU ${row.skuId} 선택`} />
+                    </td>
+                    <td className={styles.skuCell}>{row.skuId}</td>
                     <td>{row.productName} <span style={{ fontSize: "12px", color: "#8a8379", whiteSpace: "nowrap" }} title={row.autoTitle || undefined}>({source})</span>
                       {sentBefore[row.skuId] && (sentBefore[row.skuId].first < today || sentBefore[row.skuId].days > 1) && (
                         <span style={{ display: "inline-block", marginLeft: "4px", fontSize: "11px", fontWeight: 800, color: "#7a3b2e", background: "#f2dfd8", borderRadius: "8px", padding: "1px 6px", whiteSpace: "nowrap" }} title="예전에 사이트에서 단종으로 보낸 기록이 있어요">
@@ -339,10 +389,10 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
         style={{ width: "100%", boxSizing: "border-box", border: "1px solid #d8d3cc", borderRadius: "8px", padding: "8px", fontSize: "13px", fontFamily: "inherit" }}
       />
       <div className={styles.pairButtons}>
-        <button type="button" className={`softSageButton ${styles.fullButton}`} disabled={!list.length || working || lookupState === "loading"} onClick={() => void makeFiles()}>
-          {busy === "make" ? `만드는 중… ${elapsed}초` : `단종신청 엑셀·공문 만들기${list.length ? ` (${list.length}건)` : ""}`}
+        <button type="button" className={`softSageButton ${styles.fullButton}`} disabled={!checked.length || working || lookupState === "loading"} onClick={() => void makeFiles()}>
+          {busy === "make" ? `만드는 중… ${elapsed}초` : `단종신청 엑셀·공문 만들기${list.length ? ` (${checked.length}건)` : ""}`}
         </button>
-        <button type="button" className={`softPinkButton ${styles.fullButton}`} disabled={(!autoRows.length && !text.trim()) || working} onClick={() => void finish()}>
+        <button type="button" className={`softPinkButton ${styles.fullButton}`} disabled={(!autoRows.length && !text.trim()) || (list.length > 0 && !checked.length) || working || lookupState === "loading"} onClick={() => void finish()}>
           {busy === "clear" || clearing ? "비우는 중…" : "단종 신청 완료 · 목록 비우기"}
         </button>
       </div>
@@ -398,7 +448,7 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
         </details>
       )}
       {codes.length > 0 && (
-        <button type="button" className={`softApricotButton ${styles.fullButton}`} disabled={working} onClick={() => void markOnly()} style={{ width: "100%", marginTop: "8px" }}>
+        <button type="button" className={`softApricotButton ${styles.fullButton}`} disabled={working || !checked.some(row => row.codes.length)} onClick={() => void markOnly()} style={{ width: "100%", marginTop: "8px" }}>
           {busy === "mark" ? "제품DB에 적는 중…" : "직접 입력한 SKU가 이미 신청한 단종이면 · 제품DB에 거래처단종만 입력"}
         </button>
       )}

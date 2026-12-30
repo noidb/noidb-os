@@ -1992,7 +1992,7 @@ export default function ShipmentReceiptsPage() {
     <main className={styles.page}>
       {/* 2026-10-21 사용자 요청: 수시 처리는 쉽먼트 입고결과와 상관없어서, 위쪽 쉽먼트 버튼·가져온 시각·쉽먼트 경고를 숨긴다. */}
       {tab === "anytime" ? (
-        <header className={styles.header}>
+        <header className={styles.header} style={{ marginBottom: 0 }}>
           <h1 className={styles.title}>단종/해제 관리</h1>
           {/* 2026-10-21: 불러오는 동안 빈 화면처럼 보여서 진행 표시를 둔다. */}
           {!payload && !error && <p className={styles.meta} role="status">단종·단종해제 목록을 불러오는 중…</p>}
@@ -2120,7 +2120,7 @@ export default function ShipmentReceiptsPage() {
           </button>
         ))}
       </nav>}
-      <section className={styles.panel}>
+      <section className={styles.panel} style={tab === "anytime" ? { paddingTop: 0 } : undefined}>
         {!payload && !busy && !error && (
           <p className={styles.empty}>
             저장된 입고결과가 없습니다.
