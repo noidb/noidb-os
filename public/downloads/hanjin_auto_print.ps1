@@ -350,26 +350,27 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
     if ($ok) { Click (Btn '확인') '안내 확인' ; Start-Sleep -Seconds 1 }
   }
 
-  # 8) web instant print
-  Click (Btn '웹 즉시출력') '웹 즉시출력'
-  $popPrint = '[...document.querySelectorAll(".el-dialog button, .el-dialog__wrapper button")].find(e=>vis(e)&&!e.disabled&&T(e)==="출력")'
-  WaitFor $popPrint '즉시 출력 창의 출력 버튼' 40
-  Start-Sleep -Seconds 4
+  # 8) waybill instant print (OZ viewer prints directly, same as by hand). Do NOT use '웹 즉시출력':
+  #    that goes through Chrome's own printing and the label comes out upside down.
+  Click (Btn '운송장 즉시출력') '운송장 즉시출력'
+  $direct = '[...document.querySelectorAll("button")].find(e=>vis(e)&&!e.disabled&&T(e).includes("프린터 바로 출력"))'
+  WaitFor $direct '프린터 바로 출력 버튼' 40
+  # the button shows before the OZ viewer inside the dialog is ready
+  Start-Sleep -Seconds 12
   $g = Pt (Btn '확인')
   if ($g) { Click (Btn '확인') '안내 확인'; Start-Sleep -Seconds 2 }
-  if ($DryRun) { Log "DryRun: 즉시 출력 창에서 '출력' 누르기 직전에서 멈춥니다. 화면을 확인하세요."; return }
-  Click $popPrint '출력'
-  $direct = '[...document.querySelectorAll("button")].find(e=>vis(e)&&!e.disabled&&T(e).includes("프린터 바로 출력"))'
-  $found = $false
-  for ($i = 0; $i -lt 20; $i++) { if (Pt $direct) { $found = $true; break }; Start-Sleep -Seconds 1 }
-  if ($found) { Click $direct '프린터 바로 출력' } else { Log "프린터 바로 출력 버튼은 나타나지 않음(출력만 눌렀음)" }
+  if ($DryRun) { Log "DryRun: '프린터 바로 출력' 누르기 직전에서 멈춥니다. 화면을 확인하세요."; return }
+  Click $direct '프린터 바로 출력'
+  Start-Sleep -Seconds 3
+  $g = Pt (Btn '확인')
+  if ($g) { Click (Btn '확인') '안내 확인' }
   if ($mode -eq 'dome') { try { Capture-Dome } catch { Log ("tracking capture error: " + $_.Exception.Message); try { Save-DomeResult $false @{} $_.Exception.Message $null } catch {} } }
   Log "DONE: 출력을 눌렀습니다."
   if ($mode -eq 'dome') { Notify '송장 출력을 눌렀습니다. 프린터에서 송장이 나오는지 확인해 주세요.' }
   else {
     Notify '송장 출력을 눌렀습니다. 프린터에서 송장이 나오는지 확인해 주세요. 잠시 뒤 세부내역을 자동으로 받으니 한진 전용 크롬은 닫지 마세요.'
     # give the printout time to reach the printer before leaving the print screen
-    Start-Sleep -Seconds 25
+    Start-Sleep -Seconds 40
     try { Save-ReprintDetail $total }
     catch {
       Log ("detail download failed: " + $_.Exception.Message)
