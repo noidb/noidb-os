@@ -16,6 +16,43 @@ function Notify($text) {
   if ($mode -eq 'dome') { return }
   try { [void](New-Object -ComObject WScript.Shell).Popup($text, 10, 'NOID-B 한진 자동 출력', 64) } catch {}
 }
+# --- SEWOO 180-degree rotation for Coupang invoices only ---
+# The driver has no scriptable 180 option, so both printer states are saved once from the driver's own dialog
+# and switched per print (per-user setting, no administrator needed).
+$Printer = 'SEWOO Label Printer'
+$PrefDir = Join-Path $env:LOCALAPPDATA 'NoidbHanjin'
+$NormalDat = Join-Path $PrefDir 'sewoo_normal.dat'
+$TurnedDat = Join-Path $PrefDir 'sewoo_180.dat'
+$script:rotated = $false
+function PrintUi($line) { Start-Process rundll32.exe -ArgumentList ('printui.dll,PrintUIEntry ' + $line) -Wait }
+function Ask($text) { [void](New-Object -ComObject WScript.Shell).Popup($text, 0, 'NOID-B 송장 방향 설정 (처음 한 번)', 64 + 4096) }
+function Save-Pref($path) { PrintUi ('/Ss /n "{0}" /a "{1}"' -f $Printer, $path) }
+function Load-Pref($path) { PrintUi ('/Sr /n "{0}" /a "{1}" u' -f $Printer, $path) }
+function Setup-Rotation {
+  if ((Test-Path $NormalDat) -and (Test-Path $TurnedDat)) { return }
+  if (-not (Test-Path $PrefDir)) { [void](New-Item -ItemType Directory -Path $PrefDir) }
+  Ask "송장 방향을 처음 한 번만 저장합니다.`n확인을 누르면 프린터 설정 창이 열립니다(안 보이면 작업 표시줄 확인).`n`n첫 번째 창: 180도 회전을 '켜고' 확인을 눌러 주세요."
+  PrintUi ('/e /n "{0}"' -f $Printer)
+  Save-Pref ($TurnedDat + '.new')
+  Ask "두 번째 창: 180도 회전을 '끄고'(원래대로) 확인을 눌러 주세요."
+  PrintUi ('/e /n "{0}"' -f $Printer)
+  Save-Pref ($NormalDat + '.new')
+  $a = [Convert]::ToBase64String([IO.File]::ReadAllBytes($TurnedDat + '.new'))
+  $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($NormalDat + '.new'))
+  if ($a -eq $b) {
+    Remove-Item ($TurnedDat + '.new'), ($NormalDat + '.new') -Force
+    throw "두 설정이 같아서 저장하지 않았습니다. 송장은 출력되지 않았습니다. 버튼을 다시 눌러 180도를 켜고/끄고 해 주세요."
+  }
+  Move-Item ($TurnedDat + '.new') $TurnedDat -Force
+  Move-Item ($NormalDat + '.new') $NormalDat -Force
+  Log 'rotation settings saved'
+}
+function Set-Turned { Load-Pref $TurnedDat; $script:rotated = $true; Log 'printer: 180' }
+function Set-Normal {
+  if (Test-Path $NormalDat) { Load-Pref $NormalDat; Log 'printer: normal' }
+  $script:rotated = $false
+}
+
 $created = $false
 $mutex = New-Object Threading.Mutex($true, 'NoidbHanjinAutoPrint', [ref]$created)
 if (-not $created) { Log 'already running: skip'; exit }
@@ -45,6 +82,12 @@ try {
   $formName = if ($mode -eq 'dome') { '한진-기본' } else { '쿠팡 [고정형]' }
   $tmp = Join-Path $env:TEMP 'noidb_hanjin_upload.xlsx'
   Copy-Item -LiteralPath $file.FullName -Destination $tmp -Force
+
+  # make sure the printer is not left turned by an interrupted run, then ask for the two settings if missing
+  if (-not $DryRun -and -not $DetailOnly) {
+    Set-Normal
+    if ($mode -eq 'coupang') { Setup-Rotation }
+  }
 
   # 2) connect to the dedicated Chrome (debug port)
   $tabs = $null
@@ -358,6 +401,7 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
   $g = Pt (Btn '확인')
   if ($g) { Click (Btn '확인') '안내 확인'; Start-Sleep -Seconds 2 }
   if ($DryRun) { Log "DryRun: 즉시 출력 창에서 '출력' 누르기 직전에서 멈춥니다. 화면을 확인하세요."; return }
+  if ($mode -eq 'coupang') { Set-Turned; Start-Sleep -Seconds 2 }
   Click $popPrint '출력'
   $direct = '[...document.querySelectorAll("button")].find(e=>vis(e)&&!e.disabled&&T(e).includes("프린터 바로 출력"))'
   $found = $false
@@ -370,6 +414,7 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
     Notify '송장 출력을 눌렀습니다. 프린터에서 송장이 나오는지 확인해 주세요. 잠시 뒤 세부내역을 자동으로 받으니 한진 전용 크롬은 닫지 마세요.'
     # give the printout time to reach the printer before leaving the print screen
     Start-Sleep -Seconds 25
+    Set-Normal
     try { Save-ReprintDetail $total }
     catch {
       Log ("detail download failed: " + $_.Exception.Message)
@@ -383,4 +428,7 @@ catch {
   Notify ("자동 출력이 멈췄습니다: " + $_.Exception.Message)
   Write-Host ""
   Write-Host ("멈춤: " + $_.Exception.Message) -ForegroundColor Yellow
+}
+finally {
+  if ($script:rotated) { Set-Normal }
 }
