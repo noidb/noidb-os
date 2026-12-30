@@ -2,7 +2,7 @@
 # Does what you do by hand: new print screen -> Coupang [fixed] form -> upload newest invoice xlsx
 # -> freight type S for all -> web instant print -> "print directly" (the OK dialog is handled by hanjin_ok_watcher).
 # Needs the dedicated Hanjin Chrome started with the debug port (hanjin_print_chrome_debug_setup.cmd) and logged in.
-param([switch]$DryRun, [int]$Port = 9333)
+param([switch]$DryRun, [switch]$DetailOnly, [int]$Port = 9333)
 $ErrorActionPreference = 'Stop'
 $log = Join-Path $PSScriptRoot 'hanjin_auto_print.log'
 function Log($m) {
@@ -200,8 +200,68 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
   }
 
 
+  # --- Coupang: after printing, download the reprint detail xlsx (the site waits for it to build the shipment file) ---
+  function Save-ReprintDetail($expected) {
+    $since = (Get-Date).AddSeconds(-2)
+    # close the instant-print dialog first, otherwise the menu is hidden behind it
+    [void](Js '(()=>{[...document.querySelectorAll(".el-dialog__headerbtn")].filter(vis).forEach(b=>b.click());return 1})()')
+    Start-Sleep -Seconds 2
+    if ((Js 'location.pathname') -ne '/release/reprint') {
+      $menuR = '[...document.querySelectorAll("a")].find(e=>vis(e)&&T(e)==="출고관리")'
+      $subR = '[...document.querySelectorAll("a")].find(e=>vis(e)&&/재출력/.test(T(e))&&!/즉시/.test(T(e)))'
+      $shownR = $false
+      for ($try = 0; $try -lt 4 -and -not $shownR; $try++) {
+        $p = Pt $menuR
+        if ($p) {
+          if ($try -eq 0) { Mouse $p.x $p.y }
+          else { [void](Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = ($p.x + 4); y = ($p.y + 3) }); Start-Sleep -Milliseconds 200; [void](Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = $p.x; y = $p.y }) }
+        }
+        for ($i = 0; $i -lt 6; $i++) { Start-Sleep -Milliseconds 500; if (Pt $subR) { $shownR = $true; break } }
+      }
+      if (-not $shownR) { throw "재출력 메뉴를 찾지 못했습니다." }
+      Click $subR '재출력 메뉴'
+      for ($i = 0; $i -lt 20; $i++) { Start-Sleep -Milliseconds 500; if ((Js 'location.pathname') -eq '/release/reprint') { break } }
+      if ((Js 'location.pathname') -ne '/release/reprint') { throw "재출력 화면으로 이동하지 못했습니다." }
+    }
+    # today's rows; prefer the same count as this upload, then the highest print round number
+    $today = Get-Date -Format 'yyyy-MM-dd'
+    $rowJs = '(()=>{const rows=[...document.querySelectorAll("tbody tr")].filter(e=>vis(e)&&T(e).includes("' + $today + '")&&e.querySelector("button.button-openpop"));if(!rows.length)return null;const same=rows.filter(e=>new RegExp("(^|\\D)' + $expected + '\\(").test(T(e)));const no=e=>Math.max(0,...(T(e).match(/\b[1-9]\d{9}\b/g)||[]).map(Number));return (same.length?same:rows).sort((a,b)=>no(b)-no(a))[0].querySelector("button.button-openpop")})()'
+    # the search icon of this screen (the top "검색" button is the global menu search)
+    $search = '(()=>{const i=[...document.querySelectorAll("i.icon-cgroup-search")].find(vis);return i?(i.closest("button")||i):null})()'
+    $found = $false
+    for ($try = 0; $try -lt 4 -and -not $found; $try++) {
+      WaitFor $search '재출력 조회 아이콘' 15
+      Click $search '재출력 조회'
+      for ($i = 0; $i -lt 10; $i++) { Start-Sleep -Milliseconds 500; if (Pt $rowJs) { $found = $true; break } }
+    }
+    if (-not $found) { throw "재출력 목록에서 오늘 출력 줄을 찾지 못했습니다." }
+    Click $rowJs '세부내역 내역보기'
+    WaitFor (Btn '세부내역 다운로드') '세부내역 다운로드 버튼' 20
+    Start-Sleep -Seconds 1
+    Click (Btn '세부내역 다운로드') '세부내역 다운로드'
+    WaitFor (Btn '엑셀 다운로드') '엑셀 다운로드 버튼' 20
+    Start-Sleep -Seconds 1
+    [void](Cdp 'Browser.setDownloadBehavior' @{ behavior = 'allow'; downloadPath = $InvoiceDir })
+    $saved = $null
+    try {
+      Click (Btn '엑셀 다운로드') '엑셀 다운로드'
+      for ($i = 0; $i -lt 40 -and -not $saved; $i++) {
+        Start-Sleep -Milliseconds 500
+        $saved = Get-ChildItem -LiteralPath $InvoiceDir -Filter '재출력_세부내역_*.xlsx' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $since -and $_.Length -gt 0 } | Select-Object -First 1
+      }
+    } finally {
+      [void](Cdp 'Browser.setDownloadBehavior' @{ behavior = 'default' })
+      [void](Js '(()=>{[...document.querySelectorAll(".el-dialog__headerbtn")].filter(vis).reverse().forEach(b=>b.click());return 1})()')
+    }
+    if (-not $saved) { throw "엑셀 다운로드를 눌렀지만 파일이 생기지 않았습니다." }
+    Log ("detail saved: " + $saved.Name)
+  }
+
+
   [void](Cdp 'Page.bringToFront' @{})
   [void](Cdp 'DOM.enable' @{})
+
+  if ($DetailOnly) { Save-ReprintDetail 0; return }
 
   # 3) go to the new print screen
   $path = Js 'location.pathname'
@@ -305,7 +365,17 @@ return JSON.stringify(tables.filter(t=>t.head.length||t.rows.length))})()
   if ($found) { Click $direct '프린터 바로 출력' } else { Log "프린터 바로 출력 버튼은 나타나지 않음(출력만 눌렀음)" }
   if ($mode -eq 'dome') { try { Capture-Dome } catch { Log ("tracking capture error: " + $_.Exception.Message); try { Save-DomeResult $false @{} $_.Exception.Message $null } catch {} } }
   Log "DONE: 출력을 눌렀습니다."
-  Notify '송장 출력을 눌렀습니다. 프린터에서 송장이 나오는지 확인해 주세요.'
+  if ($mode -eq 'dome') { Notify '송장 출력을 눌렀습니다. 프린터에서 송장이 나오는지 확인해 주세요.' }
+  else {
+    Notify '송장 출력을 눌렀습니다. 프린터에서 송장이 나오는지 확인해 주세요. 잠시 뒤 세부내역을 자동으로 받으니 한진 전용 크롬은 닫지 마세요.'
+    # give the printout time to reach the printer before leaving the print screen
+    Start-Sleep -Seconds 25
+    try { Save-ReprintDetail $total }
+    catch {
+      Log ("detail download failed: " + $_.Exception.Message)
+      Notify ("송장 출력은 끝났지만 세부내역 받기가 안 됐습니다. 다시 출력하지 마세요. " + $_.Exception.Message)
+    }
+  }
 }
 catch {
   Log ("STOP: " + $_.Exception.Message)
