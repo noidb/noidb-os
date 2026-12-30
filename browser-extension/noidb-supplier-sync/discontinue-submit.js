@@ -128,44 +128,60 @@
       await save({ ...current, status: "submitted", submittedAt });
       panel(`NOID-B: 쿠팡에 접수합니다…\n${summary}`);
       click(submit);
-      await sleep(5000);
-      const errorText = [...document.querySelectorAll("[role=alert], .toast, [class*=error], [class*=Error]")].filter(visible).map(textOf).filter(Boolean).join(" / ");
-      if (errorText) { await report("failed", `쿠팡 화면에 오류가 떴어요: ${errorText.slice(0, 120)}`); return panel(`NOID-B: 쿠팡 화면 오류: ${errorText.slice(0, 160)}\n요청 목록을 확인해 주세요.`, "#c0392b"); }
-      window.location.assign(`${LIST_URL}#noidb-discontinue-check`);
+      // 쿠팡은 접수에 성공하면 'Upload successfully!' 알림을 띄우고 요청 목록 화면(이력 창)으로 스스로 넘어간다(2026-12-30 실화면).
+      // 실패일 때만 오류 알림이 뜬다. 알림 글자에 successfully가 들어 있으면 성공이다.
+      for (let end = Date.now() + 90000; Date.now() < end; await sleep(500)) {
+        if (location.pathname === LIST_URL) return; // 넘어간 새 화면에서 이어서 확인한다(run → check)
+        const toast = [...document.querySelectorAll("[role=alert], [class*=toast], [class*=Toast], [class*=notif]")].filter(visible).map(textOf).filter(Boolean).join(" / ");
+        if (/success/i.test(toast)) { await sleep(3000); window.location.assign(LIST_URL); return; }
+        if (/fail|error|실패|오류|올바르지/i.test(toast)) { await report("failed", `쿠팡 화면에 오류가 떴어요: ${toast.slice(0, 120)}`); return panel(`NOID-B: 쿠팡 화면 오류: ${toast.slice(0, 160)}\n요청 목록을 확인해 주세요.`, "#c0392b"); }
+      }
+      await report("failed", "접수 결과를 90초 안에 확인하지 못했어요. 쿠팡 '요청 목록'을 직접 확인해 주세요. 다시 접수하지 마세요.");
+      return panel("NOID-B: 접수 결과를 확인하지 못했어요. 요청 목록을 확인하세요. 다시 접수하지 마세요.", "#c0392b");
     };
-    if ((await chrome.storage.local.get(AUTO_KEY))[AUTO_KEY]) return go();
+    if ((await chrome.storage.local.get(AUTO_KEY))[AUTO_KEY] !== false) return go(); // 2026-12-30 첫 접수 성공 확인됨 → 이제 확인 없이 접수
     panel(`NOID-B: 쿠팡 입력을 마쳤어요. 이대로 접수할까요?\n${summary}\n(첫 접수만 확인합니다. 잘 되면 다음부터는 묻지 않아요.)`, "#3f574b", [
       { label: "접수하기", primary: true, onClick: () => { void go(); } },
       { label: "취소", onClick: async () => { await save({ ...job, status: "cancelled" }); await report("cancelled", "접수를 취소했습니다."); panel("NOID-B: 취소했어요. 접수하지 않았습니다.", "#8a6d3b"); } },
     ]);
   }
 
+  // 접수 확인: 요청 목록 화면의 '이력' 창(티켓 등록 업로드 내역)에서 방금 올린 줄의 성공·실패 건수를 읽는다.
   async function check(job) {
     const since = job.submittedAt - 90 * 1000;
-    const rowsToday = () => [...document.querySelectorAll("table tbody tr")].filter(tr => {
-      const t = textOf(tr);
-      const m = t.match(/(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})/);
-      return m && t.includes("영구적 생산 중단") && new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() >= since;
-    });
-    if (Date.now() - job.submittedAt > 5 * 60 * 1000) {
-      await report("failed", "접수 확인이 너무 늦어졌어요. 쿠팡 '요청 목록'을 직접 확인해 주세요. 다시 접수하지 마세요.");
-      return panel("NOID-B: 접수 확인이 늦어졌어요. 요청 목록을 확인하세요. 다시 접수하지 마세요.", "#c0392b");
+    panel("NOID-B: 쿠팡에서 접수 결과를 확인하는 중…");
+    const stamp = t => { const m = t.match(/(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : 0; };
+    const historyRow = () => [...document.querySelectorAll("tr")].find(tr => { const t = textOf(tr); return /Report Ticket Upload/.test(t) && stamp(t) >= since; });
+    let opened = false;
+    for (let end = Date.now() + 120000; Date.now() < end; await sleep(1500)) {
+      let row = historyRow();
+      if (!row && !opened) { // 이력 창이 자동으로 안 열렸으면 '이력' 버튼을 눌러 연다
+        const history = buttonByText(/^이력$/);
+        if (history) { click(history); opened = true; }
+      }
+      row = row || historyRow();
+      if (!row) continue;
+      const t = textOf(row);
+      if (!t.includes("완료")) continue; // 처리 중이면 더 기다린다
+      const num = re => Number((t.match(re) || [])[1] || 0);
+      const total = num(/전체:\s*(\d+)/), ok = num(/성공:\s*(\d+)/), bad = num(/실패:\s*(\d+)/);
+      if (ok >= 1 && bad === 0) {
+        const note = `쿠팡 접수 완료: SKU ${total}건 중 성공 ${ok}건.`;
+        await save({ ...job, status: "done", xlsxBase64: "", pdfBase64: "" });
+        await report("done", note);
+        return panel(`NOID-B: ${note}\n사이트 단종 목록은 자동으로 비워집니다.`);
+      }
+      const note = `쿠팡 접수 결과: 전체 ${total}건, 성공 ${ok}건, 실패 ${bad}건. 실패한 SKU는 쿠팡 이력의 결과 파일에서 확인해 주세요.`;
+      await save({ ...job, status: "failed" });
+      await report("failed", note);
+      return panel(`NOID-B: ${note}`, "#c0392b");
     }
-    const rows = await waitFor(() => (document.querySelector("table tbody tr") ? rowsToday() : null), 10000);
-    if (rows && rows.length >= 1) {
-      const note = rows.length === job.count ? `요청 ${rows.length}건이 목록에 생겼어요.` : `요청 ${rows.length}건이 목록에 생겼어요(SKU ${job.count}건).`;
-      await save({ ...job, status: "done", xlsxBase64: "", pdfBase64: "" });
-      await chrome.storage.local.set({ [AUTO_KEY]: true });
-      await report("done", note);
-      return panel(`NOID-B: 쿠팡 접수 확인 완료!\n${note}`);
-    }
-    panel("NOID-B: 쿠팡 요청 목록에서 접수를 확인하는 중…");
-    await sleep(8000);
-    window.location.reload();
+    await report("failed", "2분 안에 접수 결과를 확인하지 못했어요. 쿠팡 '요청 목록'의 이력을 직접 확인해 주세요. 다시 접수하지 마세요.");
+    panel("NOID-B: 접수 결과를 확인하지 못했어요. 이력을 확인하세요. 다시 접수하지 마세요.", "#c0392b");
   }
 
   async function run() {
-    if (location.pathname === LIST_URL && location.hash === "#noidb-discontinue-check") {
+    if (location.pathname === LIST_URL) {
       const job = await load();
       if (job?.status === "submitted" && Date.now() - job.submittedAt < 15 * 60 * 1000) return check(job);
       return;

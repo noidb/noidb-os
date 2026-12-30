@@ -266,6 +266,14 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
     return () => window.removeEventListener("message", onResult);
   }, []);
 
+  // 사이트 화면이 닫혀 있는 동안 쿠팡 접수가 끝났다면, 목록이 뜬 뒤 한 번만 결과를 받아 목록을 비운다.
+  const resultRequested = useRef(false);
+  useEffect(() => {
+    if (resultRequested.current || list.length === 0) return;
+    resultRequested.current = true;
+    window.postMessage({ type: "NOIDB_DISCONTINUE_RESULT_REQUEST" }, window.location.origin);
+  }, [list.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function makeFiles() {
     if (working || !checked.length) return;
     // 같은 목록으로 방금 만들었다면 같은 이름 파일이 또 생기지 않게 한 번 더 물어본다.

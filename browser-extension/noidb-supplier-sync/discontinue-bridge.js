@@ -6,6 +6,19 @@
   window.addEventListener("message", async event => {
     if (event.source !== window || event.origin !== window.location.origin) return;
     const m = event.data;
+    if (m?.type === "NOIDB_DISCONTINUE_RESULT_REQUEST") {
+      // 사이트 화면이 닫혀 있는 동안 끝난 접수 결과를 한 번만 전달한다(전달하면 consumed 표시).
+      try {
+        const r = (await chrome.storage.local.get(RESULT_KEY))[RESULT_KEY];
+        if (r && !r.consumed && Date.now() - r.at < 12 * 3600 * 1000) {
+          // 예전 버전이 성공 알림을 오류로 오인해 failed로 남긴 건도 성공으로 본다.
+          const status = r.status === "failed" && /Upload successfully/i.test(r.message || "") ? "done" : r.status;
+          await chrome.storage.local.set({ [RESULT_KEY]: { ...r, consumed: true } });
+          window.postMessage({ type: "NOIDB_DISCONTINUE_RESULT", status, message: r.message || "" }, window.location.origin);
+        }
+      } catch { /* 무시 */ }
+      return;
+    }
     if (m?.type === "NOIDB_DISCONTINUE_PING") { window.postMessage({ type: "NOIDB_DISCONTINUE_ACK", requestId: m.requestId, ok: true, ping: true }, window.location.origin); return; }
     if (m?.type !== "NOIDB_DISCONTINUE_PUT" || !m.xlsxBase64 || !m.pdfBase64) return;
     let ok = false;
@@ -26,8 +39,9 @@
   try {
     chrome.storage.onChanged.addListener((changes, area) => {
       const change = area === "local" ? changes[RESULT_KEY] : null;
-      if (!change?.newValue) return;
+      if (!change?.newValue || change.newValue.consumed) return;
       window.postMessage({ type: "NOIDB_DISCONTINUE_RESULT", status: change.newValue.status, message: change.newValue.message || "" }, window.location.origin);
+      void chrome.storage.local.set({ [RESULT_KEY]: { ...change.newValue, consumed: true } }); // 두 번 전달(목록 두 번 비움) 방지
     });
   } catch { /* 무시 */ }
 })();
