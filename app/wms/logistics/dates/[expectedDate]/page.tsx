@@ -703,6 +703,19 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     }
   }
 
+  // 2026-12-30: 송장 없이 출력세트만 인쇄. PC 도우미가 클립보드의 요청을 읽고 내역서·라벨(삼성)·바코드(TSC)만 인쇄한다.
+  async function handlePrintOutputSet() {
+    setOutputSetError(null);
+    try {
+      await navigator.clipboard.writeText(`NOIDB_PRINT_ONLY:${expectedDate.replace(/-/g, "")}:${Date.now()}`);
+    } catch {
+      setOutputSetError("인쇄 요청을 전달하지 못했습니다. 화면을 한 번 누른 뒤 다시 눌러 주세요.");
+      return;
+    }
+    setOutputSetMessage("회사 PC에 인쇄를 요청했습니다.");
+    window.location.href = "hanjinauto:run";
+  }
+
   async function handleGenerateOutputSet() {
     if (generatingOutputSet) return;
     if (hasUnsavedShipmentNumbers) { setOutputSetError("변경한 쉽먼트번호를 전체 저장한 뒤 출력세트를 생성하세요."); return; }
@@ -1043,6 +1056,9 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
             <a href="noidbfolder://open" className="softSageButton" style={{ width: "100%", textDecoration: "none", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center" }}>출력 폴더 열기 (내 PC G드라이브)</a>
             <a href="/noidb-folder-install.reg" download="출력폴더열기_설치.reg" className="softApricotButton" style={{ width: "100%", textDecoration: "none", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center" }}>처음 한 번: 폴더 열기 설정 파일 받기</a>
         </div>
+        {outputSetGeneratedForAll && (
+          <button type="button" className="softPinkButton" onClick={() => void handlePrintOutputSet()} style={{ width: "100%", marginTop: "8px" }}>내역서·라벨·바코드 인쇄 (회사 PC)</button>
+        )}
         {outputSetGeneratedForAll && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px", marginTop: "8px" }}>
             {([["folder", "드라이브 웹 폴더 열기"], ["combined", "통합 PDF 열기 · 한 번 출력"], ["barcode", "바코드 파일 열기"]] as [OutputSetLinkKind, string][]).map(([kind, label]) => (
