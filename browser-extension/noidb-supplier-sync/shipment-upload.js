@@ -75,7 +75,11 @@
     const current = await load();
     if (!current || current.status !== "ready" || current.createdAt !== job.createdAt) return stop("다른 탭에서 처리 중이거나 새 파일이 있어");
     const done = (await chrome.storage.local.get(DONE_KEY))[DONE_KEY] || [];
-    if (done.includes(job.orderKey)) return stop("같은 발주를 이미 접수한 기록이 있어");
+    // 뒤늦게 발주가 추가돼 묶음이 달라져도, 이미 접수한 발주가 하나라도 섞여 있으면 접수하지 않는다(중복 쉽먼트 방지).
+    const orders = key => String(key).split("|")[1]?.split(",") || [];
+    const sent = new Set(done.flatMap(orders));
+    const repeated = orders(job.orderKey).filter(po => sent.has(po));
+    if (done.includes(job.orderKey) || repeated.length) return stop(`이미 접수한 발주${repeated.length ? `(${repeated.join(", ")})` : ""}가 들어 있어`);
     // 누르기 전에 기록해, 새로고침·여러 탭에서도 두 번 접수하지 않는다.
     await chrome.storage.local.set({ [DONE_KEY]: [...done, job.orderKey].slice(-200) });
     await save({ ...current, status: "submitted", submittedAt: Date.now() });
@@ -103,7 +107,17 @@
     window.location.reload();
   }
 
+  // Label·내역서 받기 화면: 쉽먼트가 10건을 넘어도 다 받도록 '확인할 쪽'을 5쪽까지로 맞춘다(그 날짜가 끝나면 거기서 멈춘다).
+  function widenPdfPages() {
+    if (location.pathname !== "/ibs/asn/active" || !location.hash.includes("noidb-date=")) return;
+    const apply = () => { const select = document.querySelector("select[data-pdf-pages]"); if (select) select.value = "5"; return Boolean(select); };
+    if (apply()) return;
+    const observer = new MutationObserver(() => { if (apply()) observer.disconnect(); });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+  }
+
   async function run() {
+    widenPdfPages();
     const job = await load();
     if (!job) return;
     if (job.status === "submitted" && Date.now() - job.submittedAt < 5 * 60 * 1000) return watchResult(job);

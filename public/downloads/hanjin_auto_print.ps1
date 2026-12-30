@@ -104,7 +104,7 @@ $MaxAgeHours = 3
     while ((Get-Date) -lt $deadline -and -not $pdf) {
       if (-not $date) { Start-Sleep -Seconds 10 }
       $pdf = Get-ChildItem -LiteralPath $OutputRoot -Recurse -Filter '01_*.pdf' -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.LastWriteTime -ge $since -and $_.Length -gt 0 -and (-not $date -or $_.Directory.Name -like "$date*") } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        Where-Object { $_.LastWriteTime -ge $since -and $_.Length -gt 0 -and (-not $date -or $_.Directory.Name -like "$date*") -and ($date -or -not (Test-Path $doneFile) -or -not (Select-String -LiteralPath $doneFile -SimpleMatch ("{0}|{1:o}" -f $_.FullName, $_.LastWriteTime) -Quiet)) } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
       if ($date -and -not $pdf) { Start-Sleep -Seconds 5 }
     }
     if (-not $pdf) { throw "출력세트가 만들어지지 않아 인쇄하지 않았습니다." }
@@ -172,7 +172,13 @@ try {
   # safety: never print the same invoices twice (a reprint detail newer than the upload file means it was printed)
   if ($mode -eq 'coupang' -and -not $DetailOnly) {
     $printed = Get-ChildItem -LiteralPath $InvoiceDir -Filter '재출력_세부내역_*.xlsx' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $file.LastWriteTime } | Select-Object -First 1
-    if ($printed) { throw "이 송장 파일은 이미 출력했습니다. 다시 뽑으려면 사이트에서 '송장파일 생성'을 새로 해 주세요." }
+    if ($printed) {
+      # no second set of invoices, but the rest of the chain goes on, so still wait for the output set and print it
+      Log "이 송장 파일은 이미 출력해서 송장은 다시 뽑지 않습니다."
+      Notify "송장은 이미 뽑아서 다시 뽑지 않습니다. 내역서·라벨·바코드는 이어서 인쇄합니다."
+      Print-OutputSet $startedAt
+      return
+    }
   }
   $formName = if ($mode -eq 'dome') { '한진-기본' } else { '쿠팡 [고정형]' }
   $tmp = Join-Path $env:TEMP 'noidb_hanjin_upload.xlsx'
