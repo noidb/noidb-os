@@ -33,6 +33,14 @@ type Row = { skuId: string; productName: string; orderable: string; auto: boolea
 const LOOKUP_MEMORY_KEY = "noidb-discontinue-code-lookup-v1";
 const DRAFT_MEMORY_KEY = "noidb-discontinue-code-draft-v1";
 const HELD_MEMORY_KEY = "noidb-discontinue-held-v1";
+// 2026-12-31 사용자 요청: 쿠팡 접수 중 표시와 마지막 접수 결과(날짜·시간·건수)를 이 컴퓨터에 남긴다.
+const SUBMIT_MEMORY_KEY = "noidb-discontinue-submit-v1";
+const SUBMIT_TIMEOUT_MS = 10 * 60 * 1000;
+type Submission = { status: "sending" | "done" | "failed"; startedAt: number; at: number; count: number; message: string };
+function readSubmission(): Submission | null {
+  try { return JSON.parse(window.localStorage.getItem(SUBMIT_MEMORY_KEY) || "null") as Submission | null; } catch { return null; }
+}
+const submissionTime = (at: number) => new Date(at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 const LOOKUP_MEMORY_MS = 24 * 60 * 60 * 1000;
 type LookupMemory = Record<string, { at: number; matches: Match[] }>;
 function readLookupMemory(): LookupMemory {
@@ -80,6 +88,24 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
     const timer = setInterval(() => setElapsed(Math.floor((Date.now() - startedAt) / 1000)), 1000);
     return () => clearInterval(timer);
   }, [busy]);
+  const [submission, setSubmission] = useState<Submission | null>(null);
+  const [now, setNow] = useState(0);
+  useEffect(() => { setSubmission(readSubmission()); setNow(Date.now()); }, []);
+  function saveSubmission(next: Submission | null) {
+    setSubmission(next);
+    setNow(Date.now());
+    try {
+      if (next) window.localStorage.setItem(SUBMIT_MEMORY_KEY, JSON.stringify(next));
+      else window.localStorage.removeItem(SUBMIT_MEMORY_KEY);
+    } catch { /* 저장 못 해도 동작 */ }
+  }
+  useEffect(() => {
+    if (submission?.status !== "sending") return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [submission?.status]);
+  const timedOut = submission?.status === "sending" && now - submission.startedAt > SUBMIT_TIMEOUT_MS;
+  const sending = submission?.status === "sending" && !timedOut;
   const [lookup, setLookup] = useState<Lookup[] | null>(null);
   const [lookupState, setLookupState] = useState<"idle" | "loading" | "error">("idle");
   const codes = [...new Set(text.split(/[\s,]+/).map(value => value.trim()).filter(Boolean))];
@@ -255,6 +281,10 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
     function onResult(event: MessageEvent) {
       if (event.source !== window || event.data?.type !== "NOIDB_DISCONTINUE_RESULT") return;
       const { status, message } = event.data as { status: string; message?: string };
+      if (status === "done" || status === "failed" || status === "cancelled") {
+        const before = readSubmission();
+        saveSubmission({ status: status === "done" ? "done" : "failed", startedAt: before?.startedAt || Date.now(), at: Date.now(), count: before?.count || 0, message: message || "" });
+      }
       if (status === "done") {
         setMakeResult(previous => previous ? { ...previous, kind: "success", note: `쿠팡 접수 확인 완료. ${message || ""}`.trim() } : previous);
         void finishRef.current(true);
@@ -269,18 +299,19 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
   // 사이트 화면이 닫혀 있는 동안 쿠팡 접수가 끝났다면, 목록이 뜬 뒤 한 번만 결과를 받아 목록을 비운다.
   const resultRequested = useRef(false);
   useEffect(() => {
-    if (resultRequested.current || list.length === 0) return;
+    if (resultRequested.current || (list.length === 0 && readSubmission()?.status !== "sending")) return;
     resultRequested.current = true;
     window.postMessage({ type: "NOIDB_DISCONTINUE_RESULT_REQUEST" }, window.location.origin);
   }, [list.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function makeFiles() {
-    if (working || !checked.length) return;
+    if (working || sending || !checked.length) return;
     // 같은 목록으로 방금 만들었다면 같은 이름 파일이 또 생기지 않게 한 번 더 물어본다.
     const listKey = checked.map(row => row.skuId).sort().join(",");
     if (makeResult && makeResult.kind !== "error" && makeResult.listKey === listKey
       && !window.confirm(`방금(${makeResult.time}) 같은 목록으로 이미 만들었어요.\n다시 만들면 같은 이름의 파일이 한 번 더 생길 수 있어요. 그래도 만들까요?`)) return;
     setMakeResult(null);
+    saveSubmission(null);
     setBusy("make");
     // 파일을 만드는 동안 쿠팡 접수 탭을 먼저 연다(만든 뒤 열면 브라우저가 팝업으로 막는다). 실패하면 닫는다.
     const extensionOk = await extensionReady();
@@ -293,13 +324,14 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
       if (!data.driveSaved) download(data); // 2026-11-06: 단종신청 폴더에 저장됐으면 따로 내려받지 않는다.
       handedOff = await handoffToCoupang(data, checked.map(row => row.skuId));
       if (!handedOff) { coupangTab?.close(); }
+      else saveSubmission({ status: "sending", startedAt: Date.now(), at: Date.now(), count: data.count, message: "" });
       const missing = notFound.length ? `못 찾은 코드 ${notFound.length}개는 빠졌습니다.` : "";
       const markNote = discontinueMarkMessage(data.productDb).trim();
       setMakeResult({
         kind: data.driveSaved && !data.productDb?.warning ? "success" : "warn",
         time: koreaTime(), listKey, count: data.count, folder: data.driveFolder || "",
         fileNames: data.driveSaved ? (data.driveFileNames || []) : [],
-        note: [data.driveSaved ? "" : `단종신청 폴더에 저장하지 못해 내 컴퓨터로 내려받았어요. ${data.driveWarning || ""}`.trim(), missing, markNote, handedOff ? "쿠팡 서플라이허브 탭에서 자동으로 접수합니다. 그 탭에서 확인 버튼 한 번만 눌러 주세요." : "크롬 확장이 아직 새 버전으로 바뀌지 않았어요(1시간 안에 저절로 바뀝니다). 바뀐 뒤 이 화면을 새로고침(F5)하고 다시 눌러 주세요. 파일은 폴더에 저장돼 있습니다."].filter(Boolean).join(" "),
+        note: [data.driveSaved ? "" : `단종신청 폴더에 저장하지 못해 내 컴퓨터로 내려받았어요. ${data.driveWarning || ""}`.trim(), missing, markNote, handedOff ? "쿠팡 서플라이허브 탭에서 자동으로 접수합니다. 끝날 때까지 그 탭을 닫지 말아 주세요." : "크롬 확장이 아직 새 버전으로 바뀌지 않았어요(1시간 안에 저절로 바뀝니다). 바뀐 뒤 이 화면을 새로고침(F5)하고 다시 눌러 주세요. 파일은 폴더에 저장돼 있습니다."].filter(Boolean).join(" "),
       });
     } catch (cause) {
       if (!handedOff) coupangTab?.close();
@@ -448,13 +480,35 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
         style={{ width: "100%", boxSizing: "border-box", border: "1px solid #d8d3cc", borderRadius: "8px", padding: "8px", fontSize: "13px", fontFamily: "inherit" }}
       />
       <div className={styles.pairButtons}>
-        <button type="button" className={`softSageButton ${styles.fullButton}`} disabled={!checked.length || working || lookupState === "loading"} onClick={() => void makeFiles()}>
-          {busy === "make" ? `만드는 중… ${elapsed}초` : `단종신청하기${list.length ? ` (${checked.length}건)` : ""}`}
+        <button type="button" className={`softSageButton ${styles.fullButton}`} disabled={!checked.length || working || sending || lookupState === "loading"} onClick={() => void makeFiles()}>
+          {busy === "make" ? `만드는 중… ${elapsed}초` : sending ? "쿠팡에 접수 중…" : `단종신청하기${list.length ? ` (${checked.length}건)` : ""}`}
         </button>
         <button type="button" className={`softPinkButton ${styles.fullButton}`} disabled={(!autoRows.length && !text.trim()) || (list.length > 0 && !checked.length) || working || lookupState === "loading"} onClick={() => void finish(false)}>
           {busy === "clear" || clearing ? "비우는 중…" : "단종 신청 완료 · 목록 비우기"}
         </button>
       </div>
+      {submission && busy !== "make" && (() => {
+        const colors = MAKE_RESULT_COLORS[submission.status === "done" ? "success" : submission.status === "failed" ? "error" : "warn"];
+        return (
+          <div role="status" style={{ marginTop: "8px", padding: "10px 12px", borderRadius: "8px", fontSize: "14px", lineHeight: 1.6, border: `1px solid ${colors.border}`, background: colors.background, color: colors.color }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+              <strong style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                {sending && <span aria-hidden="true" style={{ width: "14px", height: "14px", borderRadius: "50%", border: "2px solid currentColor", borderTopColor: "transparent", animation: "noidb-spin 0.8s linear infinite" }} />}
+                {sending ? `쿠팡에 접수 중… ${Math.max(0, Math.floor((now - submission.startedAt) / 1000))}초`
+                  : timedOut ? `⚠️ ${submissionTime(submission.startedAt)} · 접수 결과를 확인하지 못했어요`
+                  : submission.status === "done" ? `✅ ${submissionTime(submission.at)}${submission.count ? ` · ${submission.count}건` : ""} 정상 접수 완료`
+                  : `❌ ${submissionTime(submission.at)} · 접수 실패`}
+              </strong>
+              {!sending && <button type="button" onClick={() => saveSubmission(null)} aria-label="접수 기록 닫기" style={{ border: 0, background: "transparent", color: "inherit", cursor: "pointer", fontSize: "13px" }}>닫기</button>}
+            </div>
+            {sending && <div>{submission.count}건 · 쿠팡 탭에서 자동으로 접수하고 있어요.</div>}
+            {timedOut && <div>쿠팡 '요청 목록'에서 접수됐는지 먼저 확인해 주세요. 확인 전에는 다시 누르지 마세요.</div>}
+            {submission.status !== "sending" && submission.message && <div>{submission.message}</div>}
+            {submission.status === "failed" && <div>목록은 비우지 않았습니다.</div>}
+            <style>{"@keyframes noidb-spin{to{transform:rotate(360deg)}}"}</style>
+          </div>
+        );
+      })()}
       {busy === "make" && (
         <p className={styles.meta} role="status">
           파일을 만들어 단종신청 폴더에 저장하는 중이에요. 끝나면 여기에 결과가 나옵니다. 다시 누르지 말고 기다려 주세요.{elapsed >= 20 ? " 평소보다 오래 걸리고 있어요. 1분이 넘으면 폴더를 먼저 확인해 주세요." : ""}
@@ -472,7 +526,7 @@ export default function DiscontinueByCode({ autoRows, pendingRows = [], latestOr
             <div>저장 위치: {makeResult.folder}<br />{makeResult.fileNames.map(name => <span key={name} style={{ display: "block" }}>· {name}</span>)}</div>
           )}
           {makeResult.note && <div>{makeResult.note}</div>}
-          {makeResult.kind !== "error" && <div>쿠팡에 신청한 뒤 '단종 신청 완료 · 목록 비우기'를 눌러 주세요. 저장된 파일은 아래 '단종신청 폴더 열기'로 볼 수 있어요.</div>}
+          {makeResult.kind !== "error" && !submission && <div>쿠팡에 신청한 뒤 '단종 신청 완료 · 목록 비우기'를 눌러 주세요. 저장된 파일은 아래 '단종신청 폴더 열기'로 볼 수 있어요.</div>}
         </div>
       )}
       <div style={{ marginTop: "8px" }}>
