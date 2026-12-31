@@ -715,7 +715,7 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
   const [poseVary, setPoseVary] = useState(false);
   // 2026-12-17 절약 모드(결과 1024px, 1장 비용 약 30%↓). 한 번 켜면 이 컴퓨터에서 계속 기억한다.
   const [saveMode, setSaveMode] = useState(false);
-  useEffect(() => { try { setSaveMode(localStorage.getItem("noidb-ai-edit-save-mode") === "1"); } catch { /* 저장소 사용 불가 */ } }, []);
+  useEffect(() => { try { setSaveMode(localStorage.getItem("noidb-ai-edit-save-mode") !== "0"); } catch { /* 저장소 사용 불가 */ } }, []);
   const shapeRefRef = useRef("");
   // 2026-12-22 고화질 모드(2880px, 1장 약 250원). 클로즈업을 잘라 쓰려고 한 장만 크게 만들 때 켠다. 저장하지 않고 편집할 때만 적용.
   const [hiRes, setHiRes] = useState(false);
@@ -1838,9 +1838,9 @@ export default function QuickDetailRemake({ headerUrl, footerUrl, modelName, cat
               <input type="checkbox" checked={poseVary} disabled={busy} onChange={event => { setPoseVary(event.target.checked); invalidateResult(); }} />포즈 약간 바꾸기 · 착용컷만
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 2880px 고화질로 만듭니다(1장 약 250원). 완성된 사진 카드의 '부분 잘라쓰기'로 클로즈업을 여러 장 잘라 쓸 수 있습니다. 끄면 원래 크기로 돌아갑니다.">
-              <input type="checkbox" checked={hiRes} disabled={busy} onChange={event => setHiRes(event.target.checked)} />고화질 모드 · 2880px
+              <input type="checkbox" checked={hiRes} disabled={busy} onChange={event => setHiRes(event.target.checked)} />고화질 모드 · 2880px (비용 큼 · 1장 약 250원)
             </label>
-            <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 1536px 대신 1024px로 만듭니다. 1장 비용이 약 30% 줄고 사진이 조금 작아집니다. 이 컴퓨터에서 계속 기억합니다.">
+            <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 12 }} title="켜면 AI 결과 사진을 1536px 대신 1024px로 만듭니다. 1장 비용이 약 30% 줄고 사진이 조금 작아집니다. 기본으로 켜져 있고, 끄면 이 컴퓨터에서 계속 기억합니다.">
               <input type="checkbox" checked={saveMode} disabled={busy} onChange={event => { const on = event.target.checked; setSaveMode(on); try { localStorage.setItem("noidb-ai-edit-save-mode", on ? "1" : "0"); } catch { /* 저장소 사용 불가 */ } }} />절약 모드 · 1024px
             </label>
             {(productAnchorId || unsortedAnchorId || slotAnchorSelected) && (
