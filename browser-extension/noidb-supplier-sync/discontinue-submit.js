@@ -173,7 +173,10 @@
         const note = `쿠팡 접수 완료: SKU ${total}건 중 성공 ${ok}건.`;
         await save({ ...job, status: "done", xlsxBase64: "", pdfBase64: "" });
         await report("done", note);
-        return panel(`NOID-B: ${note}\n사이트 단종 목록은 자동으로 비워집니다.`);
+        panel(`NOID-B: ${note}\n사이트 단종 목록은 자동으로 비워집니다.\n5초 뒤 이 창을 닫습니다.`);
+        await sleep(5000);
+        window.close(); // 2026-12-31 사용자 요청: 접수 성공하면 쿠팡 창 닫기(실패하면 그대로 둠)
+        return;
       }
       const note = `쿠팡 접수 결과: 전체 ${total}건, 성공 ${ok}건, 실패 ${bad}건. 실패한 SKU는 쿠팡 이력의 결과 파일에서 확인해 주세요.`;
       await save({ ...job, status: "failed" });
