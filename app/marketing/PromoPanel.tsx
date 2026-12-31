@@ -1,5 +1,6 @@
 "use client";
 
+import { coupangThumbUrl } from "@/lib/wms/coupang-image";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { wmsColors, wmsGhostButton, wmsPrimaryButton } from "@/lib/wms/ui-tokens";
 import type { OpportunityRow, OpportunityView } from "@/lib/wms/marketing-opportunity";
@@ -97,7 +98,7 @@ export default function PromoPanel() {
               {rows.map((r: OpportunityRow) => (
                 <Fragment key={r.skuId}>
                   <tr>
-                    <td style={cell}>{r.image ? <img src={r.image} alt="" width={44} height={44} style={{ objectFit: "cover", borderRadius: 6 }} /> : null}</td>
+                    <td style={cell}>{r.image ? <img src={coupangThumbUrl(r.image)} alt="" width={44} height={44} style={{ objectFit: "cover", borderRadius: 6 }} /> : null}</td>
                     <td style={cell}>{r.skuId}</td>
                     <td style={{ ...cell, maxWidth: 320 }}>{r.name}</td>
                     <td style={cell}>{won(r.price)}</td>

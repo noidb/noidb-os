@@ -1,5 +1,6 @@
 "use client";
 
+import { coupangImageUrl } from "@/lib/wms/coupang-image";
 import { useCallback, useEffect, useState } from "react";
 import { wmsColors, wmsGhostButton, wmsPrimaryButton } from "@/lib/wms/ui-tokens";
 
@@ -60,7 +61,7 @@ export default function SnsPanel() {
               <button style={wmsGhostButton} onClick={() => toggleDone(d)}>{d.done ? "취소" : "올렸어요"}</button>
             </span>
           </div>
-          {d.platform === "instagram" && d.image ? <p style={{ fontSize: 12, color: wmsColors.muted, margin: "0 0 6px" }}>인스타는 사진이 필요합니다: <a href={d.image} target="_blank" rel="noreferrer">상품 사진 열기</a></p> : null}
+          {d.platform === "instagram" && d.image ? <p style={{ fontSize: 12, color: wmsColors.muted, margin: "0 0 6px" }}>인스타는 사진이 필요합니다: <a href={coupangImageUrl(d.image)} target="_blank" rel="noreferrer">상품 사진 열기</a></p> : null}
           <div style={{ whiteSpace: "pre-wrap", fontSize: 14 }}>{d.final}</div>
           {d.skipped ? <p style={{ color: "#a33", fontSize: 12, margin: "6px 0 0" }}>{d.skipped}</p> : null}
         </div>

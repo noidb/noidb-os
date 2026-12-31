@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { wmsColors, wmsGhostButton, wmsPrimaryButton } from "@/lib/wms/ui-tokens";
+import { coupangImageUrl, coupangThumbUrl } from "@/lib/wms/coupang-image";
 import type { OpportunityGroup, OpportunityRow, OpportunityView } from "@/lib/wms/marketing-opportunity";
 
 /**
@@ -99,7 +100,8 @@ export default function OpportunityPanel() {
     setMessage(`쿠폰 파일 ${name}을(를) 받았습니다(${selected.length}개 SKU). 쿠팡 서플라이허브 쿠폰 등록 화면에 올려 주세요.`);
   };
 
-  const cell = { padding: "6px 8px", borderBottom: `1px solid ${wmsColors.border}`, fontSize: 13, verticalAlign: "middle" as const };
+  const cell = { padding: "6px 8px", borderBottom: `1px solid ${wmsColors.border}`, fontSize: 13, verticalAlign: "middle" as const, textAlign: "center" as const };
+  const number = { ...cell, fontSize: 17 };
   return (
     <section id="coupon" style={{ padding: 20, margin: "0 auto 24px", background: "#fff", border: `1px solid ${wmsColors.border}`, borderRadius: 14, color: wmsColors.ink }}>
       <h2 style={{ fontSize: 21, marginBottom: 4 }}>① 쿠폰 · 자동 분류</h2>
@@ -131,36 +133,47 @@ export default function OpportunityPanel() {
           <button key={g.id} onClick={() => setTab(g.id)} style={{ ...wmsGhostButton, ...(tab === g.id ? { background: wmsColors.slateDark, color: "#fff" } : {}) }}>{g.label} {counts[g.id] || 0}</button>
         ))}
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="SKU·상품명·모델명 검색" style={{ marginLeft: "auto", padding: "6px 10px", border: `1px solid ${wmsColors.borderStrong}`, borderRadius: 8 }} />
+        <button style={wmsGhostButton} title="누를 때마다 마진 높은순 → 낮은순 → 해제" onClick={() => setSortMargin(c => c === "" ? "desc" : c === "desc" ? "asc" : "")}>마진 {sortMargin === "desc" ? "▼ 높은순" : sortMargin === "asc" ? "▲ 낮은순" : "정렬"}</button>
       </div>
       <p style={{ color: wmsColors.muted, fontSize: 13 }}>{GROUPS.find(g => g.id === tab)?.help}</p>
       <div style={{ overflowX: "auto" }}>
-        <table style={{ borderCollapse: "collapse", width: "100%" }}>
-          <thead><tr style={{ background: wmsColors.surface }}>
-            {["쿠폰", "할인율%", "SKU ID", "상품명", "판매가", "쿠팡재고", "검색7일", "클릭7일", "장바구니", "판매14일(원)", "리뷰", "원가", "쿠팡공급가", "마진", "공급종료", "메모"].map(h => h === "마진"
-              ? <th key={h} style={{ ...cell, textAlign: "left", whiteSpace: "nowrap" }}><button style={{ ...wmsGhostButton, padding: "2px 8px", fontSize: 12 }} title="누를 때마다 마진 높은순 → 낮은순 → 해제" onClick={() => setSortMargin(c => c === "" ? "desc" : c === "desc" ? "asc" : "")}>마진 {sortMargin === "desc" ? "▼ 높은순" : sortMargin === "asc" ? "▲ 낮은순" : "정렬"}</button></th>
-              : <th key={h} style={{ ...cell, textAlign: "left", whiteSpace: "nowrap" }}>{h}</th>)}
+        <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 840, textAlign: "center" }}>
+          <thead><tr style={{ background: wmsColors.surface, color: wmsColors.muted }}>
+            {([["쿠폰", 36], ["대표이미지", 108], ["상품"], ["메모", 92], ["쿠팡재고", 70], ["14일 판매(원)", 100], ["개당 마진", 82], ["할인율", 76], ["공급종료", 84]] as [string, number?][]).map(([h, width]) =>
+              <th key={h} style={{ ...cell, width, fontWeight: 500, whiteSpace: "nowrap" }}>{h}</th>)}
           </tr></thead>
           <tbody>
-            {rows.slice(0, 500).map(row => (
-              <tr key={`${row.skuId}-${row.vendorItemId}`}>
-                <td style={cell}><input type="checkbox" checked={isChecked(row)} onChange={e => setChecked(c => ({ ...c, [row.skuId]: e.target.checked }))} /></td>
-                <td style={cell}><input key={`${row.skuId}-${row.rate}`} defaultValue={row.rate} inputMode="numeric" style={{ width: 48 }} onBlur={e => { if (e.target.value !== String(row.rate)) void saveRate(row.skuId, e.target.value); }} /></td>
-                <td style={cell}>{row.skuId}</td>
-                <td style={{ ...cell, maxWidth: 360 }}><a href={`https://www.coupang.com/vp/products/${row.productId}?itemId=${row.itemId}&vendorItemId=${row.vendorItemId}`} target="_blank" rel="noreferrer">{row.name}</a></td>
-                <td style={cell}>{won(row.price)}</td>
-                <td style={cell}>{row.soldOut ? "품절" : won(row.stock)}</td>
-                <td style={cell}>{won(row.search7)}</td>
-                <td style={cell}>{won(row.clicks7)}</td>
-                <td style={cell}>{won(row.cart7)}</td>
-                <td style={cell}>{won(row.sales14)}</td>
-                <td style={cell}>{row.reviews}</td>
-                <td style={cell}>{row.cost == null ? "-" : won(row.cost)}</td>
-                <td style={cell}>{row.supplyPrice == null ? "-" : won(row.supplyPrice)}</td>
-                <td style={{ ...cell, fontWeight: 600, color: row.margin == null ? wmsColors.muted : row.margin < 0 ? "#c0392b" : wmsColors.ink }} title="쿠팡공급가 − 원가(부가세 포함 기준)">{row.margin == null ? "-" : `${won(row.margin)}`}</td>
-                <td style={cell}><button style={{ ...wmsGhostButton, padding: "2px 8px", fontSize: 12 }} onClick={() => void toggleEnded(row.skuId, true, row.name)}>공급종료</button></td>
-                <td style={cell}>{row.note}</td>
-              </tr>
-            ))}
+            {rows.slice(0, 500).map(row => {
+              const low = row.soldOut || row.stock < view!.slowStock;
+              const memo = row.note.replace(/^잘 팔림 · /, "").replace(/^판매로 /, "");
+              const sub = { color: wmsColors.muted, fontSize: 12, marginTop: 3 };
+              return (
+                <tr key={`${row.skuId}-${row.vendorItemId}`}>
+                  <td style={cell}><input type="checkbox" checked={isChecked(row)} onChange={e => setChecked(c => ({ ...c, [row.skuId]: e.target.checked }))} /></td>
+                  <td style={cell}>{row.image ? (
+                    <a href={coupangImageUrl(row.image)} target="_blank" rel="noreferrer" title="누르면 크게 보기">
+                      <img src={coupangThumbUrl(row.image)} alt="대표이미지" loading="lazy" width={96} height={96} style={{ display: "block", margin: "0 auto", objectFit: "cover", borderRadius: 8, border: `1px solid ${wmsColors.border}` }} />
+                    </a>
+                  ) : <span style={sub}>없음</span>}</td>
+                  <td style={cell}>
+                    <a href={`https://www.coupang.com/vp/products/${row.productId}?itemId=${row.itemId}&vendorItemId=${row.vendorItemId}`} target="_blank" rel="noreferrer" style={{ color: wmsColors.ink, fontSize: 14, lineHeight: 1.4 }}>{row.name}</a>
+                    <div style={sub}>SKU {row.skuId}</div>
+                    <div style={sub}>판매가 {won(row.price)} · 원가 {row.cost == null ? "-" : won(row.cost)} · 공급가 {row.supplyPrice == null ? "-" : won(row.supplyPrice)}</div>
+                    <div style={sub}>7일 검색 {won(row.search7)} · 클릭 {won(row.clicks7)} · 장바구니 {won(row.cart7)}</div>
+                  </td>
+                  <td style={cell}>
+                    <span style={/적음|품절/.test(memo) ? { display: "inline-block", background: wmsColors.warnSoft, color: wmsColors.warnText, borderRadius: 6, padding: "2px 7px" } : {}}>
+                      {memo.split(" · ").map(line => <span key={line} style={{ display: "block", whiteSpace: "nowrap" }}>{line}</span>)}
+                    </span>
+                  </td>
+                  <td style={{ ...number, color: low ? wmsColors.warn : wmsColors.ink }}>{row.soldOut ? "품절" : won(row.stock)}</td>
+                  <td style={number}>{won(row.sales14)}</td>
+                  <td style={{ ...number, color: row.margin == null ? wmsColors.muted : row.margin < 0 ? "#c0392b" : wmsColors.ink }} title="쿠팡공급가 − 원가(부가세 포함 기준)">{row.margin == null ? "-" : won(row.margin)}</td>
+                  <td style={{ ...cell, whiteSpace: "nowrap" }}><input key={`${row.skuId}-${row.rate}`} defaultValue={row.rate} inputMode="numeric" style={{ width: 44, padding: 4, textAlign: "center", border: `1px solid ${wmsColors.borderStrong}`, borderRadius: 8 }} onBlur={e => { if (e.target.value !== String(row.rate)) void saveRate(row.skuId, e.target.value); }} /> %</td>
+                  <td style={cell}><button style={{ ...wmsGhostButton, padding: "4px 8px", fontSize: 12, whiteSpace: "nowrap" }} onClick={() => void toggleEnded(row.skuId, true, row.name)}>공급종료</button></td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         {rows.length > 500 ? <p style={{ color: wmsColors.muted }}>앞 500개만 보입니다(검색으로 좁혀 주세요). 쿠폰 파일에는 체크된 전부가 들어갑니다.</p> : null}
