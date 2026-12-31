@@ -3,6 +3,7 @@ import PromoPanel from "./PromoPanel";
 import OpportunityPanel from "./OpportunityPanel";
 import SnsPanel from "./SnsPanel";
 import TodaySummary from "./TodaySummary";
+import Fold from "./Fold";
 
 export const metadata = { title: "마케팅 · NOID-B OS" };
 
@@ -11,15 +12,10 @@ export default function MarketingPage() {
   return (
     <main className="shell">
       <AppNavigation active="marketing" />
-      <header style={{ marginBottom: 20 }}>
-        <p className="eyebrow">MARKETING</p>
-        <h1>마케팅</h1>
-        <p>쿠폰·홍보를 한곳에서 합니다.</p>
-      </header>
       <TodaySummary />
       <OpportunityPanel />
-      <SnsPanel />
-      <PromoPanel />
+      <Fold title="② 홍보 · SNS 하루 계획"><SnsPanel /></Fold>
+      <Fold title="③ 상품 홍보 글 만들기"><PromoPanel /></Fold>
     </main>
   );
 }

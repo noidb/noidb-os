@@ -103,12 +103,8 @@ export default function OpportunityPanel() {
   const cell = { padding: "6px 8px", borderBottom: `1px solid ${wmsColors.border}`, fontSize: 13, verticalAlign: "middle" as const, textAlign: "center" as const };
   const number = { ...cell, fontSize: 17 };
   return (
-    <section id="coupon" style={{ padding: 20, margin: "0 auto 24px", background: "#fff", border: `1px solid ${wmsColors.border}`, borderRadius: 14, color: wmsColors.ink }}>
-      <h2 style={{ fontSize: 21, marginBottom: 4 }}>① 쿠폰 · 자동 분류</h2>
-      <p style={{ color: wmsColors.muted, marginTop: 0 }}>
-        쿠팡 광고센터 &apos;상품 기회 탐색&apos;(최근 7일 검색·클릭, 14일 판매, 쿠팡 재고)을 읽어 나눕니다. 쿠팡 설정은 바꾸지 않고 읽기만 합니다.
-        단종·마케팅 제외 상품과 제품DB에 옵션ID가 없는 상품은 빠집니다.
-      </p>
+    <section id="coupon" style={{ padding: "14px 20px", margin: "0 auto 10px", background: "#fff", border: `1px solid ${wmsColors.border}`, borderRadius: 14, color: wmsColors.ink }}>
+      <h2 style={{ fontSize: 21, margin: 0 }}>① 쿠폰 · 자동 분류</h2>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "12px 0" }}>
         <button style={wmsPrimaryButton} disabled={Boolean(busy)} onClick={readFromCoupang}>{busy === "read" ? "읽는 중…" : "쿠팡에서 읽기"}</button>
         <button style={wmsPrimaryButton} disabled={Boolean(busy) || !selected.length} onClick={makeCoupon}>체크한 {selected.length}개 쿠폰 파일 만들기</button>

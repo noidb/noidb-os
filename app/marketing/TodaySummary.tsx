@@ -18,12 +18,11 @@ export default function TodaySummary() {
   const couponCount = rows.filter(row => row.group === "slow" && row.rate > 0).length;
   const hotCount = rows.filter(row => row.group === "hot").length;
   const captured = view?.capturedAt ? new Date(view.capturedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "";
-  const box = { padding: "12px 16px", border: `1px solid ${wmsColors.border}`, borderRadius: 12, background: "#fff", minWidth: 150 };
+  const box = { padding: "8px", border: `1px solid ${wmsColors.border}`, borderRadius: 12, background: "#fff" };
   return (
-    <section style={{ margin: "0 auto 24px" }}>
-      <h2 style={{ fontSize: 21, margin: "0 0 10px" }}>오늘의 할 일</h2>
+    <section aria-label="오늘의 할 일" style={{ margin: "0 auto 10px", textAlign: "center" }}>
       {failed ? <p style={{ color: wmsColors.muted }}>요약을 불러오지 못했습니다. 아래 쿠폰 화면은 그대로 쓸 수 있습니다.</p> : null}
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
         <a href="#coupon" style={{ ...box, textDecoration: "none", color: "inherit" }}>
           <div style={{ fontSize: 13, color: wmsColors.muted }}>쿠폰 걸 상품</div>
           <strong style={{ fontSize: 22 }}>{view ? `${couponCount.toLocaleString("ko-KR")}개` : "…"}</strong>

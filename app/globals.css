@@ -1374,3 +1374,7 @@ html,body{overflow-x:clip}
 
 /* 2026-12-29 마우스 PC에서는 '파일에서 고르기'를 숨긴다(붙여넣기·끌어놓기 사용). 휴대폰은 그 버튼이 유일한 방법이라 남긴다. */
 @media (hover: hover) and (pointer: fine) { .touchOnly { display: none !important; } }
+
+/* 2026-12-31 마케팅 접는 칸: 제목은 접기 줄에 있으니 안쪽 제목은 숨김 */
+.marketingFoldBody>section{margin:6px 0 0!important}
+.marketingFoldBody>section>h2{display:none}
