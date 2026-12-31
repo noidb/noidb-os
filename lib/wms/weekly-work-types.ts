@@ -84,6 +84,8 @@ export interface WeeklyWorkspace {
   statusListCleared?: import("./discontinue-lists").StatusListCleared;
   /** 단종해제 대상 중 '단종해제 신청 완료'를 누른 SKU(SKU → 신청 시각, 2026-10-20). 쿠팡 승인 전까지 목록에 남기고 색만 다르게 보인다. */
   statusListRequested?: Partial<Record<"discontinue" | "release", Record<string, string>>>;
+  /** 단종해제 메일을 보낸 SKU(SKU → 보낸 시각). 24시간 안 재발송을 막는다. */
+  releaseMailSent?: Record<string, string>;
   /** 마지막 '목록 비우기' 때 함께 지운 신청완료 표시(되살리기용). */
   statusListRequestedPruned?: Partial<Record<"discontinue" | "release", { at: string; marks: Record<string, string> }>>;
   /** 미납분을 이미 거래처에 보낸 발주(입고대기·입고지연)로 처리한 기록. 미납 줄 키별. */

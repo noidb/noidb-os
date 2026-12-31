@@ -20,6 +20,7 @@ import type {
 } from "@/lib/wms/logistics-receipts";
 import styles from "./shipments.module.css";
 import DiscontinueByCode from "./DiscontinueByCode";
+import { RELEASE_MAIL_FROM, RELEASE_MAIL_TO, releaseMailSubject, releaseMailText } from "@/lib/wms/release-mail";
 import { saveReceiptTabCounts } from "@/lib/wms/receipt-tab-counts";
 import { discontinueActionFor, isHandledMissStatus } from "@/lib/wms/missed-line-handled";
 import { readLastView, saveLastView } from "@/lib/wms/last-view-cache";
@@ -265,6 +266,10 @@ export default function ShipmentReceiptsPage() {
   const [routingKeys, setRoutingKeys] = useState<Record<string, boolean>>({});
   // 단종해제 SKU 직접 추가 입력칸(2026-10-22)
   const [releaseInput, setReleaseInput] = useState("");
+  // 2026-12-31: 단종해제 메일로 보낼 SKU 체크. 손대지 않은 줄은 '신청 전'만 체크된 상태.
+  const [releasePick, setReleasePick] = useState<Record<string, boolean>>({});
+  const [releaseMailOpen, setReleaseMailOpen] = useState(false);
+  const [releaseMailResult, setReleaseMailResult] = useState<{ ok: boolean; text: string } | null>(null);
   // 2026-10-11: '마케팅 제외'는 그 줄만 잠깐 막고, 성공하면 화면에서 바로 뺀다(전체 새로 불러오기 없음).
   const [skuExcludePending, setSkuExcludePending] = useState<Record<string, boolean>>({});
   const [skuExcludedNow, setSkuExcludedNow] = useState<Record<string, boolean>>({});
@@ -751,7 +756,7 @@ export default function ShipmentReceiptsPage() {
         : action === "undo" ? `SKU ${skuId} 확인을 되돌렸습니다.`
         : action === "clear-one" ? `SKU ${skuId}를 단종해제 대상에서 지웠습니다.`
         : action === "clear-many" ? `정상으로 바뀐 ${list?.keys.length || 0}개를 단종해제 대상에서 지웠습니다. 잘못 지웠으면 아래 '되살리기'를 누르세요.`
-        : action === "mark-requested" ? `단종해제 신청완료로 표시했습니다(${list?.skuIds?.length || 0}개). 쿠팡에서 정상으로 바뀐 것을 확인하면 줄마다 '삭제'를 누르세요.`
+        : action === "mark-requested" ? `단종해제 신청완료로 표시했습니다(${list?.skuIds?.length || 0}개). 쿠팡에서 정상으로 바뀐 것을 확인하면 줄마다 '빼기'를 누르세요.`
         : list?.kind === "discontinue" ? "단종 대상 목록을 비웠습니다."
         : "단종해제 대상 목록을 비웠습니다.",
       );
@@ -1004,6 +1009,29 @@ export default function ShipmentReceiptsPage() {
       setRoutingKeys((current) => {
         const next = { ...current };
         delete next["release-file"];
+        return next;
+      });
+    }
+  }
+  // 2026-12-31: 체크한 SKU를 noidb@naver.com에서 쿠팡 담당자에게 보낸다(확인 창에서 '보내기'를 눌렀을 때만).
+  async function sendReleaseMail(skuIds: string[]) {
+    if (fixture || !skuIds.length) return;
+    setReleaseMailResult(null);
+    setRoutingKeys((current) => ({ ...current, "release-mail": true }));
+    try {
+      const response = await fetch("/api/wms/logistics/release-mail", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ skuIds }) });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || "메일을 보내지 못했습니다.");
+      setPayload((current) => current && { ...current, statusListRequested: data.statusListRequested || current.statusListRequested });
+      setReleasePick({});
+      setReleaseMailOpen(false);
+      setReleaseMailResult({ ok: true, text: `✅ ${data.count}건 메일을 보냈어요. noidb@naver.com 받은메일함에도 사본이 와요.` });
+    } catch (cause) {
+      setReleaseMailResult({ ok: false, text: `❌ ${cause instanceof Error ? cause.message : "메일을 보내지 못했습니다."}` });
+    } finally {
+      setRoutingKeys((current) => {
+        const next = { ...current };
+        delete next["release-mail"];
         return next;
       });
     }
@@ -2187,201 +2215,158 @@ export default function ShipmentReceiptsPage() {
                 }}
               />
             )}
-            {[
-              { kind: "release" as const, title: "단종해제 대상 SKU", rows: releaseList, help: "제품DB 현재상태가 '과재고'·'재고있음'이 들어가거나 정상전환대상인데 발주가능상태가 정상이 아닌 SKU, 메모로 주신 SKU, 화면에서 단종해제를 누르거나 직접 추가한 SKU예요.", done: "단종해제 신청 완료 · 목록 비우기" },
-            ].map((section) => (
-              <section key={section.kind}>
-                <h2 className={styles.listTitle}>
-                  {section.title} <span>{section.rows.length}건</span>
-                </h2>
-                <p className={styles.meta}>
-                  {section.help} {section.kind === "release" ? "표를 드래그해서 복사하거나, 많으면 엑셀 파일로 받으세요." : "아래 버튼으로 단종신청 엑셀과 공문을 만드세요."}
-                  {section.kind === "release" && payload?.statusLists?.reregisteredExcluded?.length ? ` 재등록 대상 SKU(실적저조SKU·그 외 재등록SKU·판매중지SKU 탭 등) ${payload.statusLists.reregisteredExcluded.length}건은 해제가 아니라 신규 재등록 대상이라 뺐습니다.` : ""}
-                </p>
-                {section.rows.length > 0 ? (<>
-                <div className={`${styles.tableWrap} ${styles.copyScroll}`}>
-                  <table className={`${styles.table} ${styles.copyTable}`} aria-label={section.title}>
-                    <thead>
-                      <tr>
-                        <th>SKU ID</th>
-                        <th>상품명</th>
-                        <th className={styles.orderableCol} title={latestOrderable ? `최신파일 ${new Date(latestOrderable.fileMtime).toLocaleString("ko-KR")}` : "제품DB 값 · 작업센터 '최신정보 업데이트'에서 상품공급상태 최신파일을 반영하면 쿠팡 최신값이 됩니다"}>
-                          발주상태{latestOrderable ? "" : " (DB)"}
-                        </th>
-                        {section.kind === "release" && <th className={styles.deleteCol} aria-label="삭제" />}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(() => {
-                        // 단종해제: 신청 전 줄을 위에, 신청완료 줄은 신청 시각별로 묶어 색을 다르게(2026-10-20).
-                        const requested = section.kind === "release" ? payload?.statusListRequested?.release || {} : {};
-                        const fresh = section.rows.filter((row) => !requested[row.skuId]);
-                        const batches = new Map<string, typeof section.rows>();
-                        for (const row of section.rows) if (requested[row.skuId]) batches.set(requested[row.skuId], [...(batches.get(requested[row.skuId]) || []), row]);
-                        const groups: Array<{ at: string; rows: typeof section.rows }> = [
-                          ...(fresh.length ? [{ at: "", rows: fresh }] : []),
-                          ...[...batches.entries()].sort(([left], [right]) => right.localeCompare(left)).map(([at, rows]) => ({ at, rows })),
-                        ];
-                        const showHeads = section.kind === "release" && batches.size > 0;
-                        return groups.flatMap((group) => [
-                          ...(showHeads ? [
-                            <tr key={`head-${group.at || "fresh"}`} className={`${styles.groupHead} ${group.at ? styles.groupHeadDone : ""}`}>
-                              <td colSpan={4}>
-                                {group.at
-                                  ? `단종해제 신청완료 · ${new Date(group.at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${group.rows.length}개`
-                                  : `신청 전 · ${group.rows.length}개`}
-                              </td>
-                            </tr>,
-                          ] : []),
-                          ...group.rows.map((item) => (
-                        <tr key={item.skuId} className={group.at ? styles.requestedRow : undefined}>
-                          <td>
-                            {item.skuId}
-                          </td>
-                          <td>{item.productName}</td>
-                          {(() => {
-                            // 단종 대상은 '정상이 아님', 단종해제 대상은 '정상'이 되면 쿠팡 처리가 끝난 것 → 세이지로 표시
-                            const value = latestOrderable ? latestOrderable.orderable[item.skuId] || "파일에 없음" : item.orderableStatus || "미확인";
-                            // 2026-10-21: 최신파일 확인이 작업센터로 옮겨져, 확인 전에는 제품DB 발주가능상태(반영된 최신값)로 판단한다.
-                            const done = (latestOrderable ? Boolean(latestOrderable.orderable[item.skuId]) : Boolean(item.orderableStatus)) && (section.kind === "release" ? value === "정상" : value !== "정상" && value !== "확인필요");
-                            return (
-                              <td className={`${styles.orderableCol} ${done ? styles.orderableDone : ""}`} title={done ? "쿠팡에서 처리 완료" : undefined}>
-                                {value}{done ? " ✓" : ""}
-                              </td>
-                            );
-                          })()}
-                          {section.kind === "release" && (
-                            <td className={styles.deleteCol}>
-                              <button
-                                type="button"
-                                className="softPinkButton"
-                                title="쿠팡에서 정상전환된 것을 확인한 SKU를 목록에서 지웁니다."
-                                disabled={routingKeys[`supply:${item.skuId}`]}
-                                onClick={() => void supplyCheck("clear-one", item.skuId, item.productName, { kind: "release", keys: [item.key] })}
-                              >
-                                {routingKeys[`supply:${item.skuId}`] ? "…" : "삭제"}
-                              </button>
-                            </td>
-                          )}
-                        </tr>
-                          )),
-                        ]);
-                      })()}
-                    </tbody>
-                  </table>
-                </div>
-                {section.kind === "release" && !fixture && (() => {
-                  // 2026-10-29 사용자 요청: 쿠팡에서 이미 '정상'으로 바뀐 줄은 표시만 해 두고, 지우는 건 사용자가 버튼으로 직접 한다.
-                  const normalRows = section.rows.filter((row) => (latestOrderable ? latestOrderable.orderable[row.skuId] : row.orderableStatus) === "정상");
-                  return (
+            {/* 2026-12-31 사용자 요청: 단종해제 목록을 위 '단종 신청 목록'과 같은 모양으로(체크박스·전체 체크), 체크한 SKU를 메일로 보낸다. */}
+            {(() => {
+              const rows = releaseList;
+              const requested = payload?.statusListRequested?.release || {};
+              const isPicked = (skuId: string) => releasePick[skuId] ?? !requested[skuId];
+              const picked = rows.filter((row) => isPicked(row.skuId));
+              const unpicked = rows.length - picked.length;
+              // 2026-12-31 사용자 요청: 묶음 제목 줄 없이 한 줄에 하나(1단). 신청 상태는 칸으로, 신청 전이 위.
+              const sorted = [...rows].sort((left, right) => (requested[left.skuId] ? 1 : 0) - (requested[right.skuId] ? 1 : 0) || String(requested[right.skuId] || "").localeCompare(String(requested[left.skuId] || "")));
+              const orderableOf = (row: (typeof rows)[number]) => latestOrderable ? latestOrderable.orderable[row.skuId] || "파일에 없음" : row.orderableStatus || "미확인";
+              // 쿠팡에서 이미 '정상'으로 바뀐 줄은 표시만 해 두고, 지우는 건 버튼으로 직접 한다(2026-10-29).
+              const normalRows = rows.filter((row) => (latestOrderable ? latestOrderable.orderable[row.skuId] : row.orderableStatus) === "정상");
+              const sending = Boolean(routingKeys["release-mail"]);
+              const linkStyle = { border: 0, background: "none", padding: 0, color: "inherit", textDecoration: "underline", cursor: "pointer", font: "inherit" } as const;
+              return (
+                <section>
+                  <h2 className={styles.listTitle}>단종해제 목록 <span>{rows.length}건</span></h2>
+                  <p className={styles.meta}>
+                    {latestOrderable ? `발주상태는 쿠팡 최신 공급상태 파일(${new Date(latestOrderable.fileMtime).toLocaleString("ko-KR")}) 기준이에요.` : "발주상태는 제품DB 시트에 적힌 값이에요."}{" "}
+                    <button type="button" className="softBeigeButton" style={{ borderRadius: "8px", padding: "2px 10px", fontSize: "12px" }} disabled={routingKeys["supply:latest-orderable"]} onClick={() => void checkLatestOrderable()}>
+                      {routingKeys["supply:latest-orderable"] ? "읽는 중…" : latestOrderable ? "다시 확인" : "쿠팡 최신파일로 확인"}
+                    </button>
+                    {payload?.statusLists?.reregisteredExcluded?.length ? ` 재등록 대상 ${payload.statusLists.reregisteredExcluded.length}건은 뺐어요.` : ""}
+                  </p>
+                  {rows.length > 0 ? (
                     <>
-                      <p className={styles.meta} style={{ margin: "8px 0 4px" }}>
-                        {normalRows.length
-                          ? `정상으로 바뀐 SKU ${normalRows.length}개 (표에 ✓ 표시). 확인하고 아래 버튼으로 지우세요.`
-                          : latestOrderable ? "쿠팡 최신 파일 기준으로 정상으로 바뀐 SKU가 없습니다." : "표의 발주상태는 제품DB 시트 값입니다. 시트에 반영이 안 된 SKU가 있으면 '쿠팡 최신파일로 확인'을 누르세요."}
-                      </p>
-                      <div className={styles.pairButtons}>
-                        <button
-                          type="button"
-                          className={`softBeigeButton ${styles.fullButton}`}
-                          title="상품공급상태 최신 파일을 읽어 표의 발주상태를 쿠팡 값으로 바꿔 보여 줍니다(시트는 바꾸지 않음)."
-                          disabled={routingKeys["supply:latest-orderable"]}
-                          onClick={() => void checkLatestOrderable()}
-                        >
-                          {routingKeys["supply:latest-orderable"] ? "읽는 중…" : latestOrderable ? "쿠팡 최신파일로 다시 확인" : "쿠팡 최신파일로 확인"}
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", margin: "8px 0 6px", flexWrap: "wrap" }}>
+                        <button type="button" className="softBeigeButton" style={{ borderRadius: "8px", padding: "6px 14px", fontSize: "13px", fontWeight: 800 }} disabled={sending}
+                          onClick={() => { setReleaseMailOpen(false); setReleasePick(Object.fromEntries(rows.map((row) => [row.skuId, unpicked > 0]))); }}>
+                          {unpicked ? "전체 체크" : "전체 해제"}
                         </button>
-                        <button
-                          type="button"
-                          className={`softPinkButton ${styles.fullButton}`}
-                          title="발주상태가 정상인 줄만 목록에서 지웁니다. 다른 줄은 그대로 둡니다."
-                          disabled={!normalRows.length || routingKeys["supply:clear-many:release"]}
-                          onClick={() => {
-                            if (!window.confirm(`정상으로 바뀐 ${normalRows.length}개를 단종해제 대상에서 지웁니다.\n\n(잘못 지우면 아래 '되살리기'로 돌릴 수 있습니다.)`)) return;
-                            void supplyCheck("clear-many", "", "", { kind: "release", keys: normalRows.map((row) => row.key) });
-                          }}
-                        >
-                          {routingKeys["supply:clear-many:release"] ? "지우는 중…" : `정상으로 바뀐 ${normalRows.length}개 지우기`}
-                        </button>
+                        <span className={styles.meta} style={{ margin: 0 }}>체크 {picked.length}건{unpicked ? ` · 남겨 둘 것 ${unpicked}건` : ""}</span>
+                      </div>
+                      <div className={`${styles.tableWrap} ${styles.copyScroll}`}>
+                        <table className={`${styles.table} ${styles.copyTable}`} aria-label="단종해제 목록">
+                          <thead>
+                            <tr>
+                              <th className={styles.checkCol} aria-label="선택" />
+                              <th>SKU ID</th>
+                              <th>상품명</th>
+                              <th>신청</th>
+                              <th className={styles.orderableCol}>발주상태</th>
+                              <th className={styles.deleteCol} aria-label="빼기" />
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {sorted.map((item) => {
+                                const value = orderableOf(item);
+                                const done = normalRows.some((row) => row.skuId === item.skuId);
+                                return (
+                                  <tr key={item.skuId} className={requested[item.skuId] ? styles.requestedRow : undefined}>
+                                    <td className={styles.checkCol}>
+                                      <input type="checkbox" checked={isPicked(item.skuId)} disabled={sending} aria-label={`SKU ${item.skuId} 선택`}
+                                        onChange={() => { setReleaseMailOpen(false); setReleasePick((current) => ({ ...current, [item.skuId]: !isPicked(item.skuId) })); }} />
+                                    </td>
+                                    <td className={styles.skuCell}>{item.skuId}</td>
+                                    <td>{item.productName}</td>
+                                    <td style={{ whiteSpace: "nowrap" }}>{requested[item.skuId] ? `완료 ${new Date(requested[item.skuId]).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })}` : "신청 전"}</td>
+                                    <td className={`${styles.orderableCol} ${done ? styles.orderableDone : ""}`} title={done ? "쿠팡에서 처리 완료" : undefined}>{value}{done ? " ✓" : ""}</td>
+                                    <td className={styles.deleteCol}>
+                                      <button type="button" className="softPinkButton" title="쿠팡에서 정상전환된 것을 확인한 SKU를 목록에서 뺍니다." disabled={sending || routingKeys[`supply:${item.skuId}`]}
+                                        onClick={() => void supplyCheck("clear-one", item.skuId, item.productName, { kind: "release", keys: [item.key] })}>
+                                        {routingKeys[`supply:${item.skuId}`] ? "…" : "빼기"}
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                          </tbody>
+                        </table>
                       </div>
                     </>
-                  );
-                })()}
-                {section.kind === "release" && (() => {
-                  // 2026-10-23 사용자 요청: 신청 전 SKU만 / 신청완료까지 전체를 나눠서 받는다.
-                  const requested = payload?.statusListRequested?.release || {};
-                  const freshCount = section.rows.filter((row) => !requested[row.skuId]).length;
-                  return (
+                  ) : <p className={styles.empty}>단종해제할 SKU가 없습니다.</p>}
+                  {!fixture && (
                     <>
-                    <div className={styles.pairButtons}>
-                      <button type="button" className={`softSageButton ${styles.fullButton}`} disabled={routingKeys["release-file"] || !freshCount} onClick={() => void downloadReleaseFile("fresh")}>
-                        {routingKeys["release-file"] ? "만드는 중…" : `신청 전만 엑셀 (${freshCount}개)`}
-                      </button>
-                      <button type="button" className={`softApricotButton ${styles.fullButton}`} disabled={routingKeys["release-file"] || !section.rows.length} onClick={() => void downloadReleaseFile("all")}>
-                        {routingKeys["release-file"] ? "만드는 중…" : `전체 엑셀 (${section.rows.length}개)`}
-                      </button>
-                    </div>
-                    <div style={{ marginTop: "8px" }}>
-                      <OpenFolderButton folder="release" label="단종해제 폴더 열기" className={`softBeigeButton ${styles.fullButton}`} style={{ width: "100%" }} />
-                      <p className={styles.meta}><FolderInstallLink /></p>
-                    </div>
+                      <label className={styles.meta} style={{ display: "block", marginTop: "8px", fontWeight: 700 }}>
+                        SKU 직접 추가 <span style={{ fontWeight: 400 }}>· 재고가 있어 해제할 SKU ID를 한 줄에 하나씩 붙여넣으세요.</span>
+                      </label>
+                      <textarea
+                        value={releaseInput}
+                        onChange={(event) => setReleaseInput(event.target.value)}
+                        rows={3}
+                        placeholder={"40117827"}
+                        style={{ width: "100%", boxSizing: "border-box", border: "1px solid #d8d3cc", borderRadius: "8px", padding: "8px", fontSize: "13px", fontFamily: "inherit" }}
+                      />
+                      {releaseInput.trim() && (
+                        <button type="button" className={`softBeigeButton ${styles.fullButton}`} style={{ marginTop: "4px" }} disabled={routingKeys["supply:add-release"]} onClick={() => void addReleaseSkus()}>
+                          {routingKeys["supply:add-release"] ? "추가하는 중…" : "단종해제 대상에 추가"}
+                        </button>
+                      )}
                     </>
-                  );
-                })()}
-                <div className={styles.pairButtons}>
-                  {section.kind === "release" && (() => {
-                    const requested = payload?.statusListRequested?.release || {};
-                    const freshIds = section.rows.filter((row) => !requested[row.skuId]).map((row) => row.skuId);
-                    return (
-                      <button
-                        type="button"
-                        className={`softBeigeButton ${styles.fullButton}`}
-                        title="신청한 SKU를 목록에 그대로 두고 색으로 표시합니다. 쿠팡에서 정상으로 바뀌면 줄마다 '삭제'를 누르세요."
-                        disabled={!freshIds.length || routingKeys["supply:mark-requested:release"]}
-                        onClick={() => void supplyCheck("mark-requested", "", "", { kind: "release", keys: [], skuIds: freshIds })}
-                      >
-                        {routingKeys["supply:mark-requested:release"] ? "저장 중…" : freshIds.length ? `단종해제 신청 완료 (${freshIds.length}개)` : "단종해제 신청 완료"}
+                  )}
+                  {!fixture && rows.length > 0 && (
+                    <div className={styles.pairButtons}>
+                      <button type="button" className={`softSageButton ${styles.fullButton}`} disabled={!picked.length || sending} onClick={() => { setReleaseMailResult(null); setReleaseMailOpen(true); }}>
+                        단종해제 메일 보내기 ({picked.length}건)
                       </button>
-                    );
-                  })()}
-                  <button
-                    type="button"
-                    className={`softPinkButton ${styles.fullButton}`}
-                    disabled={routingKeys[`supply:clear-list:${section.kind}`]}
-                    onClick={() => {
-                      // 단종해제는 승인된 SKU만 하나씩 지우기로 함 — 전부 비우기는 한 번 더 묻는다(2026-10-20 실수로 비움).
-                      if (section.kind === "release" && !window.confirm(`단종해제 대상 ${section.rows.length}건을 모두 비웁니다.\n\n승인(정상전환)된 SKU만 지우려면 취소하고 줄마다 '삭제'를 누르세요.`)) return;
-                      void supplyCheck("clear-list", "", "", { kind: section.kind, keys: section.rows.map((row) => row.key) });
-                    }}
-                  >
-                    {section.kind === "release" ? "목록 비우기" : section.done}
-                  </button>
-                </div>
-                </>) : <p className={styles.empty}>단종해제할 SKU가 없습니다.</p>}
-                {section.kind === "release" && !fixture && (
-                  <>
-                    <label className={styles.meta} style={{ display: "block", marginTop: "8px", fontWeight: 700 }}>
-                      SKU 직접 추가 <span style={{ fontWeight: 400 }}>· 재고가 있어 해제할 SKU ID를 한 줄에 하나씩 붙여넣으세요.</span>
-                    </label>
-                    <textarea
-                      value={releaseInput}
-                      onChange={(event) => setReleaseInput(event.target.value)}
-                      rows={3}
-                      placeholder={"40117827"}
-                      style={{ width: "100%", boxSizing: "border-box", border: "1px solid #d8d3cc", borderRadius: "8px", padding: "8px", fontSize: "13px", fontFamily: "inherit" }}
-                    />
-                    <button
-                      type="button"
-                      className={`softSageButton ${styles.fullButton}`}
-                      disabled={!releaseInput.trim() || routingKeys["supply:add-release"]}
-                      onClick={() => void addReleaseSkus()}
-                      style={{ width: "100%", minHeight: "40px", fontSize: "14px", fontWeight: 800, borderRadius: "8px" }}
-                    >
-                      {routingKeys["supply:add-release"] ? "추가하는 중…" : "단종해제 대상에 추가"}
-                    </button>
-                  </>
-                )}
-              </section>
-            ))}
+                      <button type="button" className={`softPinkButton ${styles.fullButton}`} disabled={sending || routingKeys["supply:clear-list:release"]}
+                        onClick={() => {
+                          // 승인된 SKU만 하나씩 빼기로 함 — 전부 비우기는 한 번 더 묻는다(2026-10-20 실수로 비움).
+                          if (!window.confirm(`단종해제 대상 ${rows.length}건을 모두 비웁니다.\n\n승인(정상전환)된 SKU만 빼려면 취소하고 줄마다 '빼기'를 누르세요.`)) return;
+                          void supplyCheck("clear-list", "", "", { kind: "release", keys: rows.map((row) => row.key) });
+                        }}>
+                        목록 비우기
+                      </button>
+                    </div>
+                  )}
+                  {releaseMailOpen && picked.length > 0 && (
+                    <div role="dialog" aria-label="메일 보내기 확인" style={{ marginTop: "8px", padding: "12px", borderRadius: "8px", border: "2px solid #60766a", background: "#f7f4f0", fontSize: "13px", lineHeight: 1.7 }}>
+                      <strong style={{ fontSize: "15px" }}>이 메일을 보낼까요?</strong>
+                      <div>보내는 사람: {RELEASE_MAIL_FROM}</div>
+                      <div>받는 사람: {RELEASE_MAIL_TO.join(", ")}</div>
+                      <div>제목: {releaseMailSubject(picked.length)}</div>
+                      <div>첨부: 단종해제 SKU리스트 엑셀</div>
+                      <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", background: "#fff", borderRadius: "8px", padding: "8px", maxHeight: "220px", overflow: "auto" }}>{releaseMailText(picked)}</pre>
+                      <div className={styles.pairButtons}>
+                        <button type="button" className={`softApricotButton ${styles.fullButton}`} disabled={sending} onClick={() => setReleaseMailOpen(false)}>취소</button>
+                        <button type="button" className={`softSageButton ${styles.fullButton}`} disabled={sending} onClick={() => void sendReleaseMail(picked.map((row) => row.skuId))}>
+                          {sending ? "보내는 중…" : "보내기"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {releaseMailResult && (
+                    <p role={releaseMailResult.ok ? "status" : "alert"} className={styles.meta} style={{ fontSize: "13px", fontWeight: 700, color: releaseMailResult.ok ? "#3f5a4b" : "#b33f35" }}>{releaseMailResult.text}</p>
+                  )}
+                  <div style={{ marginTop: "8px" }}>
+                    <OpenFolderButton folder="release" label="단종해제 폴더 열기" className={`softBeigeButton ${styles.fullButton}`} style={{ width: "100%" }} />
+                    <p className={styles.meta}><FolderInstallLink /></p>
+                  </div>
+                  {!fixture && rows.length > 0 && (
+                    <p className={styles.meta}>
+                      <button type="button" style={linkStyle} disabled={routingKeys["release-file"]} onClick={() => void downloadReleaseFile("all")}>
+                        {routingKeys["release-file"] ? "만드는 중…" : `전체 엑셀 받기 (${rows.length}개)`}
+                      </button>
+                      {normalRows.length > 0 && (
+                        <>
+                          {" · "}
+                          <button type="button" style={linkStyle} disabled={routingKeys["supply:clear-many:release"]}
+                            onClick={() => {
+                              if (!window.confirm(`정상으로 바뀐 ${normalRows.length}개를 단종해제 대상에서 지웁니다.\n\n(잘못 지우면 아래 '되살리기'로 돌릴 수 있습니다.)`)) return;
+                              void supplyCheck("clear-many", "", "", { kind: "release", keys: normalRows.map((row) => row.key) });
+                            }}>
+                            정상으로 바뀐 {normalRows.length}개 빼기
+                          </button>
+                        </>
+                      )}
+                    </p>
+                  )}
+                </section>
+              );
+            })()}
             {(["release", "discontinue"] as const).map((kind) => {
               const batch = payload?.statusListLastCleared?.[kind];
               if (!batch || fixture) return null;
