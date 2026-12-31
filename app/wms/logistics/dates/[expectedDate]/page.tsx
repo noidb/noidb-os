@@ -50,6 +50,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   const hanjinOpenTimerRef = useRef<number | null>(null);
   useEffect(() => () => { if (hanjinOpenTimerRef.current !== null) window.clearTimeout(hanjinOpenTimerRef.current); }, []);
   function handleHanjinPrintClick() {
+    writeAutoState(""); // 직접 출력하면 이전 '중단' 상태를 푼다
     setHanjinOpenHint(false);
     if (hanjinOpenTimerRef.current !== null) window.clearTimeout(hanjinOpenTimerRef.current);
     let left = false;
@@ -89,6 +90,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   const [shipmentNumberDrafts, setShipmentNumberDrafts] = useState<Record<string, string>>({});
   /** 쉽먼트번호 칸은 평소 접어 두고, 자동으로 못 찾았을 때만 펼친다(2026-10-21). */
   const [shipmentNumbersOpen, setShipmentNumbersOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [shipmentNumberSaveMessage, setShipmentNumberSaveMessage] = useState<string | null>(null);
   const [shipmentNumberSaveError, setShipmentNumberSaveError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<"confirm" | "dispatched" | null>(null);
@@ -227,6 +229,18 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   const [autoStartMessage, setAutoStartMessage] = useState<string | null>(null);
   const autoHanjinWaitingRef = useRef(false);
   const shipmentNextUrlRef = useRef("https://supplier.coupang.com/ibs/asn/active");
+  // 2026-12-31 사용자 요청: 쉽먼트 자동실행 '중단'. 쿠팡을 다녀와 화면이 다시 열려도 알 수 있게 브라우저에 남긴다(30분이 지나면 무시).
+  const autoKey = `noidb-shipment-auto-${expectedDate}`;
+  const [autoState, setAutoState] = useState("");
+  const readAutoState = () => {
+    const [state, at] = (window.localStorage.getItem(autoKey) || "").split(":");
+    return Date.now() - Number(at) < 30 * 60 * 1000 ? state : "";
+  };
+  const writeAutoState = (state: "run" | "stop" | "") => {
+    if (state) window.localStorage.setItem(autoKey, `${state}:${Date.now()}`); else window.localStorage.removeItem(autoKey);
+    setAutoState(state);
+  };
+  useEffect(() => { setAutoState(readAutoState()); }, [autoKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 2026-11-05: 같은 입고예정일인데 아직 어떤 발주묶음에도 담기지 않은 발주서(나중에 추가로 나온 발주)를 찾아 경고한다.
   // 출력세트(송장·바코드·동봉내역서)는 이미 담긴 묶음만 쓰므로, 이런 발주는 말없이 빠진다(11/3 15:18 발주 2건이 11/6 출력세트에서 빠진 사례).
@@ -427,6 +441,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
 
   async function handleGenerateShipment({ openCoupang = false }: { openCoupang?: boolean } = {}): Promise<boolean> {
     if (generatingShipment || !groups?.every(group => group.invoiceFileName)) return false;
+    if (openCoupang) writeAutoState("");
     if (fixtureMode) { setShipmentError("개발용 데이터에서는 실제 파일 생성 API를 호출하지 않습니다. ‘테스트 단계 기록 채우기’를 사용하세요."); return false; }
     const downloadTarget = reserveDownloadTarget();
     // 2026-12-03: 클릭하는 순간 쿠팡 쉽먼트 탭을 먼저 연다(파일 생성이 끝난 뒤 열면 브라우저가 팝업으로 막는다). 생성이 실패하면 닫는다.
@@ -489,6 +504,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
     try {
       while (Date.now() < deadline) {
         await new Promise(resolve => window.setTimeout(resolve, 5000));
+        if (readAutoState() === "stop") return;
         const response = await fetch("/api/wms/hanjin-upload/shipment-preview", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ purchaseOrderNumbers, invoiceGroups }),
@@ -500,11 +516,13 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
           continue;
         }
         setAutoStartMessage("한진 결과 확인 완료 · 쉽먼트 업로드파일을 만드는 중…");
-        if (!await handleGenerateShipment()) return;
+        if (!await handleGenerateShipment()) { writeAutoState(""); return; }
+        if (readAutoState() === "stop") return;
         setAutoStartMessage("쉽먼트파일 생성 완료 · 쿠팡 화면으로 이동합니다.");
         window.location.assign(shipmentNextUrlRef.current);
         return;
       }
+      writeAutoState("");
       setAutoStartMessage("15분 안에 한진 결과파일을 찾지 못했습니다. 한진 전용 크롬의 출력 상태를 확인한 뒤 3번 ‘쉽먼트파일 생성’을 눌러 주세요.");
     } finally {
       autoHanjinWaitingRef.current = false;
@@ -669,7 +687,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
         "쉽먼트번호를 모두 자동으로 채우지 못해 출력세트를 만들지 않았습니다.",
         missing.length ? `Label PDF에서 찾지 못함: ${missing.join(", ")} — 쿠팡에서 이 센터의 Label·내역서 PDF를 받아 지정 폴더에 저장했는지 확인해 주세요.` : "",
         mixed.length ? `번호가 맞지 않음: ${[...new Set(mixed)].join(", ")}` : "",
-        "아래 '물류센터별 묶음 상세'에서 직접 입력·저장한 뒤 다시 눌러도 됩니다.",
+        "아래 '더보기'의 '센터별 상세'에서 직접 입력·저장한 뒤 다시 눌러도 됩니다.",
       ].filter(Boolean).join("\n"));
     }
     const now = new Date().toISOString();
@@ -764,6 +782,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
       // 쉽먼트번호를 채운 최신 묶음(filledGroups)에 기록을 얹는다 — 낡은 groups에 얹으면 번호·등록기록이 지워진다.
       await updateAllGroups(group => applyOutputSetRecord(group, `02_바코드출력_${outputDateToken}_최종.xlsx`, now), filledGroups);
       setOutputSetMessage(resultMessage);
+      writeAutoState("");
     } catch (error) {
       closeReservedDownloadTarget(downloadTarget);
       setOutputSetMessage(null);
@@ -837,35 +856,85 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
   const shipmentGeneratedForAll = groups.every(group => group.shipmentFileName);
   autoOutputRef.current = () => {
     document.getElementById("output-set-step")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (readAutoState() === "stop") { setAutoStartMessage("자동실행을 중단한 상태라 출력세트를 만들지 않았습니다."); return; }
     if (shipmentGeneratedForAll && !hasUnsavedShipmentNumbers) void handleGenerateOutputSet();
     else setOutputSetError("쉽먼트파일을 먼저 생성해야 출력세트를 자동으로 만들 수 있습니다.");
   };
+  /** 중단: 사이트의 다음 단계를 멈추고, 회사 PC 도우미에도 중단 요청(클립보드)을 보낸다. 이미 끝난 일은 되돌리지 않는다. */
+  const handleAutoStop = async () => {
+    writeAutoState("stop");
+    try {
+      await navigator.clipboard.writeText(`NOIDB_STOP:${Date.now()}`);
+      window.location.href = "hanjinauto:run";
+    } catch { /* 클립보드를 못 쓰면 사이트 단계만 멈춘다 */ }
+    setAutoStartMessage("중단했습니다. 이미 나간 인쇄와 이미 만든 파일·접수는 그대로입니다.");
+  };
   const handleAutoStart = async () => {
-    const warning = invoiceGeneratedForAll
-      ? "이 날짜는 송장파일을 이미 만들었어요.\n계속하면 한진 송장이 또 출력될 수 있어요. 계속할까요?"
-      : "오늘 발주서가 다 나왔나요?\n계속하면 한진 송장이 실제로 출력돼요. 계속할까요?";
-    if (!window.confirm(warning)) return;
+    // 2026-12-31 사용자 요청: 확인하고 누르므로 "발주서가 다 나왔나요?"는 묻지 않는다. 송장을 이미 만든 날짜를 다시 누를 때만 중복 출력을 막으려고 묻는다.
+    if (invoiceGeneratedForAll && !window.confirm("이 날짜는 송장파일을 이미 만들었어요.\n계속하면 한진 송장이 또 출력될 수 있어요. 계속할까요?")) return;
+    writeAutoState("run");
     if (invoiceGeneratedForAll) {
       setAutoStartMessage("송장파일이 이미 있어 한진 출력부터 다시 이어갑니다.");
       window.location.href = "hanjinauto:run";
       void continueAfterHanjinPrint();
       return;
     }
-    if (!preview?.canGenerate) { setAutoStartMessage("송장 생성 전 확인이 필요해서 자동으로 진행하지 못했어요. 2번의 안내를 확인해 주세요."); return; }
+    if (!preview?.canGenerate) { writeAutoState(""); setAutoStartMessage("송장 생성 전 확인이 필요해서 자동으로 진행하지 못했어요. 아래 안내를 확인해 주세요."); return; }
     setAutoStartMessage("발주확정 기록 + 송장파일 생성 중…");
     const ok = await handleConfirmAndGenerateInvoice();
-    if (!ok) { setAutoStartMessage("자동 진행이 중간에 멈췄어요. 아래 빨간 안내를 확인해 주세요."); return; }
+    if (readAutoState() === "stop") return;
+    if (!ok) { writeAutoState(""); setAutoStartMessage("자동 진행이 중간에 멈췄어요. 아래 빨간 안내를 확인해 주세요."); return; }
     setAutoStartMessage("송장파일을 만들었어요. 한진 출력 결과를 기다린 뒤 쉽먼트·PDF·통합 출력문서까지 자동으로 이어갑니다.");
     window.location.href = "hanjinauto:run";
     void continueAfterHanjinPrint();
   };
-  const barcodeGeneratedForAll = groups.every(group => group.barcodeFileName);
   const outputSetGeneratedForAll = groups.every(group => group.outputSetGeneratedAt);
+  const allConfirmed = confirmedCount === purchaseOrderNumbers.length;
+  const previewBlocked = !previewLoading && !preview?.canGenerate;
+  const invoiceButtonDisabled = invoiceChainRunning || confirming || generatingInvoice || previewLoading || !preview?.canGenerate;
+  const shipmentButtonDisabled = generatingShipment || !groups.every(group => group.invoiceFileName);
+  const outputSetButtonDisabled = generatingOutputSet || hasUnsavedShipmentNumbers || !shipmentGeneratedForAll;
+  // 2026-12-03: 날짜를 주소 뒤(#noidb-date)에 실어 보내면 확장(0.9.17)이 그 날짜를 고르고 Label·내역서 받기를 자동으로 시작한다.
+  const labelPdfUrl = `https://supplier.coupang.com/ibs/asn/active#noidb-date=${encodeURIComponent(expectedDate)}`;
+  const errorText = { color: "#c0392b", fontSize: "12px", margin: "0 0 8px" };
+  const okText = { color: wmsColors.greenDark, fontSize: "12px", margin: "0 0 8px" };
+  const groupLabel = { margin: "12px 0 6px", fontSize: "11px", fontWeight: 700, color: wmsColors.muted };
+  const buttonGrid = { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px" };
+  const linkButton = { width: "100%", textDecoration: "none", boxSizing: "border-box" as const };
+  const previewBlock = (
+      <div style={{ padding: "9px", marginBottom: "8px", borderRadius: "8px", background: preview?.canGenerate ? "#f0f7f3" : "#fff4f1", fontSize: "11px", lineHeight: 1.6 }}>
+          {previewLoading ? "발주서·주소·우편번호 자동 확인 중…" : preview ? `센터 ${preview.fulfillmentCenterCount} · 예상 송장 ${preview.shippingGroupCount}건` : previewError || "확인 대기 중"}
+          {preview && <span style={{ display: "block", color: preview.canGenerate ? wmsColors.greenDark : wmsColors.warnText }}>{preview.canGenerate ? "송장 생성 준비 완료" : "송장 생성 전 확인이 필요합니다"}</span>}
+          {preview?.blockingReasons?.length ? <div style={{ color: "#b33f35", marginTop: "4px" }}>{preview.blockingReasons.join(" · ")}</div> : null}
+          {preview?.destinationResolutions?.filter(item => item.status !== "approved").map(item => (
+            <div key={`${item.fulfillmentCenterName}\0${item.sourceAddress}`} style={{ color: "#b33f35", marginTop: "6px", fontSize: "13px" }}>
+              우편번호 미등록: {item.fulfillmentCenterName} · {item.sourceAddress}{item.reason ? ` (${item.reason})` : ""}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", marginTop: "6px" }}>
+                <input
+                  inputMode="numeric"
+                  maxLength={5}
+                  placeholder="우편번호 5자리"
+                  value={postalCodeDrafts[`${item.fulfillmentCenterName}\0${item.sourceAddress}`] ?? ""}
+                  onChange={event => { const value = event.target.value.replace(/\D/g, "").slice(0, 5); setPostalCodeDrafts(current => ({ ...current, [`${item.fulfillmentCenterName}\0${item.sourceAddress}`]: value })); }}
+                  style={{ minHeight: "44px", padding: "0 10px", borderRadius: "8px", border: "1px solid #d8d3cc", fontSize: "15px", background: "#fff", color: "#252525", minWidth: 0 }}
+                />
+                <button type="button" className="softPinkButton" disabled={savingPostalCode || !/^\d{5}$/.test(postalCodeDrafts[`${item.fulfillmentCenterName}\0${item.sourceAddress}`] ?? "")} onClick={() => void handleSaveManualPostalCode(item.fulfillmentCenterName, item.sourceAddress)}>
+                  {savingPostalCode ? "저장 중…" : "우편번호 저장"}
+                </button>
+              </div>
+            </div>
+          ))}
+          {postalCodeError && <div style={{ color: "#b33f35", marginTop: "4px" }}>{postalCodeError}</div>}
+        </div>
+  );
 
   return (
     <main style={{ maxWidth: WMS_MOBILE_WIDTH, margin: "0 auto", padding: "12px 12px calc(20px + env(safe-area-inset-bottom))", fontFamily: "sans-serif", color: wmsColors.ink, background: wmsColors.background, minHeight: "100vh" }}>
-      <h1 style={{ margin: "2px 0 4px", fontSize: "20px" }}>입고예정일 {expectedDate}</h1>
-      <p style={{ margin: "0 0 14px", color: wmsColors.muted, fontSize: "12px", lineHeight: 1.6 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", margin: "2px 0 4px" }}>
+        <h1 style={{ margin: 0, fontSize: "20px" }}>입고예정일 {expectedDate}</h1>
+        {groups.length > 0 && <button type="button" className="softApricotButton" disabled={previewLoading || loadingGroups} onClick={() => void handleRefresh()} style={{ minHeight: "36px", padding: "6px 12px", fontSize: "12px", flex: "none" }}>{previewLoading || loadingGroups ? "확인 중..." : "새로고침"}</button>}
+      </div>
+      <p style={{ margin: "0 0 12px", color: wmsColors.muted, fontSize: "12px", lineHeight: 1.6 }}>
         {groups.length ? <>{fulfillmentCenters.join(", ")} · 진행 중 발주 {purchaseOrderNumbers.length}건 · SKU {skuCount}종 · 총수량 {totalQuantity}개</> : "진행 중인 발주 없음"}
         {doneGroups.length ? ` · 출고완료 발주 ${doneGroups.reduce((sum, group) => sum + group.purchaseOrderNumbers.length, 0)}건` : ""}
       </p>
@@ -887,16 +956,21 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
         </div>
       </section>}
       {groups.length > 0 && <>
-      <button type="button" className="softApricotButton" disabled={previewLoading || loadingGroups} onClick={() => void handleRefresh()} style={{ width: "100%", marginBottom: "16px" }}>
-        {previewLoading || loadingGroups ? "확인 중..." : "새로고침"}
-      </button>
-
-      {!shipmentGeneratedForAll && <button type="button" className="softSageButton" disabled={previewLoading || loadingGroups || invoiceChainRunning || confirming || generatingInvoice || generatingShipment || (!invoiceGeneratedForAll && !preview?.canGenerate)} onClick={() => void handleAutoStart()} style={{ width: "100%", marginBottom: "16px" }}>
-        오늘 발주서 다 나왔어요 (자동 진행)
+      {autoState === "run" && !outputSetGeneratedForAll && <button type="button" className="softPinkButton" onClick={() => void handleAutoStop()} style={{ width: "100%", marginBottom: "10px" }}>자동실행 중단</button>}
+      {!shipmentGeneratedForAll && autoState !== "run" && <button type="button" className="softInkButton" disabled={previewLoading || loadingGroups || invoiceChainRunning || confirming || generatingInvoice || generatingShipment || (!invoiceGeneratedForAll && !preview?.canGenerate)} onClick={() => void handleAutoStart()} style={{ width: "100%", marginBottom: "10px" }}>
+        쉽먼트 자동실행
       </button>}
-      {autoStartMessage && <p style={{ margin: "0 0 12px", padding: "10px", borderRadius: "8px", background: "#f0f7f3", fontSize: "13px", fontWeight: 700 }}>{autoStartMessage}</p>}
-      <ShipmentWorkflowStepCard step={1} title="발주확정 기록" subtitle="Supplier Hub에서 이 날짜 전체를 검색·재업로드한 뒤, 여기서는 사실만 기록합니다." status={confirmedCount === purchaseOrderNumbers.length ? "done" : "current"}>
-        <p style={{ fontSize: "12px", margin: "0 0 8px" }}>발주확정 {confirmedCount}/{purchaseOrderNumbers.length}건</p>
+      {autoStartMessage && <p style={{ margin: "0 0 10px", padding: "10px", borderRadius: "8px", background: "#f0f7f3", fontSize: "13px", fontWeight: 700 }}>{autoStartMessage}</p>}
+
+      <ShipmentWorkflowStepCard step={1} title="발주확정" status={allConfirmed ? "done" : "current"} summary={`${confirmedCount}/${purchaseOrderNumbers.length}건`} forceOpen={Boolean(confirmError)}>
+        {!allConfirmed && <>
+          {previewBlocked && previewBlock}
+          {invoiceError && <p style={errorText}>{invoiceError}</p>}
+          <p style={{ margin: "0 0 8px", fontSize: "12px", color: wmsColors.muted }}>위의 '쉽먼트 자동실행'을 누르면 자동으로 기록됩니다.</p>
+        </>}
+        <details>
+          <summary style={{ cursor: "pointer", fontSize: "12px", color: wmsColors.muted }}>발주서 검색 · 목록 ({purchaseOrderNumbers.length}건)</summary>
+          <div style={{ marginTop: "8px" }}>
         <div style={{ margin: "0 0 8px" }}>
           <textarea
             value={poSearch}
@@ -932,50 +1006,17 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
             )))}
           </ul>
         </details>
-        {confirmError && <p style={{ color: "#c0392b", fontSize: "12px" }}>{confirmError}</p>}
+          </div>
+        </details>
+        {confirmError && <p style={errorText}>{confirmError}</p>}
       </ShipmentWorkflowStepCard>
 
-      <ShipmentWorkflowStepCard step={2} title="한진 송장생성" subtitle="이 날짜 전체 발주를 한 번에 넣으면 물류센터별로 자동 분리·합배송됩니다." status={invoiceGeneratedForAll ? "done" : "current"}>
-        <div style={{ padding: "9px", marginBottom: "8px", borderRadius: "8px", background: preview?.canGenerate ? "#f0f7f3" : "#fff4f1", fontSize: "11px", lineHeight: 1.6 }}>
-          {previewLoading ? "발주서·주소·우편번호 자동 확인 중…" : preview ? `센터 ${preview.fulfillmentCenterCount} · 예상 송장 ${preview.shippingGroupCount}건` : previewError || "확인 대기 중"}
-          {preview && <span style={{ display: "block", color: preview.canGenerate ? wmsColors.greenDark : wmsColors.warnText }}>{preview.canGenerate ? "송장 생성 준비 완료" : "송장 생성 전 확인이 필요합니다"}</span>}
-          {preview?.blockingReasons?.length ? <div style={{ color: "#b33f35", marginTop: "4px" }}>{preview.blockingReasons.join(" · ")}</div> : null}
-          {preview?.destinationResolutions?.filter(item => item.status !== "approved").map(item => (
-            <div key={`${item.fulfillmentCenterName}\0${item.sourceAddress}`} style={{ color: "#b33f35", marginTop: "6px", fontSize: "13px" }}>
-              우편번호 미등록: {item.fulfillmentCenterName} · {item.sourceAddress}{item.reason ? ` (${item.reason})` : ""}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", marginTop: "6px" }}>
-                <input
-                  inputMode="numeric"
-                  maxLength={5}
-                  placeholder="우편번호 5자리"
-                  value={postalCodeDrafts[`${item.fulfillmentCenterName}\0${item.sourceAddress}`] ?? ""}
-                  onChange={event => { const value = event.target.value.replace(/\D/g, "").slice(0, 5); setPostalCodeDrafts(current => ({ ...current, [`${item.fulfillmentCenterName}\0${item.sourceAddress}`]: value })); }}
-                  style={{ minHeight: "44px", padding: "0 10px", borderRadius: "8px", border: "1px solid #d8d3cc", fontSize: "15px", background: "#fff", color: "#252525", minWidth: 0 }}
-                />
-                <button type="button" className="softPinkButton" disabled={savingPostalCode || !/^\d{5}$/.test(postalCodeDrafts[`${item.fulfillmentCenterName}\0${item.sourceAddress}`] ?? "")} onClick={() => void handleSaveManualPostalCode(item.fulfillmentCenterName, item.sourceAddress)}>
-                  {savingPostalCode ? "저장 중…" : "우편번호 저장"}
-                </button>
-              </div>
-            </div>
-          ))}
-          {postalCodeError && <div style={{ color: "#b33f35", marginTop: "4px" }}>{postalCodeError}</div>}
-        </div>
-        {invoiceError && <p style={{ color: "#c0392b", fontSize: "12px" }}>{invoiceError}</p>}
-        {lastInvoiceGeneratedLabel && <p style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 700 }}>마지막 송장생성 {lastInvoiceGeneratedLabel}{!invoiceMessage && lastInvoiceGroup?.invoiceFileName ? ` · ${lastInvoiceGroup.invoiceFileName}` : ""}</p>}
-        {invoiceMessage && <p style={{ color: wmsColors.greenDark, fontSize: "12px" }}>{invoiceMessage}</p>}
-        {/* 2026-10-21: 송장파일 생성과 한진택배 송장출력 화면 바로가기를 같은 크기로 나란히 */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px" }}>
-          <button type="button" disabled={invoiceChainRunning || confirming || generatingInvoice || previewLoading || !preview?.canGenerate} onClick={() => void handleConfirmAndGenerateInvoice()} style={{ ...wmsPrimaryButton, width: "100%", opacity: invoiceChainRunning || confirming || generatingInvoice || previewLoading || !preview?.canGenerate ? 0.5 : 1 }}>
-            {invoiceChainRunning ? "발주확정 기록 + 송장파일 생성 중..." : confirming ? "기록 중..." : generatingInvoice ? "생성 중..." : confirmedCount !== purchaseOrderNumbers.length ? `발주확정 기록 + 송장파일 생성 (${purchaseOrderNumbers.length - confirmedCount}건)` : invoiceGeneratedForAll ? "송장파일 다시 생성" : "이 날짜 송장파일 한 번에 생성"}
-          </button>
-          {/* 일반 크롬에서는 한진 오즈뷰어 오류가 나서, 컴퓨터에 등록한 'hanjinprint' 주소로 전용 크롬(전용 사용자 폴더·확장 끔)을 연다(2026-10-21). 2026-11-03: 연결 명령의 %LOCALAPPDATA%를 윈도우가 연결 주소 실행 때 잘못 읽어 일반 크롬에 탭만 생기는 문제가 있어, 설치 파일(.cmd)이 실제 폴더 주소를 적어 등록하도록 바꿨다. */}
-          <a href="hanjinauto:run" onClick={handleHanjinPrintClick} style={{ ...wmsPrimaryButton, width: "100%", background: "#f2dfd8", color: "#7f4032", border: "1px solid #dfbdb2", textDecoration: "none", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" }}>
-            송장 자동 출력
-          </a>
-        </div>
-        <p style={{ margin: "6px 0 0", fontSize: "11px", color: wmsColors.muted, textAlign: "right" }}>
-          '송장 자동 출력'은 새 송장파일을 만든 뒤 누르세요. 한진 전용 크롬이 열려 업로드부터 출력까지 자동으로 합니다. 안 열리는 컴퓨터는 <a href="/downloads/hanjin-auto-setup.cmd" download style={{ color: wmsColors.muted }}>자동 출력 설정 파일</a>을 받아 한 번 실행해 주세요.
-        </p>
+      <ShipmentWorkflowStepCard step={2} title="송장" status={shipmentGeneratedForAll ? "done" : allConfirmed ? "current" : "wait"} summary={shipmentGeneratedForAll ? lastInvoiceGeneratedLabel : preview ? `센터 ${preview.fulfillmentCenterCount} · 송장 ${preview.shippingGroupCount}건` : ""} forceOpen={Boolean(invoiceMessage || hanjinOpenHint || (allConfirmed && (invoiceError || previewBlocked && !invoiceGeneratedForAll)))}>
+        {allConfirmed && previewBlocked && !invoiceGeneratedForAll && previewBlock}
+        {invoiceError && <p style={errorText}>{invoiceError}</p>}
+        {invoiceMessage && <p style={okText}>{invoiceMessage}</p>}
+        {lastInvoiceGeneratedLabel && <p style={{ margin: "0 0 8px", fontSize: "12px", color: wmsColors.muted }}>송장파일 {lastInvoiceGeneratedLabel} 생성</p>}
+        {!shipmentGeneratedForAll && invoiceGeneratedForAll && <a href="hanjinauto:run" onClick={handleHanjinPrintClick} className="softPinkButton" style={linkButton}>송장 자동 출력</a>}
         {hanjinOpenHint && (
           <div style={{ marginTop: "6px", padding: "8px 10px", borderRadius: "8px", background: "#fff7f4", border: "1px solid #dfbdb2", fontSize: "12px", color: "#7f4032", lineHeight: 1.6 }}>
             자동 출력이 시작되지 않았나요? 크롬 위쪽에 &apos;열기&apos; 창이 보이면 &apos;항상 허용&apos;에 체크하고 &apos;열기&apos;를 눌러 주세요. 창이 안 보이면 이 컴퓨터에 아직 연결이 안 된 것이니 <a href="/downloads/hanjin-auto-setup.cmd" download style={{ color: "#7f4032", fontWeight: 700 }}>자동 출력 설정 파일</a>을 받아 한 번 실행한 뒤 다시 눌러 주세요.
@@ -987,28 +1028,55 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
         )}
       </ShipmentWorkflowStepCard>
 
-      <ShipmentWorkflowStepCard step={3} title="한진 결과 연결 · 쉽먼트 업로드파일" subtitle="한진 결과는 PO·날짜·센터 일치 검증 후 자동 연결됩니다. 쉽먼트 파일은 실제 다운로드한 확정수량 양식을 정확히 찾을 때만 생성됩니다." status={shipmentGeneratedForAll ? "done" : invoiceGeneratedForAll ? "current" : "blocked"}>
-        {shipmentError && <div style={{ fontSize: "12px", color: "#c0392b" }}><p style={{ margin: "0 0 4px" }}>{shipmentError}</p>{shipmentReasons?.length ? <ul style={{ margin: 0, paddingLeft: "18px" }}>{shipmentReasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul> : null}</div>}
-        {shipmentMessage && <p style={{ color: wmsColors.greenDark, fontSize: "12px" }}>{shipmentMessage}</p>}
-        {/* 2026-12-03: 쉽먼트파일 생성과 쿠팡 쉽먼트 화면 열기를 버튼 하나로 합침(생성 실패 시 열린 탭은 닫힘) */}
-        <button type="button" disabled={generatingShipment || !groups.every(group => group.invoiceFileName)} onClick={() => void handleGenerateShipment({ openCoupang: true })} style={{ ...wmsPrimaryButton, width: "100%", opacity: generatingShipment || !groups.every(group => group.invoiceFileName) ? 0.5 : 1 }}>
-            {generatingShipment ? "생성 중..." : shipmentGeneratedForAll ? "쉽먼트파일 다시 생성 + 쿠팡 쉽먼트 열기" : "쉽먼트파일 생성 + 쿠팡 쉽먼트 열기"}
-          </button>
+      <ShipmentWorkflowStepCard step={3} title="쉽먼트" status={shipmentGeneratedForAll ? "done" : invoiceGeneratedForAll ? "current" : "wait"} hint="송장 출력이 끝나면" summary={shipmentGeneratedForAll ? "파일 생성됨" : ""} forceOpen={Boolean(shipmentError || shipmentMessage)}>
+        {shipmentError || shipmentMessage || (invoiceGeneratedForAll && !shipmentGeneratedForAll) ? <>
+          {shipmentError && <div style={{ fontSize: "12px", color: "#c0392b" }}><p style={{ margin: "0 0 4px" }}>{shipmentError}</p>{shipmentReasons?.length ? <ul style={{ margin: "0 0 8px", paddingLeft: "18px" }}>{shipmentReasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul> : null}</div>}
+          {shipmentMessage && <p style={okText}>{shipmentMessage}</p>}
+          {!shipmentGeneratedForAll && invoiceGeneratedForAll && <button type="button" className="softSageButton" disabled={shipmentButtonDisabled} onClick={() => void handleGenerateShipment({ openCoupang: true })} style={{ width: "100%" }}>
+            {generatingShipment ? "생성 중..." : "쉽먼트파일 생성 + 쿠팡 열기"}
+          </button>}
+        </> : null}
       </ShipmentWorkflowStepCard>
 
-      {/* 2026-10-21: 3번(쉽먼트파일)과 4번(출력세트) 사이 할 일 — 쿠팡 쉽먼트 화면에서 Label·내역서 PDF 받기 */}
-      <div className="labelPdfRow" style={{ border: `1px solid ${wmsColors.border}`, borderRadius: "12px", padding: "12px", margin: "12px 0 0", background: "#fff" }}>
-        <div>
-          <strong style={{ display: "block", fontSize: "14px" }}>Label·내역서 PDF 받기</strong>
-          <span style={{ fontSize: "12px", color: wmsColors.muted }}>누르면 쿠팡 쉽먼트 화면이 열리고, 이 날짜의 Label·내역서 받기가 자동으로 시작됩니다(목록이 뜨지 않으면 쿠팡에서 검색만 해 주세요). PDF는 G드라이브 출력세트/입고예정일 폴더에 저장되고, 다 받으면 4번 출력세트가 자동으로 만들어집니다.</span>
-        </div>
-        {/* 2026-12-03: 날짜를 주소 뒤(#noidb-date)에 실어 보내면 확장(0.9.17)이 그 날짜를 고르고 Label·내역서 받기를 자동으로 시작한다. */}
-        <a href={`https://supplier.coupang.com/ibs/asn/active#noidb-date=${encodeURIComponent(expectedDate)}`} target="_blank" rel="noreferrer" className="softBeigeButton" style={{ width: "100%", textDecoration: "none", boxSizing: "border-box" }}>
-          PDF파일 다운받기
-        </a>
-      </div>
-      <details style={{ margin: "14px 0" }} open={shipmentNumbersOpen} onToggle={event => setShipmentNumbersOpen((event.currentTarget as HTMLDetailsElement).open)}>
-        <summary style={{ cursor: "pointer", fontSize: "12px", color: wmsColors.muted }}>물류센터별 묶음 상세 · 쉽먼트번호 (출력세트 생성 때 Label PDF에서 자동으로 채움 · 못 찾을 때만 직접 입력) ({groups.length}개)</summary>
+      <ShipmentWorkflowStepCard step={4} title="PDF 받기" status={outputSetGeneratedForAll ? "done" : shipmentGeneratedForAll ? "current" : "wait"} summary={outputSetGeneratedForAll ? "받음" : ""}>
+        {shipmentGeneratedForAll && !outputSetGeneratedForAll ? <a href={labelPdfUrl} target="_blank" rel="noreferrer" className="softBeigeButton" style={linkButton}>Label·내역서 PDF 받기</a> : null}
+      </ShipmentWorkflowStepCard>
+
+      <span id="output-set-step" />
+      <ShipmentWorkflowStepCard step={5} title="출력" status={shipmentGeneratedForAll ? "current" : "wait"} hint={outputSetGeneratedForAll ? "지금 할 일" : "PDF를 받으면 자동"} forceOpen={Boolean(outputSetError || outputSetMessage)}>
+        {outputSetError && <p style={{ ...errorText, whiteSpace: "pre-wrap" }}>{outputSetError}</p>}
+        {outputSetMessage && <p style={okText}>{outputSetMessage}</p>}
+        {shipmentGeneratedForAll && hasUnsavedShipmentNumbers && <p style={errorText}>아래 '더보기'에서 쉽먼트번호 전체 저장을 먼저 눌러 주세요.</p>}
+        {outputSetGeneratedForAll
+          ? <button type="button" className="softPinkButton" onClick={() => void handlePrintOutputSet()} style={{ width: "100%" }}>내역서·라벨·바코드 인쇄 (회사 PC)</button>
+          : shipmentGeneratedForAll && <button type="button" className="softApricotButton" disabled={outputSetButtonDisabled} onClick={() => void handleGenerateOutputSet()} style={{ width: "100%" }}>{generatingOutputSet ? "생성 중..." : "출력세트 직접 만들기"}</button>}
+      </ShipmentWorkflowStepCard>
+
+      <ShipmentWorkflowStepCard step={6} title="출고완료" status={canDispatchAll ? "current" : "wait"} hint="실제로 보낸 뒤" forceOpen={Boolean(advanceError)}>
+        {advanceError && <p style={errorText}>{advanceError}</p>}
+        {hasUnsavedShipmentNumbers && <p style={errorText}>변경한 쉽먼트번호를 전체 저장해주세요.</p>}
+        {readyForDispatchCount > 0 && <p style={okText}>출고 준비 {readyForDispatchCount}/{groups.length}건</p>}
+        {readyForDispatchCount < groups.length && <p style={{ ...errorText, color: canDispatchAll ? "#c0392b" : wmsColors.muted }}>남은 항목({groups.length - readyForDispatchCount}묶음): {pendingDispatchRequirements(groups).join(", ")}</p>}
+        {canDispatchAll && <button type="button" className="softSageButton" disabled={advancing || hasUnsavedShipmentNumbers} onClick={() => void handleMarkDispatched()} style={{ width: "100%" }}>
+          {advancing ? "기록 중..." : readyForDispatchCount === groups.length ? "이 날짜 전체 출고완료" : `끝난 ${readyForDispatchCount}묶음만 출고완료`}
+        </button>}
+      </ShipmentWorkflowStepCard>
+
+      <details style={{ margin: "14px 0 0", borderTop: `1px solid ${wmsColors.border}`, paddingTop: "12px" }} open={moreOpen || shipmentNumbersOpen} onToggle={event => { const open = (event.currentTarget as HTMLDetailsElement).open; setMoreOpen(open); if (!open) setShipmentNumbersOpen(false); }}>
+        <summary style={{ cursor: "pointer", fontSize: "13px", color: wmsColors.muted }}>더보기 (다시 만들기 · 폴더)</summary>
+        <>
+          <p style={groupLabel}>직접 하기 · 다시 하기</p>
+          <div style={buttonGrid}>
+            <button type="button" className="softApricotButton" disabled={invoiceButtonDisabled} onClick={() => void handleConfirmAndGenerateInvoice()}>{invoiceChainRunning || confirming || generatingInvoice ? "생성 중..." : invoiceGeneratedForAll ? "송장파일 다시 생성" : "송장파일만 만들기"}</button>
+            {invoiceGeneratedForAll && <a href="hanjinauto:run" onClick={handleHanjinPrintClick} className="softApricotButton" style={linkButton}>송장 다시 출력</a>}
+            {shipmentGeneratedForAll && <button type="button" className="softApricotButton" disabled={shipmentButtonDisabled} onClick={() => void handleGenerateShipment({ openCoupang: true })}>{generatingShipment ? "생성 중..." : "쉽먼트 다시 생성 + 쿠팡"}</button>}
+            {shipmentGeneratedForAll && <a href={labelPdfUrl} target="_blank" rel="noreferrer" className="softApricotButton" style={linkButton}>PDF 다시 받기</a>}
+            {outputSetGeneratedForAll && <button type="button" className="softApricotButton" disabled={outputSetButtonDisabled} onClick={() => void handleGenerateOutputSet()}>{generatingOutputSet ? "생성 중..." : "출력세트 다시 생성"}</button>}
+          </div>
+        </>
+        {outputSetGeneratedForAll && <button type="button" className="softApricotButton" disabled={Boolean(openingLink)} onClick={() => void handleOpenOutputLink("folder")} style={{ width: "100%", marginTop: "8px" }}>{openingLink === "folder" ? "여는 중..." : "출력 폴더 열기"}</button>}
+      <details style={{ margin: "12px 0 0" }} open={shipmentNumbersOpen} onToggle={event => setShipmentNumbersOpen((event.currentTarget as HTMLDetailsElement).open)}>
+        <summary style={{ cursor: "pointer", fontSize: "12px", color: wmsColors.muted }}>센터별 상세 · 쉽먼트번호 직접 입력 ({groups.length})</summary>
         <p style={{ fontSize: "11px", color: wmsColors.muted, lineHeight: 1.6, margin: "6px 0" }}>
           쉽먼트번호는 Supplier Hub에 쉽먼트를 등록해야 발급됩니다. 각 묶음의 8자리 번호를 입력한 뒤 아래에서 전체 저장하면 출력세트를 만들 수 있습니다.
         </p>
@@ -1043,40 +1111,7 @@ export default function InvoiceGroupsByDatePage({ params }: { params: { expected
         <button type="button" disabled={savingShipmentNumbers} onClick={() => void handleSaveShipmentNumbers()} style={{ ...wmsSecondaryButton, width: "100%", marginTop: "10px", opacity: savingShipmentNumbers ? 0.5 : 1 }}>{savingShipmentNumbers ? "쉽먼트번호 전체 저장 중..." : "이 날짜 쉽먼트번호 전체 저장"}</button>
       </details>
 
-      <span id="output-set-step" />
-      <ShipmentWorkflowStepCard step={4} title="출력세트 생성" subtitle="쿠팡 쉽먼트 화면의 확장에서 [이 날짜 Label·내역서 전부 받기]를 누르면, 다 받은 뒤 이 화면이 열리며 자동으로 만들어집니다. 직접 눌러도 됩니다(쉽먼트번호 자동 채움 → 부착문서·동봉내역서·바코드)." status={outputSetGeneratedForAll ? "done" : shipmentGeneratedForAll ? "current" : "blocked"}>
-        {outputSetError && <p style={{ color: "#c0392b", fontSize: "12px", whiteSpace: "pre-wrap" }}>{outputSetError}</p>}
-        {outputSetMessage && <p style={{ color: wmsColors.greenDark, fontSize: "12px" }}>{outputSetMessage}</p>}
-        {!generatingOutputSet && (hasUnsavedShipmentNumbers || !shipmentGeneratedForAll) && <p style={{ color: "#c0392b", fontSize: "12px", margin: "0 0 8px" }}>{hasUnsavedShipmentNumbers ? "쉽먼트번호가 아직 저장되지 않아 누를 수 없습니다. 위의 '이 날짜 쉽먼트번호 전체 저장'을 먼저 눌러 주세요." : "쉽먼트 업로드파일 생성이 아직 끝나지 않아 누를 수 없습니다. 위 단계를 먼저 끝내 주세요."}</p>}
-        <button type="button" disabled={generatingOutputSet || hasUnsavedShipmentNumbers || !shipmentGeneratedForAll} onClick={() => void handleGenerateOutputSet()} style={{ ...wmsPrimaryButton, width: "100%", opacity: generatingOutputSet || hasUnsavedShipmentNumbers || !shipmentGeneratedForAll ? 0.5 : 1 }}>
-          {generatingOutputSet ? "생성 중..." : outputSetGeneratedForAll ? "출력세트 다시 생성" : "이 날짜 출력세트 한 번에 생성"}
-        </button>
-        {/* 2026-11-05: 내 PC 폴더 열기·설정 파일은 출력세트 생성 여부와 상관없이 항상 보인다. */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px", marginTop: "8px" }}>
-            <a href="noidbfolder://open" className="softSageButton" style={{ width: "100%", textDecoration: "none", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center" }}>출력 폴더 열기 (내 PC G드라이브)</a>
-            <a href="/noidb-folder-install.reg" download="출력폴더열기_설치.reg" className="softApricotButton" style={{ width: "100%", textDecoration: "none", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center" }}>처음 한 번: 폴더 열기 설정 파일 받기</a>
-        </div>
-        {outputSetGeneratedForAll && (
-          <button type="button" className="softPinkButton" onClick={() => void handlePrintOutputSet()} style={{ width: "100%", marginTop: "8px" }}>내역서·라벨·바코드 인쇄 (회사 PC)</button>
-        )}
-        {outputSetGeneratedForAll && (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px", marginTop: "8px" }}>
-            {([["folder", "드라이브 웹 폴더 열기"], ["combined", "통합 PDF 열기 · 한 번 출력"], ["barcode", "바코드 파일 열기"]] as [OutputSetLinkKind, string][]).map(([kind, label]) => (
-              <button key={kind} type="button" className={kind === "folder" ? "softSageButton" : "softBeigeButton"} disabled={Boolean(openingLink)} onClick={() => void handleOpenOutputLink(kind)} style={{ width: "100%", opacity: openingLink ? 0.6 : 1 }}>
-                {openingLink === kind ? "여는 중..." : label}
-              </button>
-            ))}
-          </div>
-        )}
-      </ShipmentWorkflowStepCard>
-
-      {advanceError && <p style={{ color: "#c0392b", fontSize: "12px" }}>{advanceError}</p>}
-      {hasUnsavedShipmentNumbers && <p style={{ color: "#c0392b", fontSize: "12px" }}>변경한 쉽먼트번호를 전체 저장해주세요.</p>}
-      {readyForDispatchCount > 0 && <p style={{ color: wmsColors.greenDark, fontSize: "12px" }}>출고 준비 기록 {readyForDispatchCount}/{groups.length}건</p>}
-      {readyForDispatchCount < groups.length && <p style={{ color: "#c0392b", fontSize: "12px", margin: "4px 0 0" }}>출고완료에 빠진 항목({groups.length - readyForDispatchCount}묶음): {pendingDispatchRequirements(groups).join(", ")}</p>}
-      <button type="button" disabled={advancing || hasUnsavedShipmentNumbers || !canDispatchAll} onClick={() => void handleMarkDispatched()} style={{ ...wmsPrimaryButton, width: "100%", marginTop: "8px", opacity: advancing || hasUnsavedShipmentNumbers || !canDispatchAll ? 0.6 : 1 }}>
-        {advancing ? "기록 중..." : readyForDispatchCount === groups.length ? "실제 출고 확인 후 이 날짜 전체 출고완료로 기록" : `출력세트까지 끝난 ${readyForDispatchCount}묶음만 출고완료로 기록`}
-      </button>
+      </details>
       </>}
 
       {doneGroups.length > 0 && (

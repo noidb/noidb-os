@@ -11,6 +11,11 @@
       catch { post({ type: "NOIDB_DAILY_PONG", ok: false }); }
       return;
     }
+    if (m?.type === "NOIDB_DAILY_STOP") {
+      try { const res = await chrome.runtime.sendMessage({ type: "NOIDB_DAILY_STOP", requestId: m.requestId }); if (res?.ok) post({ type: "NOIDB_DAILY_STOPPED", requestId: m.requestId }); }
+      catch { /* 사이트가 응답 없음으로 안내한다 */ }
+      return;
+    }
     if (m?.type !== "NOIDB_DAILY_RUN") return;
     try {
       const res = await chrome.runtime.sendMessage({ type: "NOIDB_DAILY_RUN", requestId: m.requestId, steps: m.steps, options: m.options });

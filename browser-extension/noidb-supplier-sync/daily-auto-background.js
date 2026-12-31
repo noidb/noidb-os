@@ -18,8 +18,10 @@ async function dailyTell(run, step, status, text, result) {
 
 /** 쿠팡 탭을 target 주소로 보내고, 로그인 화면이면 사용자가 로그인할 때까지(최대 15분) 기다린다. */
 async function dailyOpenSupplier(run, step, tabId, target) {
+  if (run.cancelled) throw new Error("중단했습니다.");
   if (tabId == null || !(await chrome.tabs.get(tabId).catch(() => null))) tabId = (await chrome.tabs.create({ url: target, active: true })).id;
   else await chrome.tabs.update(tabId, { url: target, active: true });
+  run.tabId = tabId; // 중단 때 닫을 탭
   await regWaitTab(tabId);
   const t0 = Date.now();
   let asked = false;
@@ -299,7 +301,8 @@ async function dailyRun(run, steps) {
       let result;
       if (run.cancelled) break;
       try {
-        result = await Promise.race([dailyStep(run, step, tabId), dailyStepTimeout(step)]);
+        const stopped = new Promise((_, reject) => { run.stop = () => reject(new Error("중단했습니다.")); });
+        result = await Promise.race([dailyStep(run, step, tabId), dailyStepTimeout(step), stopped]);
         if (result?.tabId !== undefined) tabId = result.tabId;
         result = result?.result;
       } catch (error) {
@@ -353,11 +356,23 @@ async function dailyStep(run, step, tabId) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type !== "NOIDB_DAILY_RUN" && message?.type !== "NOIDB_DAILY_PING") return false;
+  if (!["NOIDB_DAILY_RUN", "NOIDB_DAILY_PING", "NOIDB_DAILY_STOP"].includes(message?.type)) return false;
   let origin = "";
   try { origin = new URL(sender.url).origin; } catch { /* 무시 */ }
   if (!DAILY_ALLOWED_ORIGINS.includes(origin) || !Number.isInteger(sender.tab?.id) || sender.frameId !== 0) { sendResponse({ accepted: false, error: "허용되지 않은 화면입니다." }); return false; }
   if (message.type === "NOIDB_DAILY_PING") { void globalThis.noidbSelfReloadCheck?.("ping"); sendResponse({ ok: true, version: chrome.runtime.getManifest().version, steps: DAILY_STEPS, running: dailyRunning ? { requestId: dailyRunning.requestId, step: dailyRunning.step } : null }); return false; }
+  // 1.10.8: 사이트의 '업데이트 중단'. 뒤 단계를 하지 않고 업데이트가 쓰던 쿠팡 탭을 닫는다.
+  if (message.type === "NOIDB_DAILY_STOP") {
+    const run = dailyRunning;
+    if (run && run.requestId === message.requestId) {
+      run.cancelled = true;
+      dailyRunning = null;
+      run.stop?.();
+      if (run.tabId != null) void chrome.tabs.remove(run.tabId).catch(() => undefined);
+    }
+    sendResponse({ ok: true });
+    return false;
+  }
   const steps = Array.isArray(message.steps) ? message.steps.filter(s => DAILY_STEPS.includes(s)) : [];
   if (typeof message.requestId !== "string" || !steps.length) { sendResponse({ accepted: false, error: "실행할 단계가 없습니다." }); return false; }
   void (async () => {

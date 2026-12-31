@@ -156,6 +156,7 @@ export default function DailyRoutine() {
         void fetch("/api/wms/supply-status/auto-file", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rows: supplyRows }) })
           .then(async response => {
             const data = await response.json().catch(() => ({}));
+            if (autoRequestRef.current !== m.requestId) return; // 중단했으면 반영하지 않는다
             if (!response.ok || !data.ok) throw new Error(data.error || "상품공급상태 파일을 저장하지 못했습니다.");
             setAuto(current => ({ ...current, [step]: { status: "working", text: `[3단계 제품DB 반영 확인 중] ${data.fileName} 저장 완료` } }));
             setSupplyAutoApply(true);
@@ -255,6 +256,27 @@ export default function DailyRoutine() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 2026-12-31 사용자 요청: 잘못 눌렀을 때 '중단'. 화면은 바로 멈추고, 확장에는 진행 중인 쿠팡 탭을 닫으라고 알린다.
+  const stopAuto = useCallback(() => {
+    const requestId = autoRequestRef.current;
+    autoRequestRef.current = "";
+    try { window.sessionStorage.removeItem("noidbDailyRetry"); } catch { /* 무시 */ }
+    setAutoRunning(false);
+    setAuto({});
+    setSupplyAutoApply(false);
+    let answered = false;
+    const onStopped = (event: MessageEvent) => {
+      if (event.source === window && event.data?.type === "NOIDB_DAILY_STOPPED" && event.data.requestId === requestId) answered = true;
+    };
+    window.addEventListener("message", onStopped);
+    window.postMessage({ type: "NOIDB_DAILY_STOP", requestId }, window.location.origin);
+    setNote({ text: "중단하는 중…" });
+    window.setTimeout(() => {
+      window.removeEventListener("message", onStopped);
+      setNote(answered ? { text: "업데이트를 중단했습니다. 이미 끝난 처리(발주확정 등)는 그대로입니다." } : { text: "화면은 중단했지만 확장이 응답하지 않았습니다. 업데이트가 열어 둔 쿠팡 탭을 닫아 주세요.", error: true });
+    }, 2000);
+  }, []);
+
   reloadAndRetryRef.current = () => {
     try {
       if (window.sessionStorage.getItem("noidbDailyRetry")) return false; // 이미 한 번 다시 시도함
@@ -345,7 +367,9 @@ export default function DailyRoutine() {
     <section aria-label="최신정보 업데이트" className={styles.panel}>
       <div className={styles.panelHead}>
         <h2 className={styles.panelTitle}>최신정보 업데이트</h2>
-        <button type="button" className={styles.btnInk} disabled={autoRunning} onClick={() => startAuto()}>{autoRunning ? "업데이트 중…" : "전체 업데이트"}</button>
+        {autoRunning
+          ? <button type="button" className="softPinkButton" onClick={stopAuto}>업데이트 중단</button>
+          : <button type="button" className={styles.btnInk} onClick={() => startAuto()}>전체 업데이트</button>}
       </div>
       {note && <p role={note.error ? "alert" : "status"} className={styles.panelNote} style={{ color: note.error ? "#a33" : "#3f574b" }}>{note.text}</p>}
       <div className={styles.rtList}>

@@ -16,6 +16,24 @@ function Notify($text) {
   if ($mode -eq 'dome') { return }
   try { [void](New-Object -ComObject WScript.Shell).Popup($text, 10, 'NOID-B 한진 자동 출력', 64) } catch {}
 }
+# 2026-12-31: '자동실행 중단' button on the site. It puts NOIDB_STOP on the clipboard and starts this helper;
+# that second run only leaves a flag, and the running one stops at its next step.
+$stopFlag = Join-Path $PSScriptRoot 'stop.flag'
+$runStarted = Get-Date
+$stopClip = ''
+try { $stopClip = [string](Get-Clipboard -Raw) } catch {}
+if ($stopClip -match '^NOIDB_STOP:(\d+)') {
+  if ([Math]::Abs([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [long]$Matches[1]) -lt 180000) {
+    Set-Content -LiteralPath $stopFlag -Value 'stop'
+    try { Set-Clipboard -Value ' ' } catch {}
+    Log '=== stop requested ==='
+    exit
+  }
+}
+function Check-Stop {
+  $f = Get-Item -LiteralPath $stopFlag -ErrorAction SilentlyContinue
+  if ($f -and $f.LastWriteTime -gt $runStarted) { throw '중단 버튼을 눌러 멈췄습니다.' }
+}
 $created = $false
 $mutex = New-Object Threading.Mutex($true, 'NoidbHanjinAutoPrint', [ref]$created)
 if (-not $created) { Log 'already running: skip'; exit }
@@ -103,6 +121,7 @@ $MaxAgeHours = 3
     $pdf = $null
     while ((Get-Date) -lt $deadline -and -not $pdf) {
       if (-not $date) { Start-Sleep -Seconds 10 }
+      Check-Stop
       $pdf = Get-ChildItem -LiteralPath $OutputRoot -Recurse -Filter '01_*.pdf' -File -ErrorAction SilentlyContinue |
         Where-Object { $_.LastWriteTime -ge $since -and $_.Length -gt 0 -and (-not $date -or $_.Directory.Name -like "$date*") -and ($date -or -not (Test-Path $doneFile) -or -not (Select-String -LiteralPath $doneFile -SimpleMatch ("{0}|{1:o}" -f $_.FullName, $_.LastWriteTime) -Quiet)) } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
       if ($date -and -not $pdf) { Start-Sleep -Seconds 5 }
@@ -117,6 +136,7 @@ $MaxAgeHours = 3
     try {
       $a4 = Find-Printer '*M203*'
       if (-not $a4) { throw "삼성 M203x 프린터를 찾지 못했습니다." }
+      Check-Stop
       Print-Pdf $pdf.FullName $a4
     } catch { $errors += ('내역서·라벨: ' + $_.Exception.Message) }
     try {
@@ -129,6 +149,7 @@ $MaxAgeHours = 3
       }
       if (-not $fresh) { throw "바텐더용 바코드출력.xlsx가 새로 갱신되지 않아 바코드는 인쇄하지 않았습니다." }
       Start-Sleep -Seconds 5
+      Check-Stop
       Print-Barcodes $label
     } catch { $errors += ('바코드: ' + $_.Exception.Message) }
     if ($errors.Count) { throw ($errors -join ' / ') }
@@ -253,6 +274,7 @@ var ctr=e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2
     return ($v | ConvertFrom-Json)
   }
   function Click($finder, $what) {
+    Check-Stop
     $p = Pt $finder
     if (-not $p) { throw "화면에서 찾지 못했습니다: $what" }
     Mouse $p.x $p.y
@@ -260,6 +282,7 @@ var ctr=e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2
   }
   function WaitFor($finder, $what, $sec) {
     for ($i = 0; $i -lt ($sec * 2); $i++) {
+      Check-Stop
       if (Pt $finder) { return }
       Start-Sleep -Milliseconds 500
     }
