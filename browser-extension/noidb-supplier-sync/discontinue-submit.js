@@ -62,12 +62,16 @@
     if (!box) return false;
     const chosen = () => { const v = box.querySelector("[class*=singleValue]"); const t = textOf(v || box); return t.includes("(nro)") && !t.includes("(renewal)"); };
     if (chosen()) return true;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      box.querySelector("[class*=-control]")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    for (let attempt = 0; attempt < 4; attempt++) {
+      // 홀수 번째는 화살표 키로 연다. 탭이 뒤에 있거나 창에 포커스가 없으면 마우스 방식은 목록이 안 열린다(2026-12-31 실패).
+      if (attempt % 2 === 0) box.querySelector("[class*=-control]")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+      else box.querySelector("input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", keyCode: 40, bubbles: true, cancelable: true }));
       const option = await waitFor(() => [...document.querySelectorAll("[class*=-option]")].find(el => textOf(el).startsWith(REASON)), 3000);
       if (option) { option.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); await sleep(600); if (chosen()) return true; }
     }
-    return false;
+    // 그래도 안 되면 멈추지 않고, 사용자가 사유만 고르면 나머지를 이어서 한다.
+    panel(`NOID-B: '사유' 칸에서 '${REASON}(nro)'만 직접 골라 주세요.\n고르면 나머지는 자동으로 이어집니다.`, "#8a6d3b");
+    return Boolean(await waitFor(chosen, 180000));
   }
 
   async function fill(job) {
