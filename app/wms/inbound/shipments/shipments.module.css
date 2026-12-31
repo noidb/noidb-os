@@ -437,6 +437,16 @@
 }
 
 /* 미납·마케팅 SKU 리스트 제목(같은 모양) */
+.listBox {
+  margin-top: 22px;
+  padding: 16px 14px;
+  border: 1px solid #d8d3cc;
+  border-radius: 12px;
+  background: #fff;
+}
+.listBox > section > .listTitle:first-child {
+  margin-top: 0;
+}
 .listTitle {
   display: flex;
   align-items: center;

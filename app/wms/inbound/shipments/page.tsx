@@ -2201,6 +2201,7 @@ export default function ShipmentReceiptsPage() {
             ) : null}
             {/* 2026-10-20 사용자 요청: 단종 대상 SKU와 바코드·SKU 직접 입력을 '단종 신청 목록' 하나로 합침(서류·완료 한 번). */}
             {!fixture && (
+              <div className={styles.listBox}>
               <DiscontinueByCode
                 autoRows={discontinueList}
                 pendingRows={payload?.statusLists?.discontinuePending || []}
@@ -2214,6 +2215,7 @@ export default function ShipmentReceiptsPage() {
                   else { setError(""); setMessage(text); }
                 }}
               />
+              </div>
             )}
             {/* 2026-12-31 사용자 요청: 단종해제 목록을 위 '단종 신청 목록'과 같은 모양으로(체크박스·전체 체크), 체크한 SKU를 메일로 보낸다. */}
             {(() => {
@@ -2230,6 +2232,7 @@ export default function ShipmentReceiptsPage() {
               const sending = Boolean(routingKeys["release-mail"]);
               const linkStyle = { border: 0, background: "none", padding: 0, color: "inherit", textDecoration: "underline", cursor: "pointer", font: "inherit" } as const;
               return (
+                <div className={styles.listBox}>
                 <section>
                   <h2 className={styles.listTitle}>단종해제 목록 <span>{rows.length}건</span></h2>
                   <p className={styles.meta}>
@@ -2365,6 +2368,7 @@ export default function ShipmentReceiptsPage() {
                     </p>
                   )}
                 </section>
+                </div>
               );
             })()}
             {(["release", "discontinue"] as const).map((kind) => {
