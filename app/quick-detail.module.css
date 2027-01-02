@@ -221,3 +221,27 @@
 .slotEditorPanel .quickSteps .slotSettings .slotToggles label{border-radius:10px;box-shadow:0 1px 2px rgba(60,50,40,.04)}
 }
 .styleSeg{display:flex}
+
+/* 2027-01-02 휴대폰 전용: 3. 등록 이미지의 AI 편집 설정이 PC 3열 그대로 눌려 글자가 깨지던 것 수정. PC 모양은 그대로. */
+@media(max-width:760px){
+.slotEditorPanel .slotSettings .styleChoices{display:block!important}
+.slotEditorPanel .slotSettings .styleChoices::before{display:block;margin-bottom:8px}
+.slotEditorPanel .slotSettings .styleChoices>.styleSeg{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px;width:100%!important}
+.slotEditorPanel .slotSettings .styleChoices label{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:center;gap:5px;min-width:0;min-height:46px;padding:6px 4px!important;width:auto!important}
+.slotEditorPanel .slotSettings .styleChoices label input{position:static!important;opacity:1!important;width:16px!important;height:16px!important;margin:0!important;flex:none}
+.slotEditorPanel .slotSettings .styleChoices label strong{display:block!important;font-size:13px!important;white-space:normal;line-height:1.25;word-break:keep-all;opacity:1!important;visibility:visible!important;position:static!important;width:auto!important;height:auto!important}
+.slotEditorPanel .slotSettings .slotColors{display:block!important}
+.slotEditorPanel .slotSettings .slotColors>strong{display:block;margin-bottom:8px}
+.slotEditorPanel .slotSettings .slotColors>div{grid-template-columns:repeat(4,minmax(0,1fr))!important;width:100%}
+.slotEditorPanel .slotSettings .slotControls{display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:8px!important}
+.slotEditorPanel .slotSettings .slotControls>*{width:100%!important;min-width:0}
+.slotEditorPanel .slotSettings .slotControls>strong{align-self:flex-start!important}
+.slotEditorPanel .slotSettings .slotControls>.outfitChoices{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important}
+.slotEditorPanel .slotSettings .slotControls>.outfitChoices>button{min-width:0!important}
+.slotEditorPanel .slotSettings .slotInputs{display:grid!important;grid-template-columns:1fr!important}
+.slotEditorPanel .slotSettings .slotToggles{display:grid!important;grid-template-columns:1fr!important;gap:6px!important}
+.slotEditorPanel .slotSettings .slotToggles label{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;gap:10px;text-align:left;min-height:44px!important;padding:8px 12px!important;font-size:13px!important}
+.slotEditorPanel .slotSettings .slotToggles label input{flex:none;width:18px!important;height:18px!important;margin:0!important}
+.slotEditorPanel .slotSettings .styleChoices label input{position:absolute!important;opacity:0!important;pointer-events:none}
+.slotEditorPanel .slotSettings .styleChoices label strong{text-align:center}
+}

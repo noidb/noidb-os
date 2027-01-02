@@ -1378,3 +1378,6 @@ html,body{overflow-x:clip}
 /* 2026-12-31 마케팅 접는 칸: 제목은 접기 줄에 있으니 안쪽 제목은 숨김 */
 .marketingFoldBody>section{margin:6px 0 0!important}
 .marketingFoldBody>section>h2{display:none}
+
+/* 2027-01-02 휴대폰에서는 사진 설정 고정 영역이 화면을 덮어 고정하지 않는다. */
+@media(max-width:760px){.uploadPoolSticky{position:static}}
